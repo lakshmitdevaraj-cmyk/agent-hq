@@ -315,4 +315,24 @@ Decisions I took (to review): an approval lists exact email ids, lasts 24 h and 
 
 **Run E full suite (InstaBox `shiftforge`):** 413/414 in 13 min 41 s at `97e9333`, nothing skipped, `npx tsc -b` clean. The one failure was a test-side flake in the chunk 11 switch proof (a fresh id with no digit was not masked); fixed, and the whole switch-proof file then passed 26/26. Logs in `p2-reports/run-e-suite/`.
 
-**Run E is finished. Next: run F (chunk 12, alone; ask before editing `netlify.toml` or deleting anything)**, its own session.
+**Run E is finished.** Run F (chunk 12, alone; ask before editing `netlify.toml` or deleting anything)**, its own session.
+
+## Run F (28 Nov 2026): chunk 12, removals and final sweep
+
+Plan `p2-reports/chunk12-plan.md`, report `p2-reports/chunk12-report.md`, failing run `p2-reports/chunk12-failing-run.txt`, P2 summary `p2-reports/p2-summary.md`.
+
+| Step | Commit |
+|---|---|
+| 0. Archives outside the repo: `~/agent-hq-backups/p2-removals-2026-11-28/` (7 tasks, 5 voice calls, the page as a file, 2 forms, 1 submission; no Gemini key) | (not in git) |
+| 1–4. Tests first; `lib/removed.ts` (23 actions → 410 "removed", both backends, after the key check); X2 Gemini key moves from the Voice copy to Settings; `page-serve.ts` and `/p/*` deleted (approved); X8 on SQL; migration **0019** drops the 7 old tables on `dev` (approved); P5 import skips them; D2; name sweep; `.gitignore`; `command.ts` 19 added / 307 removed (each range in the report) | `1773468` |
+| 5. `health()` test fix, chunk 9 switch proof knows the X2 move, README, lessons, reports | (this commit) |
+
+Migrations 0001–0019 on `dev`. Shown refused through the real handlers on Blobs and on `dev`: every removed action is 410 and writes nothing; no key → 401.
+
+Decisions I took (to review): 410 with `code: "removed"` and `scope_id`; the Blobs form system stays until P5; Blobs `data.export` still lists the removed stores for one last export at P5; D2 keeps the health-check inbox name (AgentMail creates an inbox with it).
+
+**For you:** real business names and one real address in the batch 8 test files are already on public `origin/main` (chunk 12 report §7); the scan helper's temp file (path in the report) needs deleting.
+
+**For P5:** read the live Gemini key once before the export (it moves to Settings), archive the live Tasks / Voice / Pages / old forms stores again, then import.
+
+**P2 is finished on this branch** (see `p2-reports/p2-summary.md` for what is left for P2b–P6).

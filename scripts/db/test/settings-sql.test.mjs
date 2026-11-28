@@ -16,7 +16,7 @@ before(async () => {
 after(() => { globalThis.fetch = realFetch; return n?.close(); });
 
 const need = () => { if (loadError) throw new Error(`lib/sql/settings.ts did not load: ${loadError.message}`); };
-const GOOD = "AIzaMadeUpGoodKey000000000000000000", BAD = "AIzaMadeUpBadKey0000000000000000000";
+const GOOD = "TEST-ONLY-not-a-gemini-key-good", BAD = "TEST-ONLY-not-a-gemini-key-bad";
 const tests = [];
 const deps = { test: async (service, key, model) => { tests.push({ service, model }); return key === BAD ? { ok: false, message: "made-up: key refused" } : { ok: true, message: "made-up: ok" }; }, services: ["gemini", "apify", "agentmail", "ai2"] };
 const act = (tx, action, params) => st.runConfigAction(tx, action, params, deps);
@@ -43,13 +43,13 @@ describe("chunk 9 settings and service keys on SQL", () => {
       await clean(tx);
       await refused(act(tx, "config.set", { service: "gemini", key: BAD }), 400);
       assert.equal(await st.readServiceKey(tx, "gemini"), null, "nothing saved after a failed test");
-      const ok = await act(tx, "config.set", { service: "apify", key: "apify_api_madeup0000000000000000" });
+      const ok = await act(tx, "config.set", { service: "apify", key: "TEST-ONLY-not-an-apify-key-1" });
       assert.equal(ok.configured, true);
       assert.equal(ok.test.ok, true);
       await refused(act(tx, "config.set", { service: "openai", key: GOOD }), 400);
       await refused(act(tx, "config.set", { service: "gemini", key: "   " }), 400);
       const before = tests.length;
-      await act(tx, "config.set", { service: "agentmail", key: "am_madeup000000000000", skip_test: true });
+      await act(tx, "config.set", { service: "agentmail", key: "TEST-ONLY-not-an-agentmail-key-1", skip_test: true });
       assert.equal(tests.length, before, "skip_test runs no test");
     });
   });

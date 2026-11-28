@@ -34,8 +34,8 @@ Plain SQL in `db/migrations`, forward only. Never edit an applied file; add the 
 | `outreach_settings`, `service_config` | settings; service keys' status (filled at P5) |
 | `country_profiles`, `public_holidays`, `blackout_dates` | sending rules; `next_working_day(date, country)` |
 | `outbox` | handoffs to other systems (the CRM), written in the same transaction as the change; `sent_at` null until delivered (R12, 0009) |
-| `activity`, `tasks`, `agents`, `forms`, `submissions`, `pages` | the rest of HQ |
-| `webhooks`, `webhook_events`, `voice_config`, `voice_sessions`, `voice_invitations` | webhooks and voice |
+| `activity`, `agents` | the rest of HQ (`tasks`, `forms`, `submissions`, `pages` dropped in 0019, chunk 12) |
+| `webhooks`, `webhook_events` | webhooks (`voice_config`, `voice_sessions`, `voice_invitations` dropped in 0019, chunk 12) |
 
 Ids are the same as today. Fields without a column are kept in `data`.
 
@@ -174,10 +174,21 @@ Tests: `alcance-client`, `data-sql` (with the real handler on `dev`), `activity-
 
 **Running one area while building:** run that area's files only, e.g. `node --test --test-concurrency=1 scripts/db/test/{webhooks-sql,replies-sql,replies-equiv}.test.mjs`, and the switch proof for one chunk with `--test-name-pattern="chunk 7" scripts/db/test/backend-switch.test.mjs`. The full suite runs once at the end of the run. The equivalence harness has its own pool (8 connections, `EQUIV_POOL` to change) and `pmap` for independent calls side by side.
 
+**Chunk 12, `lib/removed.ts`, migration 0019:** the removals (X1 Tasks, X2 Voice, X3 Pages + R5, X8 the old April forms) and D2.
+- **Archived first**, outside the repo: `~/agent-hq-backups/p2-removals-2026-11-28/` (7 tasks, 5 voice calls, 0 invitations, the page as JSON and as an `.html` file, 2 forms, 1 submission; voice-config without the Gemini key).
+- **23 actions** (`task.*`, `outreach.replies.convert_to_task`, `voice.*`, `page.*`) answer **410** `code: "removed"` with `scope_id` on both backends, after the key check (no key is still 401).
+- **X2:** on Blobs a Gemini key kept only in the old Voice store moves to Settings (service config) on first read and the Voice copy is deleted; nothing writes the Voice copy any more. On SQL the key was already in `service_config` only (R3).
+- **X3 / R5:** `page-serve.ts` and the `/p/*` redirect are gone (approved); `/p/...` now falls to the app's own `/*` route.
+- **X8:** on SQL only A2 forms are listed and answer; an old slug is 404. The Blobs form actions stay until P5.
+- **0019** drops `tasks`, `pages`, `voice_config`, `voice_sessions`, `voice_invitations`, `forms`, `submissions` (approved); the P5 import (`transform.mjs`, `load.mjs`) no longer builds or loads them and reports their counts in `removed_stores`.
+- **D2:** the webhook health check's subject is "Alcance webhook health check" (the reply filter knows both); the inbox name stays "ShiftForge HQ Health Check" because AgentMail creates an inbox with that display name when the account has none.
+
+Tests: `removals` (also through the real handlers on Blobs and on `dev`), `prompt-names`, `forms-sql`, `forms-equiv`, `settings-sql`, `transform`, `backend-switch` (chunk 12 part: `edde634`).
+
 ## At the P5 switch
 
 - **Type these in again in Settings:** the Gemini key, the service keys and the agent keys. They were removed from the export and never go into the database from it.
-- Import into `production` from a fresh export.
+- Import into `production` from a fresh export. Before that, read the live Gemini key once (Settings) so it moves out of the old Voice store, and archive the live Tasks, Voice, Pages and old forms stores again (they may hold records newer than 26 Nov).
 
 ## Left for P2
 
@@ -186,7 +197,7 @@ No foreign keys yet, because some rows point to things that no longer exist. Onc
 - `campaign_jobs.campaign_id`, `leads.campaign_id`, `emails.campaign_id` to `campaigns`
 - `emails.lead_id`, `social_messages.lead_id`, `touches.lead_id`, `follow_up_state.lead_id`, `follow_ups.lead_id`, `lead_social_links.lead_id`, `lead_facts.lead_id`, `lead_screenshots.lead_id`, `leads.merged_into` to `leads`
 - `replies.campaign_id`, `replies.lead_id`, `replies.original_email_id`, `clicks.email_id`, `follow_ups.email_id` to `campaigns`, `leads` and `emails`
-- `submissions.form_slug` to `forms`, `webhook_events.webhook_id` to `webhooks`, `form_links.lead_id` and `form_submissions.lead_id` to `leads`, `click_links.email_id` to `emails`
+- `webhook_events.webhook_id` to `webhooks`, `form_links.lead_id` and `form_submissions.lead_id` to `leads`, `click_links.email_id` to `emails`
 
 **Still blocked (27 Nov 2026, P2 chunk 1):** the orphans in `p1-reports/orphans-and-clashes.md` are still in `dev`: 10 leads and 12 emails whose campaign is gone, 4 emails whose lead is gone, 16 replies with no campaign and 14 with no lead, and 6 contact entries for a gone campaign. Most are test rows or bounce and system reports. Each needs a decision (delete, keep and null the link, or a placeholder campaign) before the keys can be added.
 

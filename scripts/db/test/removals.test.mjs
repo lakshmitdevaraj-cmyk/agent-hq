@@ -32,7 +32,7 @@ const idOf = (a) => Object.keys(REMOVED_BY_ID).find((k) => REMOVED_BY_ID[k].incl
 const PARAMS = {
   "task.create": { title: "Made-up task" }, "task.move": { id: "made-up", status: "done" }, "task.delete": { id: "made-up" },
   "outreach.replies.convert_to_task": { id: "made-up" },
-  "voice.config.set": { gemini_key: "AIzaMadeUpVoiceKey0000000000000000000" }, "voice.session.save": { started_at: "2026-11-28T00:00:00Z", transcripts: [] },
+  "voice.config.set": { gemini_key: "TEST-ONLY-not-a-gemini-key-1" }, "voice.session.save": { started_at: "2026-11-28T00:00:00Z", transcripts: [] },
   "voice.session.get": { id: "made-up" }, "voice.session.delete": { id: "made-up" },
   "voice.invitation.create": { topic: "Made-up" }, "voice.invitation.get": { id: "made-up" }, "voice.invitation.dismiss": { id: "made-up" }, "voice.invitation.accept": { id: "made-up" },
   "page.create": { slug: "made-up-page", title: "Made-up", html_body: "<p>x</p>" }, "page.get": { slug: "made-up-page" },
@@ -131,7 +131,7 @@ describe("chunk 12 through the real handler on the old path (Blobs)", { skip: no
   });
 
   test("X2: the Gemini key moves from the Voice copy to Settings on first read; config.clear leaves no copy that comes back", async () => {
-    const KEY = "AIzaMadeUpMoveKey00000000000000000000";
+    const KEY = "TEST-ONLY-not-a-gemini-key-2";
     const old = await openOld(EXPORT, { seed: { "agent-hq-voice-config": { config: { gemini_key: KEY, updated_at: "2026-11-01T00:00:00Z" } } } });
     storeMap(old.blobs, "agent-hq-service-config").delete("gemini");
     const s1 = await old.call("config.status", {});
@@ -148,7 +148,7 @@ describe("chunk 12 through the real handler on the old path (Blobs)", { skip: no
   });
 
   test("X2: with a key in both places, Settings wins (before, the Voice copy won)", async () => {
-    const A = "AIzaMadeUpSettingsKey0000000000000000", B = "AIzaMadeUpVoiceOnly00000000000000000000";
+    const A = "TEST-ONLY-not-a-gemini-key-3", B = "TEST-ONLY-not-a-gemini-key-4";
     const old = await openOld(EXPORT, { seed: { "agent-hq-voice-config": { config: { gemini_key: B } }, "agent-hq-service-config": { gemini: { key: A, updated_at: "2026-11-02T00:00:00Z" } } } });
     const s = await old.call("config.status", {});
     assert.equal(s.body.data.gemini.masked, `${A.slice(0, 4)}${"•".repeat(A.length - 8)}${A.slice(-4)}`);

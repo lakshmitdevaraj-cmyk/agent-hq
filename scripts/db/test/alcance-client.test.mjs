@@ -210,7 +210,8 @@ describe("C1: the other functions", () => {
     for (const k of ["from", "to", "sent", "delivered", "bounced", "replies", "opt_outs", "clicks", "form_posts", "follow_ups_due"]) assert.ok(k in w, k);
     const h = await mk(tx).health();
     assert.equal(h.database, "ok");
-    assert.match(h.last_migration, /^0018_/);
+    const files = (await import("node:fs")).readdirSync(new URL("../../../db/migrations/", import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
+    assert.equal(h.last_migration, files.at(-1), "health shows the newest applied migration"); // was pinned to 0018 (chunk 11)
     for (const k of ["outbox_unsent", "stuck_sending", "last_webhook_event_at", "last_send_at"]) assert.ok(k in h, k);
   }));
 

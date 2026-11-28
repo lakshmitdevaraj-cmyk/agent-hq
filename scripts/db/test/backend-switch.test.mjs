@@ -529,7 +529,7 @@ describe("DATA_BACKEND switch, chunk 7 actions (replies and webhooks)", { skip }
       ["outreach.replies.get", { id: "no-such-reply" }],
       ["webhook.list", {}],
       ["webhook.events", { id: hook.id }],
-      ["webhook.set_secret", { id: hook.id, secret: "whsec_bm90LWEtcmVhbC1zZWNyZXQ=" }],
+      ["webhook.set_secret", { id: hook.id, secret: "TEST-ONLY-not-a-webhook-secret-2" }],
       ["webhook.delete", { id: "no-such-hook" }],
     ];
     const answers = [];
@@ -729,8 +729,13 @@ describe("DATA_BACKEND switch, chunk 9 actions (settings, keys and access)", { s
       const r = compare(w, now.answers[i], { unordered: ["body.data"] });
       assert.ok(r.same, `${w.action}\n${describeDiff(r).slice(0, 600)}`);
     }
+    // Intended since chunk 12 (X2): the first read of the Gemini key moves the old Voice copy into Settings.
+    const X2_MOVE = {
+      "agent-hq-service-config": [{ path: /^\$\.gemini(\.|$)/, why: "X2 (chunk 12): the Gemini key moved from the Voice copy to Settings" }],
+      "agent-hq-voice-config": [{ path: /^\$\.config(\.|$)/, why: "X2 (chunk 12): the Voice copy is deleted after the move" }],
+    };
     for (const name of Object.keys(was.stores)) {
-      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"] });
+      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"], known: X2_MOVE[name] ?? [] });
       assert.ok(r.same, `${name}\n${describeDiff(r).slice(0, 600)}`);
     }
     assert.ok(JSON.stringify(was.answers[1]).includes("<agent key>"), "the old agent.list still returns the key (fixed on the SQL path only)");

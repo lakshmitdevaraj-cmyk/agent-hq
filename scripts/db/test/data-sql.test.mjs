@@ -48,11 +48,11 @@ describe("data.* on SQL", () => {
 
   test("data.export of webhooks never carries a signing secret", () => n.callWrite(async (tx) => {
     need();
-    await tx`insert into webhooks (id, blob_key, name, service, event_count, created_at, data) values ('d11-hook', 'd11-hook', 'Made-up hook', 'agentmail', 0, now(), ${tx.json({ description: "", signing_secret: "whsec_bm90LXJlYWw=" })})`;
+    await tx`insert into webhooks (id, blob_key, name, service, event_count, created_at, data) values ('d11-hook', 'd11-hook', 'Made-up hook', 'agentmail', 0, now(), ${tx.json({ description: "", signing_secret: "TEST-ONLY-not-a-webhook-secret-1" })})`;
     let cursor = null, found = false;
     for (let i = 0; i < 50; i++) {
       const page = await act(tx, "data.export", { store: "webhooks", cursor, limit: 100 });
-      assert.ok(!JSON.stringify(page).includes("whsec_"), "no signing secret in an export page");
+      assert.ok(!JSON.stringify(page).includes("TEST-ONLY-not-a-webhook-secret-1"), "no signing secret in an export page");
       found ||= page.records.some((r) => r.key === "d11-hook");
       if (!page.next_cursor) break;
       cursor = page.next_cursor;

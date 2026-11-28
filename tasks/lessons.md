@@ -65,3 +65,9 @@
 ## 28 Nov (P2 run E)
 - The context-mode hook rewrites every Agent call: re-send the hook's version exactly, and it drops `run_in_background`, so a background call only goes through when re-sent without it. Three tries, then do the work in the main session.
 - `jsonb` stores object keys in its own order: compare JSON from Postgres with sorted keys, and never let an equivalence assertion print a real submission or lead.
+
+## 28 Nov (P2 run F, chunk 12)
+- Before renaming a label, check whether code also uses it to look something up or create something (Lakshmi, D2): the health-check inbox name is the display name AgentMail gets when an inbox is created, so it stays; only the comment and the subject changed.
+- Repeat of the run E lesson: a new equivalence test used `deepEqual(list, [])` and its failure printed a real submission into the saved failing run (caught and cut before anything was committed). Assert counts on anything read from the export, and grep a saved run for `@` and digits before keeping it. Proposed as a check (a scan of `p2-reports/*-run*.txt` before saving).
+- A copy-to-sandbox script must also delete what the Mac deleted: check `git status` on the sandbox before trusting a run there.
+- Fake keys in tests must not look real (Lakshmi, after GitHub's secret scanner flagged `AIzaMadeUp…` values in `removals.test.mjs`): use plain values like `TEST-ONLY-not-a-gemini-key-1` for every service, never a real key's prefix or shape. A test that has to check key-shaped text (the debug-log masking) builds it from pieces at run time, so no key-shaped literal is ever in a file.
