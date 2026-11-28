@@ -331,7 +331,7 @@ Migrations 0001–0019 on `dev`. Shown refused through the real handlers on Blob
 
 Decisions I took (to review): 410 with `code: "removed"` and `scope_id`; the Blobs form system stays until P5; Blobs `data.export` still lists the removed stores for one last export at P5; D2 keeps the health-check inbox name (AgentMail creates an inbox with it).
 
-**For you:** real business names and one real address in the batch 8 test files are already on public `origin/main` (chunk 12 report §7); the scan helper's temp file (path in the report) needs deleting.
+**Decided 28 Nov:** the real names in the batch 8 test files stay on `main` until the rebuild merges at P5; don't touch `main`, no history rewrite. **For P5:** they are on this branch too (`tasks/tests-8b/`, `tasks/tests-8c/`, the skill file; chunk 12 report §7), so replace or remove them here before the merge. **For you:** the scan helper's temp file (path in the report) needs deleting.
 
 **For P5:** read the live Gemini key once before the export (it moves to Settings), archive the live Tasks / Voice / Pages / old forms stores again, then import.
 
