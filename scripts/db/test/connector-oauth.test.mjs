@@ -386,3 +386,14 @@ describe("connector.sessions.* through the real handler on dev (DATA_BACKEND=sql
     } finally { delete process.env.DATA_BACKEND; delete process.env.DATABASE_URL; }
   });
 });
+
+describe("sign-in page for claude.ai", () => {
+  test("shows claude.ai in large text and warns that a link someone sent would connect their Claude", () => tx(async (t) => {
+    const reg = await send(mod.oauthResponse, ctxFor(t), "POST", "/oauth/register", { json: { client_name: "Made-up", redirect_uris: [CLAUDE_CALLBACK] } });
+    const g = await send(mod.oauthResponse, ctxFor(t), "GET", `/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: reg.json.client_id, redirect_uri: CLAUDE_CALLBACK, code_challenge: challengeOf(newVerifier()), code_challenge_method: "S256", state: "s" })}`);
+    assert.equal(g.status, 200);
+    assert.match(g.text, /class="host"[^>]*>claude\.ai</);
+    assert.match(g.text, /If someone sent you this link, press Cancel/);
+    assert.match(g.headers.get("content-security-policy"), /form-action 'self' https:\/\/claude\.ai;/, "the form may go on to claude.ai only");
+  }));
+});

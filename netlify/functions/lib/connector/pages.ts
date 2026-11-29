@@ -52,7 +52,8 @@ export function signInPage(authz: Authz, opts: { message?: string; status?: numb
 <p class="muted">After you approve, the sign-in goes back to:</p>
 <p class="host">${esc(host)}</p>
 <p class="muted">App: ${esc(authz.client.shown_as)}</p>
-${loop ? `<p class="warn"><b>This is a loopback address (this computer).</b> Approve only if you just started Claude Code on this computer yourself. A web page or a message asking you to approve this is not from you.</p>` : ""}
+${loop ? `<p class="warn"><b>This is a loopback address (this computer).</b> Approve only if you just started Claude Code on this computer yourself. A web page or a message asking you to approve this is not from you.</p>`
+    : `<p class="warn"><b>Approve only if you just pressed Connect in your own Claude account.</b> If someone sent you this link, press Cancel: approving would connect <i>their</i> Claude to your Alcance.</p>`}
 ${opts.message ? `<p class="err">${esc(opts.message)}</p>` : ""}
 <p>What Claude will be able to do:</p>
 <ul>${LEVELS.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(v)}</li>`).join("")}</ul>
