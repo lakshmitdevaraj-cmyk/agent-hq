@@ -336,3 +336,16 @@ Decisions I took (to review): 410 with `code: "removed"` and `scope_id`; the Blo
 **For P5:** read the live Gemini key once before the export (it moves to Settings), archive the live Tasks / Voice / Pages / old forms stores again, then import.
 
 **P2 is finished on this branch** (see `p2-reports/p2-summary.md` for what is left for P2b–P6).
+
+---
+
+# P2b: the hosted connector (branch `rebuild/p2b-connector`, from `rebuild/p2-data-layer` at `92f3344`)
+
+Prompt `~/Documents/ShiftForge HQ/p2b-reports/p2b-prompt.md`, plan `p2b-reports/p2b-plan.md` (go 29 Nov, with the official MCP SDK; step 9 claude.ai-through-a-tunnel added by Lakshmi). Report `p2b-reports/p2b-report.md` at the end.
+
+| Step | State |
+|---|---|
+| 1. `@modelcontextprotocol/sdk` 1.32.2 (approved; adds no audit finding: 15 before and after, all old); tests first: `connector-oauth`, `connector-tools`, `connector-approvals`, the P2b switch block; failing run `p2b-reports/p2b-failing-run.txt` (87 tests, 55 fail: no `lib/connector` yet) | done |
+| 2. Migrations 0020 (OAuth tables), 0021 (pending approvals) | next |
+
+InstaBox: the CLI is the npx-cache copy (`~/.npm/_npx/*/node_modules/instabox/cli/instabox-darwin-arm64`); the sandbox clone is on `rebuild/p2b-connector` at `92f3344` with the working files pushed on top (sync helper in the session scratchpad: pushes `git diff --name-only 92f3344` plus untracked files, never `db/local/`).

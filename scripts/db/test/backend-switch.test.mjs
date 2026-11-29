@@ -976,3 +976,59 @@ describe("DATA_BACKEND switch, chunk 12 (removals X1, X2, X3; X8 and D2)", { ski
     assert.ok(!blockedCalls.slice(before).some((c) => c.what === "fetch"), "no fetch");
   });
 });
+
+const BASEP2B = "92f3344"; // the last commit before P2b (the connector)
+describe("DATA_BACKEND switch, P2b (the connector)", { skip }, () => {
+  let openOld;
+  before(async () => { ({ openOld } = await import("../equiv/old-path.mjs")); });
+  afterEach(() => { delete process.env.DATA_BACKEND; delete process.env.DATABASE_URL; });
+  const CALLS = [["outreach.campaign.list", {}], ["activity.list", { limit: 3 }], ["approval.create", { kind: "send_plan", email_ids: ["x"] }],
+    ["connector.sessions.list", {}], ["connector.sessions.revoke", { all: true }]];
+  async function runP2b(commit) {
+    const old = await openOld(EXPORT, commit ? { commit } : {});
+    const answers = [];
+    for (const [action, params] of CALLS) {
+      const r = await old.call(action, params);
+      answers.push({ action, status: r.status, body: JSON.stringify(r.body).length > 4000 ? { size: JSON.stringify(r.body).length, ok: r.body.ok } : r.body });
+    }
+    return answers;
+  }
+
+  test("unset: command.ts answers exactly as before P2b; connector.sessions.* are unknown on Blobs", async () => {
+    const was = await runP2b(BASEP2B);
+    const now = await runP2b(null);
+    for (const [i, w] of was.entries()) {
+      const r = compare(w, now[i]);
+      assert.ok(r.same, `${w.action}\n${describeDiff(r).slice(0, 120)}`);
+    }
+    assert.deepEqual(now.at(-1).body, { ok: false, error: "Unknown action: connector.sessions.revoke" });
+    console.log(`switch unset (P2b): ${was.length} calls the same before and after P2b`);
+  });
+
+  test("unset: the new functions (mcp, oauth, approve) answer 503 and reach for nothing", async () => {
+    for (const fn of ["mcp", "oauth", "approve"]) {
+      const m = await import(`../../../netlify/functions/${fn}.ts`);
+      const res = await m.default(new Request("http://localhost:8888/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+      assert.equal(res.status, 503, fn);
+      assert.match(await res.text(), /Connector available after the switch/);
+    }
+  });
+
+  test("sql: connector.sessions.list and revoke go to the database (after the key check)", async () => {
+    const { blockedCalls } = await import("../equiv/old-path.mjs");
+    let sockets = 0;
+    for (const [action, params] of [["connector.sessions.list", {}], ["connector.sessions.revoke", { all: true }]]) {
+      const old = await openOld(EXPORT);
+      process.env.DATA_BACKEND = "sql";
+      process.env.DATABASE_URL = "postgres://switch-test:not-a-password@db.invalid:5432/none";
+      const before = blockedCalls.length;
+      let outcome;
+      try { outcome = JSON.stringify(await old.call(action, params)); } catch (e) { outcome = `${e.code} ${e.message}`; }
+      assert.match(outcome, /network access is blocked/, `${action}: ${outcome.slice(0, 120)}`);
+      const tried = blockedCalls.slice(before);
+      if (tried.some((c) => c.what === "connect") || /network access is blocked \(connect\)/.test(outcome)) sockets++;
+      assert.ok(!tried.some((c) => c.what === "fetch"), "no fetch");
+    }
+    assert.ok(sockets > 0, "a database socket was refused");
+  });
+});
