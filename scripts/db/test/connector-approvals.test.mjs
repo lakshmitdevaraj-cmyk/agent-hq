@@ -236,3 +236,20 @@ describe("the connector can never create or approve an approval", () => {
     assert.equal(am.calls.length, 2);
   }));
 });
+
+describe("a send that fails at AgentMail (P2b step 9 finding)", () => {
+  test("nothing is sent, and the answer says plainly that the approval is used up and a new one is needed", () => withConn(async (t, ctx, token, key, am) => {
+    am.inbox = async () => { throw new Error("made-up: inbox unreachable"); };
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
+    await approveAs(ctx, r.data.approval_id, key);
+    const s = await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id });
+    assert.equal(s.data.sent, 0);
+    assert.equal(am.calls.length, 0, "AgentMail never posted to");
+    assert.equal(s.data.approval_status, "used");
+    assert.match(s.data.next, /used up/);
+    assert.match(s.data.next, /request_send_approval/);
+    assert.ok(s.data.failed.length >= 1);
+    notApproved(await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id }));
+    assert.equal((await t`select count(*)::int as c from emails where campaign_id = ${CID} and sent_at is not null`)[0].c, 0);
+  }));
+});

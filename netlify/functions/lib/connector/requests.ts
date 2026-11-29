@@ -93,15 +93,28 @@ export async function sendApprovedPlan(run: Runner, client: AlcanceClient, appro
     const part = goes.slice(i, i + batch);
     i += part.length;
     const plan: Plan = { items: part.map((e) => ({ email_id: String(e.id), campaign_id: String(e.campaign_id) })) };
-    const r = await client.send(plan, approvalId); // spends exactly these ids under the approval, then sends them
+    let r: Row;
+    try {
+      r = await client.send(plan, approvalId); // spends exactly these ids under the approval, then sends them
+    } catch (e) {
+      // A refusal of the approval itself spends nothing: pass it on. Anything after that (AgentMail down, no inbox) has
+      // already spent these ids: say so plainly, stop, and leave the rest of the approval for a later call.
+      if (e instanceof CampaignError && e.code === "not_approved") throw e;
+      const reason = e instanceof Error ? e.message.slice(0, 200) : "the send failed";
+      failed.push(...part.map((x) => ({ email_id: String(x.id), reason })));
+      break;
+    }
     sent += Number(r.sent ?? 0);
     failed.push(...((r.errors as unknown[]) ?? []));
     not_sent.push(...((r.not_sent as unknown[]) ?? []));
   }
   const remaining = goes.length - i;
   const [a] = await run((q) => q`select status from approvals where id = ${approvalId}`);
-  return { sent, dropped, failed, not_sent, remaining, approval_status: a?.status ?? null,
-    ...(remaining ? { next: "Time ran out: call send_approved_plan again with the same approval_id to send the rest." } : {}) };
+  const status = (a?.status as string) ?? null;
+  const next = failed.length && status === "used"
+    ? `Not everything was sent, and this approval is now used up: it can't be tried again. ${sent ? `${sent} went out. ` : "Nothing went out. "}Fix the cause, then ask for a new approval with request_send_approval.`
+    : remaining ? "Time ran out (or a send failed): call send_approved_plan again with the same approval_id for the rest." : null;
+  return { sent, dropped, failed, not_sent, remaining, approval_status: status, ...(next ? { next } : {}) };
 }
 
 /** mark_ready_approved: makes Ready only the approved drafts that are still unsent and not Blocked. */
