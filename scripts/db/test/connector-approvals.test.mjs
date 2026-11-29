@@ -38,7 +38,7 @@ const notApproved = (r) => { assert.ok(r.isError, JSON.stringify(r.data).slice(0
 
 describe("request_send_approval", () => {
   test("stores exactly the plan's email ids as pending, returns the link and counts, and never sends", () => withConn(async (t, ctx, token, key, am) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     assert.ok(!r.isError, JSON.stringify(r.data).slice(0, 200));
     assert.equal(r.data.status, "pending");
     assert.equal(r.data.count, 2);
@@ -54,7 +54,7 @@ describe("request_send_approval", () => {
   }));
 
   test("the page shows the exact list (business, step, subject, address) only with the master key", () => withConn(async (t, ctx, token, key) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     const shell = await send(mod.approveResponse, ctx, "GET", `/approve/${r.data.approval_id}`);
     assert.equal(shell.status, 200);
     assert.ok(!shell.text.includes("Made-up Plumbing"), "the shell holds no data");
@@ -72,13 +72,13 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
   test("no approval id, an unknown one, a pending one", () => withConn(async (t, ctx, token, key, am) => {
     notApproved(await tool(mod, ctx, token, "send_approved_plan", { approval_id: "no-such-approval-made-up" }));
     assert.ok((await tool(mod, ctx, token, "send_approved_plan", {})).isError);
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     notApproved(await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id }));
     assert.equal(am.calls.length, 0);
   }));
 
   test("a used one, an expired one, a cancelled one, one of another kind", () => withConn(async (t, ctx, token, key, am) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     assert.equal((await approveAs(ctx, r.data.approval_id, key)).status, 200);
     const sent = await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id });
     assert.equal(sent.data.sent, 2);
@@ -87,12 +87,12 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
     assert.equal(am.calls.length, 2, "used: nothing more sent");
     // expired
     await t`update emails set status = 'drafted', sent_at = null where id in ('p2b-a-e1', 'p2b-b-e1')`;
-    const r2 = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r2 = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     await approveAs(ctx, r2.data.approval_id, key);
     await t`update approvals set expires_at = now() - interval '1 second', approved_at = now() - interval '25 hours' where id = ${r2.data.approval_id}`;
     notApproved(await tool(mod, ctx, token, "send_approved_plan", { approval_id: r2.data.approval_id }));
     // cancelled
-    const r3 = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r3 = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     assert.equal((await page(ctx, r3.data.approval_id, "cancel", { "x-api-key": key })).status, 200);
     notApproved(await tool(mod, ctx, token, "send_approved_plan", { approval_id: r3.data.approval_id }));
     // another kind
@@ -103,7 +103,7 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
   }));
 
   test("an extra id can't be slipped in: the tool takes no ids, and the approval covers only its own", () => withConn(async (t, ctx, token, key, am) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     await approveAs(ctx, r.data.approval_id, key);
     const extra = await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id, email_ids: ["p2b-c-e1"] });
     assert.ok(extra.isError);
@@ -114,7 +114,7 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
   }));
 
   test("approved: exactly those ids are sent, once; the approval is then used", () => withConn(async (t, ctx, token, key, am) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     // Made ready after the request: not in the approval, so not sent.
     await t`update emails set review_status = 'ready', reviewed_by = 'lakshmi', review_reasons = '[]' where id = 'p2b-c-e1'`;
     const ok = await approveAs(ctx, r.data.approval_id, key);
@@ -136,7 +136,7 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
       await t`insert into emails (id, blob_key, campaign_id, lead_id, to_email, to_key, to_name, subject, body_text, sender_name, step, sequence_total, framework, status, review_status, reviewed_by, review_reasons, created_at, updated_at, data)
                values (${`${id}-e1`}, ${`${CID}/${id}-e1`}, ${CID}, ${id}, ${`owner@${id}.test`}, ${`owner@${id}.test`}, 'Made-up Plumbing', 'plumbing', 'Hello Made-up Plumbing team. A made-up line.', 'Made-up Sender', 1, 1, 'one-off', 'drafted', 'ready', 'lakshmi', '[]', now(), now(), '{}')`;
     }
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     assert.equal(r.data.count, 5);
     await approveAs(ctx, r.data.approval_id, key);
     await t`update leads set stop_state = 'replied' where id = 'p2b-a'`;
@@ -157,7 +157,7 @@ describe("send_approved_plan: refused, and AgentMail never called", () => {
   test("a send that runs out of time leaves the rest for the next call, each email at most once", () => withConn(async (t, ctx, token, key, am) => {
     ctx.sendBudgetMs = 0; // test hook: stop after the first batch
     ctx.sendBatch = 1;
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     await approveAs(ctx, r.data.approval_id, key);
     const first = await tool(mod, ctx, token, "send_approved_plan", { approval_id: r.data.approval_id });
     assert.equal(first.data.sent, 1);
@@ -204,7 +204,7 @@ describe("mark ready", () => {
 describe("the connector can never create or approve an approval", () => {
   test("its token is not an API key, the approve page refuses it, and no tool approves", () => withConn(async (t, ctx, token, key, am) => {
     assert.equal(await access.identify(t, token), null, "the access token is not an Alcance key");
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     for (const headers of [{ authorization: `Bearer ${token}` }, { "x-api-key": token }, { "x-api-key": "ahq_made-up-wrong" }, {}]) {
       const viaBearer = await page(ctx, r.data.approval_id, "approve", headers);
       assert.equal(viaBearer.status, 401, JSON.stringify(Object.keys(headers)));
@@ -220,7 +220,7 @@ describe("the connector can never create or approve an approval", () => {
   }));
 
   test("the approve endpoint ignores cookies and refuses a GET that would approve", () => withConn(async (t, ctx, token, key) => {
-    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY });
+    const r = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
     const g = await send(mod.approveResponse, ctx, "GET", `/approve/${r.data.approval_id}/approve`, { headers: { cookie: `agent_hq_api_key=${key}` } });
     assert.notEqual(g.status, 200);
     const c = await page(ctx, r.data.approval_id, "approve", { cookie: `agent_hq_api_key=${key}` });

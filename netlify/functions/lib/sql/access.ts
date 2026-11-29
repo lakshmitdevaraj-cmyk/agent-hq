@@ -45,6 +45,7 @@ const MASTER = new Set([
   "outreach.campaign.delete", "outreach.leads.delete",
   "form.delete", // chunk 10: a form and its personal links go
   "approval.create", // chunk 11: only her own key can approve a send plan or mark drafts ready
+  "connector.sessions.list", "connector.sessions.revoke", // P2b (V8): the connector's sign-ins
 ]);
 
 export function actionClass(action: string): ActionClass {

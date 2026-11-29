@@ -366,3 +366,23 @@ describe("connector.sessions.* (V8 backend)", () => {
     assert.equal(access.actionClass("connector.sessions.list"), "master");
   });
 });
+
+describe("connector.sessions.* through the real handler on dev (DATA_BACKEND=sql)", { skip: !(await import("node:fs")).existsSync((await import("node:path")).join((await import("node:os")).homedir(), "agent-hq-backups", "p1-2026-11-26", "manifest.json")) && "P1 export folder not found" }, () => {
+  test("list answers from dev (no tokens in it); revoke of an unknown session is 404 and touches nothing", async () => {
+    const { join } = await import("node:path");
+    const { homedir } = await import("node:os");
+    const { openOld } = await import("../equiv/old-path.mjs");
+    const { localVar } = await import("../env.mjs");
+    process.env.DATA_BACKEND = "sql";
+    process.env.DATABASE_URL = localVar("DEV_DATABASE_URL");
+    try {
+      const h = await openOld(join(homedir(), "agent-hq-backups", "p1-2026-11-26"), { allowDb: true });
+      const list = await h.call("connector.sessions.list", {});
+      assert.equal(list.status, 200, JSON.stringify(list.body).slice(0, 120));
+      assert.ok(Array.isArray(list.body.data.sessions));
+      assert.ok(!/alc_(at|rt|code)_/.test(JSON.stringify(list.body)), "no token text");
+      const rev = await h.call("connector.sessions.revoke", { session_id: "cs_made-up-not-a-session" });
+      assert.equal(rev.status, 404);
+    } finally { delete process.env.DATA_BACKEND; delete process.env.DATABASE_URL; }
+  });
+});

@@ -1999,6 +1999,8 @@ async function sqlRestCase(action: string, params: unknown, identity: Awaited<Re
       if ((analytics.ANALYTICS_ACTIONS as string[]).includes(action)) return analytics.runAnalyticsAction(tx, action as never, p);
       if ((data.DATA_ACTIONS as string[]).includes(action)) return data.runDataAction(tx, action as import("./lib/sql/data.ts").DataAction, p);
       if (action === "approval.create") return approvals.createApproval(tx, p, { newId: () => nanoid(12), approvedBy: identity?.kind === "master" ? "lakshmi" : String(agentId) });
+      if (action === "connector.sessions.list") return { sessions: await (await import("./lib/connector/oauth.ts")).listSessions(tx) };
+      if (action === "connector.sessions.revoke") return (await import("./lib/connector/oauth.ts")).revokeSessions(tx, p);
       throw new CampaignError(400, `Unknown action: ${action}`);
     }));
   } catch (e) {
@@ -5883,6 +5885,8 @@ export const handler: Handler = async (event) => {
         return fail(400, `Unknown action: ${action}`);
 
       case "approval.create":
+      case "connector.sessions.list": // P2b (V8 backend): the connector's sign-ins, never their tokens; SQL only, master key only
+      case "connector.sessions.revoke":
         // P2 chunk 11: new action (C1: Lakshmi's say-so for a send plan or for marking drafts ready), SQL only, master key only.
         if (sqlBackend()) return sqlRestCase(action, params, identity);
         return fail(400, `Unknown action: ${action}`);

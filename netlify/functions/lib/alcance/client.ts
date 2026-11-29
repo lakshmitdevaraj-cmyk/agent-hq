@@ -18,6 +18,7 @@ import { runFollowupAction, refreshForLeads } from "../sql/followups.ts";
 import { runSocialAction } from "../sql/social.ts";
 import { addLeads } from "../sql/addlead.ts";
 import { searchAll } from "../sql/search.ts";
+import { leadRecord } from "../sql/leads.ts";
 
 type Row = Record<string, unknown>;
 export type ClientDeps = { agentmail: AgentMail | null; baseUrl: string; ownAddresses: string[]; newId: () => string; agentId?: string | null; now?: () => Date };
@@ -107,6 +108,14 @@ export function alcance(run: Runner, deps: ClientDeps) {
     /** Adds leads from CSV text or pasted lines (duplicate check across campaigns). */
     importLeads: (campaignId: string, src: { csv?: string; text?: string }) =>
       tx((q) => addLeads(q, src.csv !== undefined ? { campaign_id: campaignId, format: "csv", text: src.csv } : { campaign_id: campaignId, format: "paste", text: src.text ?? "" }, { newId: deps.newId })),
+
+    /** One lead (not merged away) and its emails (P2b: the connector's get_lead). */
+    getLead: (leadId: string) => tx(async (q) => {
+      const [l] = await q`select * from leads where id = ${leadId} and merged_into is null`;
+      if (!l) fail(404, "Lead not found");
+      const emails = await q`select id, step, status, review_status, review_reasons, subject, sent_at, written_by from emails where lead_id = ${leadId} and not is_duplicate order by step, created_at`;
+      return { lead: leadRecord(l), emails: emails.map((e) => ({ ...e, sent_at: iso(e.sent_at) })) };
+    }),
 
     /** Searches campaigns and leads (name, owner, email, phone, website, town). */
     searchLeads: (text: string, limit = 10) => tx((q) => searchAll(q, { q: text, limit })),

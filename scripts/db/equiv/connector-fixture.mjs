@@ -14,10 +14,10 @@ export const challengeOf = (verifier) => b64url(createHash("sha256").update(veri
 export const newVerifier = () => b64url(randomBytes(48));
 const DAY_MS = 86_400_000;
 
-/** A clock the test moves: ctx.now() returns it. */
-export function clock(start = new Date()) {
-  let t = start.getTime();
-  return { now: () => new Date(t), add: (ms) => { t += ms; }, days: (d) => { t += d * DAY_MS; }, minutes: (m) => { t += m * 60_000; } };
+/** A clock the test moves forward: ctx.now() is the real time plus what the test added. */
+export function clock() {
+  let offset = 0; // real time moves on (History stays in order); the test moves it further
+  return { now: () => new Date(Date.now() + offset), add: (ms) => { offset += ms; }, days: (d) => { offset += d * DAY_MS; }, minutes: (m) => { offset += m * 60_000; } };
 }
 
 /** A master key for this transaction only (random, never printed). */
@@ -34,7 +34,10 @@ export function agentmailStub() {
     calls,
     inbox: async () => ({ inbox_id: "inbox-p2b", email: "inbox@madeup-own.test", display_name: "Made-up Sender" }),
     setDisplayName: async () => {},
-    post: async (path, body) => { calls.push({ path, to: body?.to }); return { ok: true, message_id: `am-p2b-${calls.length}`, thread_id: `am-p2b-thread-${calls.length}` }; },
+    post: async (path, body) => {
+      // Only made-up addresses: a real one never reaches an assertion (or its printed message).
+      if (![].concat(body?.to ?? []).every((a) => typeof a === "string" && a.endsWith(".test"))) throw new Error("agentmail stub: a real address was about to be sent to (refused)");
+      calls.push({ path, to: body?.to }); return { ok: true, message_id: `am-p2b-${calls.length}`, thread_id: `am-p2b-thread-${calls.length}` }; },
   };
 }
 
