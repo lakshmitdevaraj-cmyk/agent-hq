@@ -74,29 +74,31 @@ export function errorPage(status: number, title: string, message: string): Page 
 }
 
 /**
- * The approve page shell (GET /approve/<id>): it holds no data. Its script asks for the master key (or reuses the
- * one the app saved in this browser), then fetches the list and posts Approve / Cancel with the key in a header
+ * The approve page shell (GET /approve/<id>): it holds no data. Nothing is sent until she presses the button
+ * (Lakshmi, 29 Nov: an old key saved in a browser used to be sent by itself and counted as a wrong try). The button
+ * uses the typed key, else the one the app saved in this browser; a refused saved key is not sent again. It then fetches the list and posts Approve / Cancel with the key in a header
  * (X-API-Key), never a cookie, so another site can't approve for her.
  */
 export function approvePage(id: string): Page {
   const nonce = newNonce();
   const body = `<h1>Approve a request from Claude</h1>
 <p class="muted">Claude asked for this. Nothing happens until you tap Approve here. A "yes" in chat is never an approval.</p>
-<div id="ask"><label for="k">Your Alcance master key</label><input id="k" type="password" autocomplete="current-password">
+<div id="ask"><label for="k">Your Alcance master key</label><input id="k" type="password" autocomplete="current-password"><p id="saved" class="muted"></p>
 <div class="row"><button id="load" class="go" type="button">Show the request</button></div></div>
 <p id="msg"></p><div id="list"></div>
 <div id="act" class="row" hidden><button id="ok" class="go" type="button">Approve</button><button id="no" type="button">Cancel the request</button></div>`;
-  const script = `(()=>{const id=${JSON.stringify(id)};const $=(s)=>document.getElementById(s);let key="";
-try{key=localStorage.getItem("agent_hq_api_key")||""}catch(e){}
+  const script = `(()=>{const id=${JSON.stringify(id)};const $=(s)=>document.getElementById(s);let key="",saved="";
+try{saved=localStorage.getItem("agent_hq_api_key")||""}catch(e){}
+$("saved").textContent=saved?"A key saved in this browser will be used when you press the button (or type one to use that instead). Nothing is sent before you press it.":"";
 const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"err":"muted"};
 const post=(verb)=>fetch("/approve/"+encodeURIComponent(id)+"/"+verb,{method:"POST",headers:{"content-type":"application/json","x-api-key":key},body:"{}",credentials:"omit",cache:"no-store"}).then(async r=>({ok:r.ok,status:r.status,body:await r.json().catch(()=>({}))}));
 const cell=(tr,v)=>{const td=document.createElement("td");if(typeof v==="object"&&v){const p=document.createElement("pre");p.textContent=v.text;td.appendChild(p)}else td.textContent=v==null?"":String(v);tr.appendChild(td)};
 const show=(d)=>{const l=$("list");l.textContent="";const h=document.createElement("p");h.textContent=(d.kind==="send_plan"?"Send these "+d.items.length+" emails, once, within 24 hours":"Mark these "+d.items.length+" drafts Ready")+" (status: "+d.status+", open until "+d.expires_at+")";l.appendChild(h);
 const t=document.createElement("table");const hr=document.createElement("tr");(d.kind==="send_plan"?["Business","Step","Subject","Address"]:["Business","Step","Subject","Address","Text and checks"]).forEach(x=>{const th=document.createElement("th");th.textContent=x;hr.appendChild(th)});t.appendChild(hr);
 d.items.forEach(i=>{const tr=document.createElement("tr");cell(tr,i.business);cell(tr,i.step);cell(tr,i.subject);cell(tr,i.to_email);if(d.kind==="mark_ready")cell(tr,{text:(i.body_text||"")+"\\n\\nChecks: "+(i.review_status||"")+" "+((i.review_reasons||[]).join("; "))});t.appendChild(tr)});l.appendChild(t);$("act").hidden=d.status!=="pending"};
-const load=async()=>{if(!key)key=$("k").value.trim();if(!key){say("Type your master key first.",true);return}const r=await post("view");if(!r.ok){say(r.body.error||("Refused ("+r.status+")"),true);if(r.status===401)key="";return}$("ask").hidden=true;say("");show(r.body)};
+const load=async()=>{const typed=$("k").value.trim();key=typed||saved;if(!key){say("Type your master key first.",true);return}const r=await post("view");if(!r.ok){say(r.body.error||("Refused ("+r.status+")"),true);if(r.status===401){key="";if(!typed){saved="";$("saved").textContent=""}}return}$("ask").hidden=true;say("");show(r.body)};
 $("load").onclick=load;$("ok").onclick=async()=>{const r=await post("approve");say(r.ok?"Approved. Claude can now do exactly this, once, within 24 hours.":(r.body.error||"Refused"),!r.ok);if(r.ok)$("act").hidden=true};
 $("no").onclick=async()=>{const r=await post("cancel");say(r.ok?"Cancelled. Nothing will be sent or changed.":(r.body.error||"Refused"),!r.ok);if(r.ok)$("act").hidden=true};
-if(key)load();})();`;
+})();`;
   return { status: 200, html: shell(nonce, "Approve a request", body, script), headers: headers(nonce) };
 }

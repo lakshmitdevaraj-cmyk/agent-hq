@@ -4,10 +4,11 @@
 //   - Sign-in: Lakshmi types her master key on the sign-in page; it is checked like every key (its hash in
 //     access_keys, master only). 5 wrong keys in 15 minutes lock sign-in for 15 minutes (History entry).
 //   - Codes: 5 minutes, used once; a replayed code revokes the session it made. Access tokens: 1 hour. Refresh tokens:
-//     rotated on every use, dead 90 days after their last use; using a rotated one again revokes the whole session.
+//     rotated on every use, dead 90 days after their last use; using a rotated one again revokes the whole session,
+//     except once within 30 s, which gets the same new pair (a lost answer; kept encrypted with the old token, 0022).
 //   - Every code and token is stored only as its SHA-256 hash and is never logged.
 // All times come from deps.now() so tests can set the clock.
-import { createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import type { Q } from "../sql/leads.ts";
 import { identify } from "../sql/access.ts";
 import { logConnector } from "./history.ts";
@@ -211,6 +212,49 @@ async function issue(q: Q, sessionId: string, scope: string, now: Date): Promise
   return { status: 200, body: { access_token: access, token_type: "Bearer", expires_in: ACCESS_SECONDS, refresh_token: refresh, scope } };
 }
 
+// ── The 30-second grace for a lost refresh answer (Lakshmi, 29 Nov; migration 0022) ──────────────────────────────
+
+export const GRACE_SECONDS = 30;
+const graceKey = (oldRefresh: string, oldHash: string): Buffer => Buffer.from(hkdfSync("sha256", Buffer.from(oldRefresh, "utf8"), Buffer.from("alcance-refresh-grace-v1"), Buffer.from(oldHash), 32));
+
+/** The new pair, sealed with a key only the old refresh token gives (AES-256-GCM). */
+function sealGrace(oldRefresh: string, oldHash: string, pair: Row): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", graceKey(oldRefresh, oldHash), iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(pair), "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
+}
+
+function openGrace(oldRefresh: string, oldHash: string, box: string): Row | null {
+  try {
+    const b = Buffer.from(box, "base64url");
+    const d = createDecipheriv("aes-256-gcm", graceKey(oldRefresh, oldHash), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8")) as Row;
+  } catch { return null; }
+}
+
+/**
+ * A rotated refresh token presented again: within 30 s, once, while the session is live and the new pair's refresh
+ * has not been used yet, the same new pair is given again (the client lost the answer). Otherwise null (the caller
+ * refuses and revokes the session).
+ */
+async function graceAnswer(q: Q, t: Row, oldRefresh: string, now: Date): Promise<TokenAnswer | null> {
+  const [g] = await q`select grace_box, grace_used_at from oauth_tokens where token_hash = ${t.token_hash as string}`;
+  const within = now.getTime() - new Date(t.replaced_at as string).getTime() <= GRACE_SECONDS * 1000;
+  if (!within || !g?.grace_box || g.grace_used_at || t.revoked_at || t.session_revoked) return null;
+  const pair = openGrace(oldRefresh, String(t.token_hash), String(g.grace_box));
+  if (!pair || typeof pair.access_token !== "string" || typeof pair.refresh_token !== "string") return null;
+  const [n] = await q`select r.replaced_at, r.revoked_at, a.expires_at as access_expires
+                      from oauth_tokens r, oauth_tokens a
+                      where r.token_hash = ${hashToken(pair.refresh_token)} and a.token_hash = ${hashToken(pair.access_token)}`;
+  if (!n || n.replaced_at || n.revoked_at) return null; // the client already moved on: a replay now is not a lost answer
+  await q`update oauth_tokens set grace_used_at = ${now}, grace_box = null where token_hash = ${t.token_hash as string}`;
+  await logConnector(q, "Connector: a lost refresh answer was asked for again within 30 s; the same new pair was sent once", {}, now);
+  const left = Math.max(1, Math.floor((new Date(n.access_expires as string).getTime() - now.getTime()) / 1000));
+  return { status: 200, body: { access_token: pair.access_token, token_type: "Bearer", expires_in: left, refresh_token: pair.refresh_token, scope: pair.scope } };
+}
+
 async function revokeSession(q: Q, sessionId: string, now: Date): Promise<void> {
   await q`update connector_sessions set revoked_at = coalesce(revoked_at, ${now}) where id = ${sessionId}`;
   await q`update oauth_tokens set revoked_at = coalesce(revoked_at, ${now}) where session_id = ${sessionId}`;
@@ -244,7 +288,11 @@ export async function token(q: Q, f: Record<string, string>, base: string, deps:
                         from oauth_tokens t join connector_sessions s on s.id = t.session_id
                         where t.token_hash = ${hashToken(f.refresh_token)} and t.kind = 'refresh' for update of t`;
     if (!t) return grantError("invalid_grant", "Unknown refresh token");
+    // Grace boxes whose 30 seconds are over are wiped on every refresh call (they could only ever be opened with an old token).
+    await q`update oauth_tokens set grace_box = null where grace_box is not null and replaced_at <= ${plus(now, -GRACE_SECONDS * 1000)}`;
     if (t.replaced_at) {
+      const grace = await graceAnswer(q, t, f.refresh_token, now);
+      if (grace) return grace;
       await revokeSession(q, String(t.session_id), now);
       await logConnector(q, "Connector: an old refresh token was used again; that session was revoked", {}, now);
       return grantError("invalid_grant", "This refresh token was already used");
@@ -252,9 +300,14 @@ export async function token(q: Q, f: Record<string, string>, base: string, deps:
     if (t.revoked_at || t.session_revoked) return grantError("invalid_grant", "This connection was revoked");
     if (new Date(t.expires_at as string) <= now) return grantError("invalid_grant", "This refresh token has expired (90 days unused)");
     if (f.client_id && f.client_id !== t.client_id) return grantError("invalid_grant", "This refresh token belongs to another client");
-    await q`update oauth_tokens set replaced_at = ${now}, last_used_at = ${now} where token_hash = ${t.token_hash as string}`;
+    const answer = await issue(q, String(t.session_id), String(t.scope), now);
+    // The new pair, kept 30 s for a lost answer, encrypted with the old refresh token (the table never holds a usable token).
+    const box = sealGrace(f.refresh_token, String(t.token_hash), { access_token: answer.body.access_token, refresh_token: answer.body.refresh_token, scope: answer.body.scope });
+    await q`update oauth_tokens set replaced_at = ${now}, last_used_at = ${now}, grace_box = ${box} where token_hash = ${t.token_hash as string}`;
+    // The token that was just rotated may itself have been a grace pair's refresh: that older box can never be used now.
+    await q`update oauth_tokens set grace_box = null where session_id = ${t.session_id as string} and token_hash <> ${t.token_hash as string} and grace_box is not null`;
     await q`update connector_sessions set last_used_at = ${now} where id = ${t.session_id as string}`;
-    return issue(q, String(t.session_id), String(t.scope), now);
+    return answer;
   }
   return grantError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token");
 }

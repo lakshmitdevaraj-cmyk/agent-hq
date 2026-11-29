@@ -272,26 +272,90 @@ describe("the code", () => {
 describe("tokens", () => {
   const refresh = (ctx, s, token) => send(mod.oauthResponse, ctx, "POST", "/oauth/token", { form: { grant_type: "refresh_token", refresh_token: token, client_id: s.client_id } });
 
-  test("the access token works; refresh rotates (new pair, the old refresh → invalid_grant)", () => tx(async (t) => {
-    const ctx = ctxFor(t);
+  test("the access token works; refresh rotates (new pair); the old refresh after 30 s → invalid_grant", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
     const s = await signIn(mod, ctx, await masterKey(t));
     assert.equal((await rpc(mod, ctx, s.access, "tools/list")).status, 200);
     const r = await timed("refresh", refresh(ctx, s, s.refresh));
     assert.equal(r.status, 200);
     assert.notEqual(r.json.refresh_token, s.refresh);
     assert.notEqual(r.json.access_token, s.access);
+    clk.add(31_000);
     const old = await refresh(ctx, s, s.refresh);
     assert.equal(old.status, 400);
     assert.equal(old.json.error, "invalid_grant");
   }));
 
-  test("using a rotated refresh token again revokes the whole session (it may have leaked)", () => tx(async (t) => {
-    const ctx = ctxFor(t);
+  test("using a rotated refresh token again after 30 s revokes the whole session (it may have leaked)", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
     const s = await signIn(mod, ctx, await masterKey(t));
     const r = await refresh(ctx, s, s.refresh);
-    await refresh(ctx, s, s.refresh); // replay
+    clk.add(31_000);
+    await refresh(ctx, s, s.refresh); // replay, too late for the grace
     assert.equal((await rpc(mod, ctx, r.json.access_token, "tools/list")).status, 401);
     assert.equal((await refresh(ctx, s, r.json.refresh_token)).json.error, "invalid_grant");
+  }));
+
+  test("grace (Lakshmi, 29 Nov): a lost refresh answer asked again within 30 s gets the SAME new pair once, and both work", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
+    const s = await signIn(mod, ctx, await masterKey(t));
+    const r = await refresh(ctx, s, s.refresh);
+    clk.add(20_000);
+    const again = await refresh(ctx, s, s.refresh);
+    assert.equal(again.status, 200, JSON.stringify(again.json).slice(0, 120));
+    assert.equal(again.json.access_token, r.json.access_token, "the same access token");
+    assert.equal(again.json.refresh_token, r.json.refresh_token, "the same refresh token");
+    assert.ok(again.json.expires_in <= 3600 - 20 && again.json.expires_in > 3500, "the access token's remaining time");
+    assert.equal((await rpc(mod, ctx, again.json.access_token, "tools/list")).status, 200);
+    const next = await refresh(ctx, s, again.json.refresh_token);
+    assert.equal(next.status, 200, "the new refresh still rotates");
+    const [h] = await t`select summary from activity where category = 'connector' and summary ilike '%lost refresh%' order by created_at desc limit 1`;
+    assert.ok(h, "History entry for the grace");
+  }));
+
+  test("grace: a second replay within 30 s is refused and revokes the session", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
+    const s = await signIn(mod, ctx, await masterKey(t));
+    const r = await refresh(ctx, s, s.refresh);
+    clk.add(5_000);
+    assert.equal((await refresh(ctx, s, s.refresh)).status, 200, "first replay: the same pair");
+    clk.add(5_000);
+    const twice = await refresh(ctx, s, s.refresh);
+    assert.equal(twice.status, 400);
+    assert.equal(twice.json.error, "invalid_grant");
+    assert.equal((await rpc(mod, ctx, r.json.access_token, "tools/list")).status, 401, "session revoked");
+  }));
+
+  test("grace: a replay after the new refresh was already used is refused and revokes the session", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
+    const s = await signIn(mod, ctx, await masterKey(t));
+    const r = await refresh(ctx, s, s.refresh);
+    const r2 = await refresh(ctx, s, r.json.refresh_token); // the client did get the answer and moved on
+    assert.equal(r2.status, 200);
+    clk.add(3_000);
+    const late = await refresh(ctx, s, s.refresh);
+    assert.equal(late.json.error, "invalid_grant");
+    assert.equal((await rpc(mod, ctx, r2.json.access_token, "tools/list")).status, 401, "session revoked");
+  }));
+
+  test("grace: the kept pair is never readable from the table, and it is wiped once the 30 s are over", () => tx(async (t) => {
+    const clk = clock();
+    const ctx = ctxFor(t, { clk });
+    const s = await signIn(mod, ctx, await masterKey(t));
+    const r = await refresh(ctx, s, s.refresh);
+    const rows = JSON.stringify(await t`select * from oauth_tokens`);
+    for (const secret of [s.refresh, r.json.access_token, r.json.refresh_token]) assert.ok(!rows.includes(secret), "no token text, not even in the grace box");
+    const [box] = await t`select grace_box from oauth_tokens where token_hash = ${sha256(s.refresh)}`;
+    assert.ok(box.grace_box, "kept (encrypted) for the window");
+    clk.add(31_000);
+    await refresh(ctx, s, r.json.refresh_token); // any token call clears boxes past their window
+    const [after] = await t`select grace_box from oauth_tokens where token_hash = ${sha256(s.refresh)}`;
+    assert.equal(after.grace_box, null, "wiped after 30 s");
   }));
 
   test("a refresh used on day 89 keeps working (the 90 days start again); one unused for 90 days is refused", () => tx(async (t) => {
