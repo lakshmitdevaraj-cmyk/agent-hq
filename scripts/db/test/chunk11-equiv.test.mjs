@@ -35,7 +35,11 @@ const NUMS = ["emails_sent", "emails_delivered", "emails_bounced", "emails_click
 describe("chunk 11: old vs new", { skip }, () => {
   test("activity.list limit 100: the same entries", async () => {
     const was = (await old.call("activity.list", { limit: 100 })).body.data;
-    const now = await n.call((tx) => activity.runActivityAction(tx, "activity.list", { limit: 100 }, { newId: () => "x" }));
+    // dev gains real History after the export (P2b: the connector's live proof on 29 Nov), so compare against what SQL
+    // lists up to the export's newest entry, not SQL's newest 100.
+    const newestOld = Math.max(...was.map((r) => Date.parse(r.created_at)));
+    const wide = await n.call((tx) => activity.runActivityAction(tx, "activity.list", { limit: 500 }, { newId: () => "x" }));
+    const now = wide.filter((r) => Date.parse(r.created_at) <= newestOld).slice(0, 100);
     const key = (r) => JSON.stringify([r.id, r.category, r.summary, sorted(r.details ?? null), iso(r.created_at)]);
     const a = was.map(key), b = now.map(key);
     const bSet = new Set(b);
