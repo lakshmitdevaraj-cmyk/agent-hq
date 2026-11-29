@@ -131,11 +131,12 @@ describe("sign-in page", () => {
 
   test("a wrong key is refused: no redirect, no code, nothing stored", () => tx(async (t) => {
     await masterKey(t);
+    const [{ c: codesBefore }] = await t`select count(*)::int as c from oauth_codes`;
     const s = await signIn(mod, ctxFor(t), "ahq_wrong-made-up-key");
     assert.equal(s.post.status, 401);
     assert.equal(s.post.headers.get("location"), null);
     assert.equal(s.code, null);
-    assert.equal((await t`select count(*)::int as c from oauth_codes`)[0].c, 0);
+    assert.equal((await t`select count(*)::int as c from oauth_codes`)[0].c, codesBefore, "no new code");
   }));
 
   test("an agent key is refused (master only)", () => tx(async (t) => {
@@ -205,12 +206,13 @@ describe("sign-in page", () => {
 
   test("Cancel goes back with error=access_denied and makes no code", () => tx(async (t) => {
     const key = await masterKey(t);
+    const [{ c: codesBefore }] = await t`select count(*)::int as c from oauth_codes`;
     const reg = await send(mod.oauthResponse, ctxFor(t), "POST", "/oauth/register", { json: { client_name: "Made-up", redirect_uris: [LOOPBACK] } });
     const params = { response_type: "code", client_id: reg.json.client_id, redirect_uri: LOOPBACK, code_challenge: challengeOf(newVerifier()), code_challenge_method: "S256", state: "s" };
     const p = await send(mod.oauthResponse, ctxFor(t), "POST", "/oauth/authorize", { form: { ...params, master_key: key, decision: "cancel" } });
     assert.equal(p.status, 302);
     assert.equal(new URL(p.headers.get("location")).searchParams.get("error"), "access_denied");
-    assert.equal((await t`select count(*)::int as c from oauth_codes`)[0].c, 0);
+    assert.equal((await t`select count(*)::int as c from oauth_codes`)[0].c, codesBefore, "no new code");
   }));
 });
 

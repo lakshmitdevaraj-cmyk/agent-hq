@@ -1006,6 +1006,7 @@ describe("DATA_BACKEND switch, P2b (the connector)", { skip }, () => {
   });
 
   test("unset: the new functions (mcp, oauth, approve) answer 503 and reach for nothing", async () => {
+    await import("../equiv/ts-ext.mjs"); // the lib files use extensionless imports (as esbuild allows); this test may run alone
     for (const fn of ["mcp", "oauth", "approve"]) {
       const m = await import(`../../../netlify/functions/${fn}.ts`);
       const res = await m.default(new Request("http://localhost:8888/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));

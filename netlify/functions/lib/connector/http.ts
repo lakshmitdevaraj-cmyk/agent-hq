@@ -131,7 +131,10 @@ export async function mcpResponse(req: Request, ctx: Ctx): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {
-    return await transport.handleRequest(req);
+    const res = await transport.handleRequest(req);
+    // The SDK's own refusals (a bad request shape, a protocol version it doesn't know): log the short reason, never a body we were sent.
+    if (res.status >= 400) console.warn(`[mcp] ${res.status}: ${(await res.clone().text()).slice(0, 160)}`);
+    return res;
   } finally {
     await server.close().catch(() => {});
   }
