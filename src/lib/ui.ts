@@ -1,0 +1,48 @@
+// Pure helpers for the shared UI set (src/components/ui). No imports, so `node --test` can load this file directly.
+
+export type Status = "ready" | "attention" | "blocked" | "info" | "neutral";
+
+const TONES: Record<Status, string> = {
+  ready: "tag tag-ok",
+  attention: "tag tag-warn",
+  blocked: "tag tag-bad",
+  info: "tag tag-info",
+  neutral: "tag tag-neutral",
+};
+
+/** The tag classes (src/app.css) for a status. Anything unknown is grey, never green. */
+export function statusTone(status: Status): string {
+  return Object.prototype.hasOwnProperty.call(TONES, status) ? TONES[status] : TONES.neutral;
+}
+
+export type Debounced<A extends unknown[]> = ((...args: A) => void) & { cancel: () => void };
+
+/** Runs `fn` once, `ms` after the last call, with that call's arguments. `.cancel()` drops a waiting call. */
+export function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number): Debounced<A> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const run = (...args: A) => {
+    cancel();
+    timer = setTimeout(() => {
+      timer = undefined;
+      fn(...args);
+    }, ms);
+  };
+  return Object.assign(run, { cancel });
+}
+
+/**
+ * Keeps a slow old search answer from replacing a newer one. Call the guard when a request starts;
+ * it returns a check that stays true only until the next request starts:
+ *   const isLatest = guard(); const rows = await search(q); if (isLatest()) setRows(rows);
+ */
+export function makeLatest(): () => () => boolean {
+  let newest = 0;
+  return () => {
+    const mine = ++newest;
+    return () => mine === newest;
+  };
+}
