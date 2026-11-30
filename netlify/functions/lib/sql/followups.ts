@@ -102,6 +102,9 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
 /** Rewrites `follow_ups` for these leads (all when omitted) from the worked-out rows. */
 export async function refreshFollowUps(q: Q, leadIds?: string[], now: Date = new Date(), worked?: Array<FollowRow & Row>): Promise<number> {
   const rows = worked ?? (await workOut(q, now, leadIds)).rows;
+  // One rewrite at a time (the lock lasts to the end of the transaction): two overlapping ones would both insert the
+  // same rows ("duplicate key ... follow_ups_pkey"), as when the menu badge and a screen list follow-ups together.
+  await q`select pg_advisory_xact_lock(hashtext('alcance.follow_ups'))`;
   if (leadIds) await q`delete from follow_ups where lead_id = any(${leadIds})`;
   else await q`delete from follow_ups`;
   const ins = rows.map((x) => ({ lead_id: x.lead_id, channel: x.channel, campaign_id: x.campaign_id, step_key: x.step_key, position: x.position, due_date: x.due_date, stopped_reason: x.stopped_reason ?? null, email_id: x.email_id ?? null, computed_at: now }));
