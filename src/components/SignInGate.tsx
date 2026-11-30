@@ -5,8 +5,7 @@ import { acceptKey, signInNeeded, verifyKey, SIGNIN_EVENT } from "@/lib/api";
 
 /**
  * Full-screen "paste your API key" prompt. Shown when the server says this
- * browser has no (valid) key. The key is the one on the Integrations page of a
- * browser that is already signed in.
+ * browser has no (valid) key. Screen calls wait in lib/api.ts while it is open.
  */
 export default function SignInGate() {
   const [open, setOpen] = useState(signInNeeded);
@@ -36,7 +35,7 @@ export default function SignInGate() {
         window.location.reload();
         return;
       }
-      setErr("That key was not accepted. Copy it again from a signed-in browser.");
+      setErr("That key was not accepted. Check it and paste it again.");
     } catch {
       setErr("Could not reach the server. Try again.");
     }
@@ -51,7 +50,7 @@ export default function SignInGate() {
           <h2 className="font-display text-xl font-bold text-fg">Sign in</h2>
         </div>
         <p className="text-sm text-fg2 mb-4">
-          Paste your Alcance API key. You can copy it from the Integrations page in a browser that is already signed in.
+          Paste your Alcance API key.
         </p>
         <input
           autoFocus

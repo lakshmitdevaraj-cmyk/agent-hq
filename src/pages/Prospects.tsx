@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Download, Loader2, X } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
@@ -112,7 +112,11 @@ export default function Prospects() {
   const [rows, setRows] = useState<Prospect[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The header search opens a lead as /prospects?lead=<id>; closing the panel drops the address again.
+  const [params, setParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(params.get("lead"));
+  useEffect(() => { const id = params.get("lead"); if (id) setSelectedId(id); }, [params]);
+  const closeLead = () => { setSelectedId(null); if (params.has("lead")) setParams({}, { replace: true }); };
   const [showTests, setShowTests] = useState(false);
   const [hasAny, setHasAny] = useState<HasKey[]>([]);
   const [reviewF, setReviewF] = useState("");
@@ -434,7 +438,7 @@ export default function Prospects() {
         )}
       </GlassCard>
 
-      <Drawer open={!!selected} onClose={() => setSelectedId(null)} title={selected?.name ?? ""} subtitle={selected ? `${selected.category ?? ""}${selected.address ? ` · ${selected.address}` : ""}` : undefined}>
+      <Drawer open={!!selected} onClose={closeLead} title={selected?.name ?? ""} subtitle={selected ? `${selected.category ?? ""}${selected.address ? ` · ${selected.address}` : ""}` : undefined}>
         {selected && (
           <>
             <div className="flex items-center gap-2 flex-wrap">
