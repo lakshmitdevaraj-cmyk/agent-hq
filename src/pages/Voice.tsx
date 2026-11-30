@@ -164,14 +164,14 @@ export default function Voice() {
           <div className="w-24 h-24 rounded-full bg-gradient-to-br from-primary/30 to-primary/30 border border-primary/40 flex items-center justify-center mx-auto mb-5">
             <Mic size={42} className="text-primary" strokeWidth={2} />
           </div>
-          <h2 className="font-display text-2xl text-fg font-bold tracking-wide mb-2">Ready when you are.</h2>
+          <h2 className="font-display text-2xl text-fg font-bold mb-2">Ready when you are.</h2>
           <p className="text-sm text-fg2 font-medium max-w-md mx-auto mb-6">
             Your agent can create tasks, log activity, and query the dashboard while you talk.
             The transcript + actions appear live as you go.
           </p>
           <button
             onClick={() => void startSession()}
-            className="inline-flex items-center gap-2 px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-display font-black tracking-widest text-sm uppercase transition"
+            className="inline-flex items-center gap-2 px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-display font-black text-sm transition"
           >
             <Mic size={18} strokeWidth={3} /> Start Conversation
           </button>

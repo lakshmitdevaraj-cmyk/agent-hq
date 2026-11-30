@@ -30,7 +30,7 @@ export default function SkillViewerModal({ open, onClose, title, description, sk
         <div className="flex items-center gap-3">
           <button
             onClick={() => void copy()}
-            className={`flex items-center gap-2 px-5 py-3 rounded-xl font-display font-black tracking-widest text-sm uppercase transition ${
+            className={`flex items-center gap-2 px-5 py-3 rounded-xl font-display font-black text-sm transition ${
               copied
                 ? "bg-success text-on-solid"
                 : "bg-primary text-on-solid hover:bg-primary/90"

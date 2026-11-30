@@ -851,7 +851,7 @@ export default function Integrations() {
             <div className="flex items-center gap-3 mt-3">
               <button
                 onClick={() => setFallback(null)}
-                className="px-4 py-2.5 rounded-xl bg-primary text-on-solid font-display font-black tracking-widest text-sm uppercase"
+                className="px-4 py-2.5 rounded-xl bg-primary text-on-solid font-display font-black text-sm "
               >
                 Done
               </button>
@@ -937,12 +937,12 @@ function BigCopyCard({
         <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${accent === "primary" ? "bg-primary/20" : "bg-primary/20"}`}>
           <Icon size={22} strokeWidth={2.3} className={accent === "primary" ? "text-primary" : "text-primary"} />
         </div>
-        <div className="font-display text-lg tracking-wide text-fg font-bold">{title}</div>
+        <div className="font-display text-lg text-fg font-bold">{title}</div>
       </div>
       <p className="text-sm text-fg2 leading-relaxed font-medium">{desc}</p>
       <button
         onClick={onCopy}
-        className={`mt-1 flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-display tracking-widest text-sm uppercase font-black transition ${btnClass}`}
+        className={`mt-1 flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-display text-sm font-black transition ${btnClass}`}
       >
         {copied ? <CheckCheck size={16} strokeWidth={3} /> : <Copy size={16} strokeWidth={2.8} />}
         {buttonLabel}
@@ -1006,7 +1006,7 @@ function CopyPill({
   return (
     <button
       onClick={onClick}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-display font-bold tracking-widest uppercase transition ${
+      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-display font-bold transition ${
         copied
           ? "bg-success/20 text-success border border-success/40"
           : "bg-fg/5 hover:bg-primary/15 text-fg2 hover:text-primary border border-line hover:border-primary/40"

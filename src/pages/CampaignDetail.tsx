@@ -972,7 +972,7 @@ export default function CampaignDetail() {
           <button
             onClick={() => void sendSelected()}
             disabled={busyAction !== null || selectedDrafts === 0}
-            className="px-3 py-1.5 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent text-xs font-bold tracking-wide transition disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Send selected ({selectedDrafts})
           </button>
@@ -1038,7 +1038,7 @@ export default function CampaignDetail() {
                   <button
                     onClick={() => sendStep(step.step)}
                     disabled={disabled}
-                    className={`mt-1 px-3 py-2 rounded-lg text-xs font-bold tracking-wide transition ${
+                    className={`mt-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
                       disabled
                         ? "bg-fg/5 border border-line text-muted cursor-not-allowed"
                         : "bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent"
@@ -1133,7 +1133,7 @@ export default function CampaignDetail() {
                   onClick={recheckSites}
                   disabled={checking || localJob !== null}
                   title="Looks at every lead's website for chat, online booking, social links and the owner's name. Information only: nothing is drafted or sent."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {checking ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {checking ? `Checking ${jobView?.done ?? 0} of ${jobView?.job.total ?? ""}` : stopped ? "Continue website check" : "Check websites"}
@@ -1150,7 +1150,7 @@ export default function CampaignDetail() {
                   onClick={() => void startBrowserCheck()}
                   disabled={running}
                   title="Some websites load their chat and booking tools with JavaScript, so a plain look can miss them. This opens them in a real browser (Apify) before you write to them. You see the estimated cost first."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {running ? "Browser check running…" : `Check in browser (${needing})`}
@@ -1166,7 +1166,7 @@ export default function CampaignDetail() {
                   onClick={() => void startSocial()}
                   disabled={running}
                   title="Writes a short message for each lead with a Facebook, Instagram or LinkedIn page, whether or not you have emailed them (leads that replied are left out). You copy and send them yourself; the app never posts anything."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <MessageSquare size={13} />}
                   {running ? "Writing social messages…" : `Write social messages (${reach})`}
@@ -1175,7 +1175,7 @@ export default function CampaignDetail() {
             })()}
             <button
               onClick={() => setTestModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-bold tracking-wide transition"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-bold transition"
             >
               <FlaskConical size={13} /> Add test lead
             </button>
@@ -1680,7 +1680,7 @@ function ActionButton({
     >
       <div className="flex items-center gap-2 mb-1.5">
         {busy ? <Loader2 size={16} className="animate-spin" /> : icon}
-        <span className="font-display text-sm font-bold tracking-wide text-fg">{label}</span>
+        <span className="font-display text-sm font-bold text-fg">{label}</span>
       </div>
       <p className="text-xs text-muted">{sublabel}</p>
     </button>

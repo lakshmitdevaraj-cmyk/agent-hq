@@ -59,13 +59,13 @@ export default function Forms() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSkillOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold tracking-wide"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold "
             >
               <Sparkles size={16} strokeWidth={2.5} /> Teach Your Agent
             </button>
             <button
               onClick={() => setModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold tracking-wide"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
             >
               <Plus size={16} /> New Form
             </button>
@@ -81,7 +81,7 @@ export default function Forms() {
           </p>
           <button
             onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-display font-black tracking-widest text-sm uppercase transition"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-display font-black text-sm transition"
           >
             <Plus size={16} strokeWidth={3} /> Create First Form
           </button>
@@ -101,7 +101,7 @@ export default function Forms() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="font-display text-xl tracking-wide text-fg font-bold">{f.title}</div>
+                    <div className="font-display text-xl text-fg font-bold">{f.title}</div>
                     <p className="text-sm text-fg2 mt-1 font-medium">{f.description}</p>
                   </div>
                   <ArrowRight

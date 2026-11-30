@@ -55,7 +55,7 @@ export default function VoiceInvitationBanner() {
             <div className="flex items-center gap-2 mt-3">
               <button
                 onClick={() => answer(top.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-solid font-display font-black tracking-widest text-label uppercase"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-solid font-display font-black text-label "
               >
                 <PhoneCall size={12} strokeWidth={3} /> Answer
               </button>

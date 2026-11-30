@@ -112,7 +112,7 @@ export default function Office() {
         {displayAgents.slice(0, POSITIONS.length).map((a, i) => (
           <AgentSprite key={a.id} agent={a} x={POSITIONS[i].x} y={POSITIONS[i].y} delay={i * 0.15} />
         ))}
-        <div className="absolute top-4 left-4 glass px-3 py-1.5 z-10 font-mono text-xs text-fg font-bold tracking-wider">
+        <div className="absolute top-4 left-4 glass px-3 py-1.5 z-10 font-mono text-xs text-fg font-bold ">
           <span className="pulse-dot dot-green inline-block mr-2 align-middle" /> LIVE
         </div>
         <div className="absolute top-14 min-[700px]:top-4 right-4 glass px-3 py-1.5 font-mono text-xs text-fg font-semibold">

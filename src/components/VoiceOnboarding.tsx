@@ -35,7 +35,7 @@ export default function VoiceOnboarding({ onSaved }: Props) {
           <Mic size={28} className="text-primary" strokeWidth={2} />
         </div>
         <div>
-          <h2 className="font-display text-2xl text-fg font-bold tracking-wide">Talk to your agent</h2>
+          <h2 className="font-display text-2xl text-fg font-bold ">Talk to your agent</h2>
           <p className="text-sm text-fg2 font-medium">Real voice, in your browser, free with Gemini.</p>
         </div>
       </div>
@@ -50,7 +50,7 @@ export default function VoiceOnboarding({ onSaved }: Props) {
         <div className="flex items-start gap-3">
           <KeyRound size={18} className="text-primary shrink-0 mt-0.5" strokeWidth={2.3} />
           <div className="flex-1 min-w-0">
-            <div className="font-display text-sm text-fg font-bold tracking-wide mb-1">
+            <div className="font-display text-sm text-fg font-bold mb-1">
               Getting your Gemini key
             </div>
             <p className="text-sm text-fg2 font-medium mb-2">

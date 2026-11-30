@@ -269,7 +269,7 @@ export default function Inbox() {
                   onClick={() => void draftReply(selected.id)}
                   disabled={drafting || selected.opt_out}
                   title={selected.opt_out ? "This person asked us to stop" : "Writes a short answer with three call times. It is only shown here for you to edit; nothing is sent."}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {drafting ? <Loader2 size={12} className="animate-spin" /> : <MessageSquare size={12} />}
                   Draft reply
@@ -277,7 +277,7 @@ export default function Inbox() {
                 <button
                   onClick={() => convertToTask(selected.id)}
                   disabled={busy}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {busy ? <Loader2 size={12} className="animate-spin" /> : <KanbanSquare size={12} />}
                   Convert to task
@@ -285,7 +285,7 @@ export default function Inbox() {
                 <button
                   onClick={() => void deleteReply(selected.id)}
                   disabled={busy}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/40 text-red-300 text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/40 text-red-300 text-xs font-bold transition disabled:opacity-50"
                 >
                   <Trash2 size={12} />
                   Delete
@@ -310,7 +310,7 @@ export default function Inbox() {
                       disabled={sending || !!selected.opt_out}
                       title="Sends this text through AgentMail as a reply in the same thread, from the inbox the original email used. Asks first; never automatic."
                       data-testid="send-reply"
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/50 text-primary text-xs font-bold tracking-wide disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/50 text-primary text-xs font-bold disabled:opacity-50"
                     >
                       {sending ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Send reply
                     </button>

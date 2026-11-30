@@ -141,13 +141,13 @@ export default function Outreach() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSkillOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold tracking-wide"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold "
             >
               <Sparkles size={16} strokeWidth={2.5} /> Teach Your Agent
             </button>
             <button
               onClick={() => setWizardOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold tracking-wide"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
             >
               <Plus size={16} /> New campaign
             </button>
@@ -172,7 +172,7 @@ export default function Outreach() {
             </div>
             <Link
               to="/settings"
-              className="shrink-0 px-4 py-2 rounded-lg bg-primary/25 hover:bg-primary/35 border border-primary/50 text-primary text-xs font-bold tracking-wide transition"
+              className="shrink-0 px-4 py-2 rounded-lg bg-primary/25 hover:bg-primary/35 border border-primary/50 text-primary text-xs font-bold transition"
             >
               Open Settings →
             </Link>
@@ -215,7 +215,7 @@ export default function Outreach() {
           </p>
           <button
             onClick={() => setWizardOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary text-on-solid font-display font-black tracking-widest text-sm uppercase hover:bg-primary/90 transition"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary text-on-solid font-display font-black text-sm hover:bg-primary/90 transition"
           >
             <Sparkles size={14} /> Describe your ICP
           </button>
@@ -282,7 +282,7 @@ export default function Outreach() {
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     to={`/outreach/${c.id}`}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition"
                   >
                     Open →
                   </Link>
@@ -343,7 +343,7 @@ function StatCard({
   return (
     <div className={`rounded-xl p-4 bg-gradient-to-br ${tints[tint]} border`}>
       <div className="flex items-center gap-2 mb-2 opacity-90">{icon}</div>
-      <div className="font-display text-2xl font-black text-fg tracking-tight">
+      <div className="font-display text-2xl font-black text-fg ">
         <AnimatedNumber value={value} />
       </div>
       <div className="text-label text-muted font-medium mt-0.5">{label}</div>

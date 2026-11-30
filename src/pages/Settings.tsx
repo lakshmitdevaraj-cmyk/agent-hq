@@ -101,7 +101,7 @@ function FooterSettings() {
         <button
           onClick={save}
           disabled={busy || address.trim() === saved}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40"
         >
           {busy && <Loader2 size={12} className="animate-spin" />} Save
         </button>
@@ -169,7 +169,7 @@ function MessageInputs() {
         </div>
       </div>
       <div className="flex items-center gap-3 mt-3">
-        <button onClick={save} disabled={busy || snap(v, gE, gS) === saved} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40">{busy && <Loader2 size={12} className="animate-spin" />} Save</button>
+        <button onClick={save} disabled={busy || snap(v, gE, gS) === saved} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40">{busy && <Loader2 size={12} className="animate-spin" />} Save</button>
         {msg && <span className={`text-xs ${msg.ok ? "text-muted" : "text-red-300"}`}>{msg.text}</span>}
       </div>
     </GlassCard>
@@ -274,7 +274,7 @@ function SendingSettings() {
         <button
           onClick={save}
           disabled={busy || !dirty}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40"
         >
           {busy && <Loader2 size={12} className="animate-spin" />} Save
         </button>
@@ -398,7 +398,7 @@ function OutreachDefaultsSettings() {
         <button
           onClick={save}
           disabled={busy || !dirty}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40"
         >
           {busy && <Loader2 size={12} className="animate-spin" />} {busy ? "Testing and saving…" : "Save"}
         </button>
@@ -479,7 +479,7 @@ function SecondProviderSettings() {
         </div>
       </div>
       <div className="flex items-center gap-3 mt-3">
-        <button onClick={save} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40">
+        <button onClick={save} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40">
           {busy && <Loader2 size={12} className="animate-spin" />} {busy ? "Testing…" : "Save and test"}
         </button>
         {form.configured && <button onClick={remove} disabled={busy} className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-semibold"><Trash2 size={12} /></button>}
@@ -569,7 +569,7 @@ function MoveSiteSettings() {
       Object.entries(c).forEach(([k, v]) => add(`${k.replace("agent-hq-", "")}: ${v}`));
     });
 
-  const btn = "flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-40";
+  const btn = "flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40";
   return (
     <GlassCard className="mt-6">
       <h3 className="font-display text-lg font-bold text-fg mb-1">Move to another site</h3>
@@ -659,7 +659,7 @@ export default function Settings() {
         right={
           <button
             onClick={() => setWizardOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold tracking-wide"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
           >
             <Sparkles size={16} /> {missing.length > 0 ? `Complete setup (${missing.length} left)` : "Re-run onboarding"}
           </button>
@@ -761,7 +761,7 @@ export default function Settings() {
                   {!configured && (
                     <button
                       onClick={() => setWizardOpen(true)}
-                      className="px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold tracking-wide transition"
+                      className="px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition"
                     >
                       + Add key
                     </button>

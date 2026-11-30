@@ -31,7 +31,7 @@ export default function AgentSprite({ agent, x, y, delay = 0 }: Props) {
           </div>
         </StatusRing>
         <div className="glass px-3 py-1.5 min-w-[110px] text-center">
-          <div className="font-display text-xs tracking-widest text-fg font-bold">{agent.name}</div>
+          <div className="font-display text-xs text-fg font-bold">{agent.name}</div>
           <div className="text-label text-fg2 font-medium">{agent.role}</div>
         </div>
       </div>
