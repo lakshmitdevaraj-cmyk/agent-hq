@@ -75,3 +75,8 @@
 ## 29 Nov (P2b)
 - Stopping a test run part-way can leave committed rows from the real-handler tests (they clean up in `finally`, which a killed process never reaches): the next full suite then fails on a duplicate key. Never stop a run that writes to `dev` to restart it; if one was stopped, check for its rows (`a9-handler-*`, `equiv-harness-*`, `d11h-*`) before the next run. Also check out a commit on the sandbox with `git fetch origin <branch> && git checkout -B <branch> FETCH_HEAD` (its clone tracks one branch only).
 - The fixture's fake AgentMail refuses any address that is not a made-up `.test` one, so a test plan that picks up real `dev` drafts (a missing `campaign_id`) fails on the stub instead of printing real addresses into a failing assertion.
+
+## 30 Nov (P3 run G)
+- A new test must not commit on `dev` to reproduce a race (auto mode refused it as destructive): prove the statement order with a fake `q`, and say in the report that a real two-connection run was not done.
+- `app.css` forces `position: relative` on every `.overflow-auto` / `.overflow-y-auto` box: a floating panel needs one div that is `absolute` and another inside that scrolls. Only a screenshot showed it.
+- Screens make calls side by side that the old tests never did (menu badge plus page): watch the screen proof for 500s, not only for exceptions.

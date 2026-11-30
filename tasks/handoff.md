@@ -355,3 +355,21 @@ Prompt `~/Documents/ShiftForge HQ/p2b-reports/p2b-prompt.md`, plan `p2b-reports/
 **P2b is finished on this branch.** Lakshmi's decisions (29 Nov): 1a approve page sends no key by itself (done, `8d7d7ff`); 2 first-run race → P3; 3 SDK update later with her OK; 4 keep the `dev` master key; 5 keep `cloudflared` until P5; 6 a 30-second refresh grace (done, `8d7d7ff`, migration 0022 on `dev`). Full suite at `8d7d7ff`: 510/510 in 18 min 5 s on InstaBox, `tsc -b` clean. P5 list in the report, now also: merge the copied AgentMail helpers into one shared lib file.
 
 InstaBox: the CLI is the npx-cache copy (`~/.npm/_npx/*/node_modules/instabox/cli/instabox-darwin-arm64`); the sandbox clone is on `rebuild/p2b-connector` at `92f3344` with the working files pushed on top (sync helper in the session scratchpad: pushes `git diff --name-only 92f3344` plus untracked files, never `db/local/`).
+
+---
+
+# P3: the screens (branch `rebuild/p3-screens`, from `rebuild/p2b-connector` at `df32652`)
+
+Prompt `~/Documents/ShiftForge HQ/p3-reports/p3-runs-prompt.md`; plan `tasks/p3-plan.md` (every ID, files, actions, what is missing, what needs a decision). One run per session, then stop.
+
+## Run G: foundation (30 Nov 2026)
+
+Done: first-run key race; IBM Plex Sans and sizes; shared set `src/components/ui/` (no screen uses its button, input or table yet); seven-item menu, header search, Settings (General, Forms, History); title and favicon; overlapping `followups.list` duplicate-key 500 fixed (lock in `lib/sql/followups.ts`). Full suite at `ab789cc` on InstaBox: 533/533 in 18 min 13 s; `tsc -b` and `vite build` clean. Report `p3-reports/runG-report.md`, screenshots `p3-reports/runG-screens/`.
+
+Run the screens: preview `alcance-dev` (`.claude/launch.json`, not committed; `env ALCANCE_KEY_FILE=<temp file> node scripts/ui/dev-app.mjs`, port 8888), then `node scripts/ui/shots.mjs <folder outside repo> <key file> today=/ ...`. If a run was killed: `node scripts/ui/dev-app.mjs --cleanup`.
+
+Tests: `node --test scripts/ui/test/*.test.mjs`; full suite on InstaBox with `scripts/db/test/*.test.mjs scripts/ui/test/*.test.mjs`.
+
+Waiting on Lakshmi: read-only keys can change the AgentMail webhook (`outreach.webhook.events` `apply: true`); R10 "Archived" campaign (before run H); "positive replies" (before run J).
+
+Next: run H (S1 Today, S2 Outreach list, S3 campaign tabs, A4, A5), in a new session.
