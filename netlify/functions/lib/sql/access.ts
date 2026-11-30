@@ -65,6 +65,9 @@ export function scopeRefusal(identity: Identity, action: string, params: Row = {
   const cls = actionClass(action);
   const no = (why: string) => ({ status: 403, code: "scope", message: `This access key can't do that: ${why}` });
   if (cls === "master") return no(`${action} needs the master key.`);
+  // Without apply this only reports what would change; with it, it changes the webhook at AgentMail. `params.apply` is
+  // tested for truth, as the handler does.
+  if (action === "outreach.webhook.events" && params.apply) return no(`changing the webhook (apply) needs the master key.`);
   if (RANK[identity.scope] < NEED[cls]) return no(`it is ${SCOPE_TEXT[identity.scope]}, and ${action} needs a key that can ${cls === "send" ? "send" : "write drafts"}.`);
   if (action === "agent.heartbeat" && params.agent_id !== identity.agent_id) return no("an agent can only report itself alive.");
   return null;

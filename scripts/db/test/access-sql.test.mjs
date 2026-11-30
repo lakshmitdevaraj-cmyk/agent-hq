@@ -128,6 +128,23 @@ describe("chunk 9 access keys on SQL", () => {
     assert.equal(no("drafts", "outreach.some.future_action"), null, "unknown actions are the drafts level (the handler answers unknown)");
   });
 
+  test("applying a webhook change at AgentMail needs the master key; looking at what would change stays read only", () => {
+    need();
+    for (const scope of ["read", "drafts", "send"]) {
+      const key = { kind: "agent", agent_id: "a1", sign_in_name: "made-up", scope };
+      // The handler applies on any truthy value, so every truthy value is refused.
+      for (const apply of [true, "true", "no", 1, {}]) {
+        const no = ac.scopeRefusal(key, "outreach.webhook.events", { apply });
+        assert.equal(no?.status, 403, `${scope} key, apply=${JSON.stringify(apply)}`);
+        assert.match(no.message, /master key/);
+      }
+      for (const params of [{}, { apply: false }, { url_contains: "made-up" }]) {
+        assert.equal(ac.scopeRefusal(key, "outreach.webhook.events", params), null, `${scope} key may look: ${JSON.stringify(params)}`);
+      }
+    }
+    assert.equal(ac.scopeRefusal(MASTER, "outreach.webhook.events", { apply: true }), null);
+  });
+
   test("every action the handler knows has a class (none is read by accident)", async () => {
     need();
     const { readFileSync } = await import("node:fs");

@@ -370,6 +370,8 @@ Run the screens: preview `alcance-dev` (`.claude/launch.json`, not committed; `e
 
 Tests: `node --test scripts/ui/test/*.test.mjs`; full suite on InstaBox with `scripts/db/test/*.test.mjs scripts/ui/test/*.test.mjs`.
 
-Waiting on Lakshmi: read-only keys can change the AgentMail webhook (`outreach.webhook.events` `apply: true`); R10 "Archived" campaign (before run H); "positive replies" (before run J).
+Fixed after the run, on Lakshmi's yes (30 Nov): `outreach.webhook.events` with `apply` needs the master key (SQL path; `access-sql` 9/9, `tsc -b` clean; full suite not re-run).
+
+Waiting on Lakshmi: R10 "Archived" campaign (before run H); "positive replies" (before run J).
 
 Next: run H (S1 Today, S2 Outreach list, S3 campaign tabs, A4, A5), in a new session.

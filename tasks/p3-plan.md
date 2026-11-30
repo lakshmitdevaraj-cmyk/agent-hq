@@ -67,7 +67,7 @@ Pages are in `src/pages/`, SQL in `netlify/functions/lib/sql/`. "Missing" = no a
 
 1. **R10 "Archived" campaign** (run H): the orphan leads and emails are still undecided (`db/README.md`).
 2. **"Positive replies"** (run J): what counts, since nothing stores it.
-3. **Read-only access keys** (before run K): `outreach.webhook.events` with `apply: true` is classed read, so a read-only key can change the AgentMail webhook subscription (`lib/sql/access.ts`). `outreach.social.verify` is also classed read and can save a blocked status.
+3. **Read-only access keys** (before run K): `outreach.social.verify` is classed read and can save a blocked status (`lib/sql/access.ts`). (`outreach.webhook.events` with `apply` now needs the master key: fixed 30 Nov.)
 4. **AI writing** (`reply.draft`, `social.write`, generate): 501 until P4, so those buttons cannot work in P3.
 
 ## How each run is checked
