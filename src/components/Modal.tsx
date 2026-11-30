@@ -32,7 +32,7 @@ export default function Modal({ open, onClose, title, description, children, max
       <div className={`relative w-full ${maxWidth} glass animate-fade-in flex flex-col max-h-full sm:max-h-[calc(100vh-4rem)] rounded-none sm:rounded-2xl min-w-0`}>
         <div className="flex items-start gap-3 px-5 sm:px-7 pt-5 sm:pt-7 pb-3 border-b border-line shrink-0">
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide break-words">{title}</h2>
+            <h2 className="text-lg font-semibold break-words">{title}</h2>
             {description && <p className="text-sm text-fg2 mt-1 font-medium break-words">{description}</p>}
           </div>
           <button onClick={onClose} className="shrink-0 text-muted hover:text-fg transition p-1" aria-label="Close">
@@ -100,7 +100,7 @@ export function PrimaryButton({
     <button
       {...rest}
       disabled={loading || rest.disabled}
-      className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-display font-black tracking-widest text-sm uppercase transition disabled:opacity-50 disabled:cursor-not-allowed"
+      className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-on-solid font-semibold text-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
     >
       {loading ? "Working..." : children}
     </button>

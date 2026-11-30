@@ -27,9 +27,6 @@ export default function App() {
   return (
     <>
       <SignInGate />
-      <div className="app-bg" />
-      <div className="grid-bg" />
-
       <Routes>
         <Route path="/form/:slug" element={<PublicForm />} />
         <Route path="/*" element={<Shell />} />

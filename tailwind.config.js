@@ -54,8 +54,9 @@ module.exports = {
         sm: ["var(--fs-body)", { lineHeight: "1.45" }],
       },
       fontFamily: {
-        display: ['"Orbitron"', "sans-serif"],
-        body: ['"Rajdhani"', "sans-serif"],
+        sans: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        display: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        body: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
         mono: ['"JetBrains Mono"', "monospace"],
       },
       boxShadow: {
