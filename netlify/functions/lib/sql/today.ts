@@ -67,6 +67,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
                   when e.review_status is null or e.review_status = 'check' then 'not_ready' end as grp
       from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id
       where e.status = 'drafted' and not e.is_duplicate and l.merged_into is null and not l.excluded
+        and c.archived_at is null
         and (e.step = 1 or exists (select 1 from follow_ups f where f.email_id = e.id and f.stopped_reason is null
                                      and f.due_date <= ${forDay}::date))
     ), g as (

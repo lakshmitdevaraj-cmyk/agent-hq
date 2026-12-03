@@ -380,6 +380,6 @@ Done at `99664e8` (pushed): `outreach.today` and `outreach.menu.counts` (read on
 
 Production-build timing: `npx vite build`, then `ALCANCE_KEY_FILE=... ALCANCE_STATIC_DIR=dist node scripts/ui/dev-app.mjs` (static server, API on 8888), then `shots.mjs`.
 
-Open: does archiving stop sends (today it does not; needs migration 0024 for `plan_send`)? The R10 placeholder campaign is not created (set `archived_at` when it is). Old campaign-page head still uses the old look above the tabs.
+Archiving keeps a campaign's drafts out of `plan_send` (migration 0024, applied on `dev`). Open: the R10 placeholder campaign is not created (set `archived_at` when it is). Old campaign-page head still uses the old look above the tabs.
 
 Next: run I (S4 Prospects, S5 Follow-ups, S0 search lists), in a new session.

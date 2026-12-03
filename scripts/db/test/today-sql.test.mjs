@@ -210,6 +210,18 @@ describe("Archive / Unarchive (S2)", () => {
     await rejects(inTx((tx) => c.runCampaignAction(tx, "outreach.campaign.unarchive", {}, ctx)), 400, /id required/);
   });
 
+  test("an archived campaign's ready drafts leave the send plan (migration 0024), and come back when it is unarchived", () => inTx(async (tx) => {
+    const camp = await fixture(tx);
+    const inPlan = async () => (await tx`select plan_send(${DAY}::date, '{}'::text[], ${camp.id}) as p`)[0].p.items.map((i) => i.email_id);
+    assert.ok((await inPlan()).includes("h-e-ready"), "in the plan before");
+    await c.runCampaignAction(tx, "outreach.campaign.archive", { id: camp.id }, ctx);
+    assert.deepEqual(await inPlan(), [], "nothing from an archived campaign");
+    const { plan } = await t.runTodayAction(tx, "outreach.today", { day: DAY }, deps);
+    for (const g of [plan.ready, plan.not_ready, plan.blocked]) assert.ok(!g.some((x) => x.campaign_id === camp.id), "Today shows none of it");
+    await c.runCampaignAction(tx, "outreach.campaign.unarchive", { id: camp.id }, ctx);
+    assert.ok((await inPlan()).includes("h-e-ready"), "back after unarchive");
+  }));
+
   test("the new filter is accepted and the old ones still work", () => inTx(async (tx) => {
     for (const filter of ["active", "has_replies", "followups_due", "archived"]) await c.list(tx, { filter });
     await rejects(c.list(tx, { filter: "bogus" }), 400, /filter must be one of/);
