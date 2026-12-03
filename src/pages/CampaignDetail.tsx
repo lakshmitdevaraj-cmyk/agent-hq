@@ -1,6 +1,6 @@
 import { SafeItem } from "@/components/ErrorBoundary";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Beaker,
@@ -43,6 +43,16 @@ import { call, callBackground, resumeJob } from "@/lib/api";
 import { usePolling } from "@/lib/usePolling";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
+import { SearchBox } from "@/components/ui";
+import { searchRows } from "@/lib/today";
+import TabBar from "@/components/campaign/TabBar";
+import FilterNote from "@/components/campaign/FilterNote";
+import SocialTab from "@/components/campaign/SocialTab";
+import ActivityTab from "@/components/campaign/ActivityTab";
+import WriteEmailModal from "@/components/campaign/WriteEmailModal";
+
+type TabId = "leads" | "emails" | "social" | "activity";
+const TAB_IDS: TabId[] = ["leads", "emails", "social", "activity"];
 
 type Campaign = {
   id: string;
@@ -702,6 +712,30 @@ export default function CampaignDetail() {
     return { isSequence, maxStep, stats, framework: fw };
   }, [emails]);
 
+  // Tabs: the chosen one lives in the address (?tab=emails). Social and Activity load when first opened.
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get("tab");
+  const tab: TabId = TAB_IDS.includes(rawTab as TabId) ? (rawTab as TabId) : "leads";
+  function chooseTab(next: TabId) {
+    const p = new URLSearchParams(params);
+    if (next === "leads") p.delete("tab"); else p.set("tab", next);
+    setParams(p, { replace: true });
+  }
+  const [visited, setVisited] = useState<Set<TabId>>(new Set());
+  useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
+  const [leadQuery, setLeadQuery] = useState("");
+  const [emailQuery, setEmailQuery] = useState("");
+  const [socialCount, setSocialCount] = useState<number | null>(null);
+  const [socialReload, setSocialReload] = useState(0);
+  const [writeEmailFor, setWriteEmailFor] = useState<Lead | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const leadById = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
+
   if (!campaign) {
     return (
       <div className="flex items-center gap-3 text-muted">
@@ -711,6 +745,18 @@ export default function CampaignDetail() {
   }
 
   const structured = campaign.structured_query;
+
+  // Search inside the tabs (what is already loaded) together with the existing filters.
+  const shownLeads = searchRows(leads, leadQuery, (l) => [l.name, l.owner_name, l.email, l.phone, l.address, l.website]);
+  const matchReview = (e: EmailRow) => reviewFilter === "all" || (e.status === "drafted" && (e.review_status ?? "check") === reviewFilter);
+  const matchStep = (e: EmailRow) => stepFilter === 0 || (e.sequence_position ?? 1) === stepFilter;
+  const searchedEmails = searchRows(emails, emailQuery, (e) => [leadById.get(e.lead_id)?.name, e.to_name, e.to_email, e.subject, e.body_text]);
+  const emailsFiltering = !!emailQuery || reviewFilter !== "all" || stepFilter !== 0;
+  const shownEmailCount = searchedEmails.filter((e) => matchReview(e) && matchStep(e)).length;
+  const clearEmailFilters = () => { setEmailQuery(""); setReviewFilter("all"); setStepFilter(0); };
+  // Why a lead cannot get a hand-written email (null = it can).
+  const writeEmailBlock = (l: Lead): string | null => (l.do_not_contact ? "This lead asked not to be contacted." : !l.email ? "This lead has no email address." : null);
+  const existingStepOne = (leadId: string) => emails.find((e) => e.lead_id === leadId && (e.sequence_position ?? 1) === 1 && e.status === "drafted") ?? emails.find((e) => e.lead_id === leadId && (e.sequence_position ?? 1) === 1) ?? null;
 
   return (
     <>
@@ -1116,7 +1162,32 @@ export default function CampaignDetail() {
         </GlassCard>
       )}
 
+      {notice && <p className="mb-3 text-sm text-success" role="status">{notice}</p>}
+      <TabBar
+        tabs={[
+          { id: "leads", label: "Leads", count: leads.length },
+          { id: "emails", label: "Emails", count: emails.length },
+          { id: "social", label: "Social", count: socialCount },
+          { id: "activity", label: "Activity" },
+        ]}
+        value={tab}
+        onChange={chooseTab}
+      />
+
+      {tab === "social" || visited.has("social") ? (
+        <div role="tabpanel" id="campaign-panel-social" aria-labelledby="campaign-tab-social" hidden={tab !== "social"} className="mb-6">
+          <SocialTab campaignId={campaign.id} leads={leads} reloadKey={socialReload} onCount={setSocialCount} onOpenLead={(leadId) => { const l = leadById.get(leadId); if (l) setLeadDetail(l); }} />
+        </div>
+      ) : null}
+      {tab === "activity" && (
+        <div role="tabpanel" id="campaign-panel-activity" aria-labelledby="campaign-tab-activity" className="mb-6">
+          <ActivityTab campaignId={campaign.id} />
+        </div>
+      )}
+
       {/* Leads table */}
+      {tab === "leads" && (
+      <div role="tabpanel" id="campaign-panel-leads" aria-labelledby="campaign-tab-leads">
       <GlassCard className="mb-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -1197,8 +1268,12 @@ export default function CampaignDetail() {
                 {campaign.total_leads_found} found, {campaign.leads_skipped_duplicate} skipped as already contacted
               </p>
             )}
+            <div className="mb-3">
+              <SearchBox value={leadQuery} onSearch={setLeadQuery} placeholder="Search name, owner, email, phone, city or website" aria-label="Search leads" />
+              <FilterNote shown={shownLeads.length} total={leads.length} active={!!leadQuery} noun="leads" onClear={() => setLeadQuery("")} />
+            </div>
             <div className="space-y-1">
-              {leads.map((l) => (
+              {shownLeads.map((l) => (
                 <div key={l.id} className="group flex items-center gap-3 rounded-lg bg-fg/[0.02] hover:bg-fg/[0.05] border border-line hover:border-line px-3 py-2 transition cursor-pointer"
                      onClick={() => setLeadDetail(l)}>
                   <div className="flex-1 min-w-0">
@@ -1280,6 +1355,19 @@ export default function CampaignDetail() {
                         <Phone size={12} />
                       </a>
                     )}
+                    {(() => {
+                      const why = writeEmailBlock(l);
+                      return (
+                        <button
+                          onClick={() => setWriteEmailFor(l)}
+                          disabled={!!why}
+                          title={why ?? "Write an email to this lead by hand. It is saved as a draft."}
+                          className="h-8 px-2 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-label font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Write email
+                        </button>
+                      );
+                    })()}
                     <button
                       onClick={() => removeLead(l.id)}
                       className="w-8 h-8 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 flex items-center justify-center transition"
@@ -1331,8 +1419,12 @@ export default function CampaignDetail() {
           </>
         )}
       </GlassCard>
+      </div>
+      )}
 
       {/* Email drafts */}
+      {tab === "emails" && (
+      <div role="tabpanel" id="campaign-panel-emails" aria-labelledby="campaign-tab-emails">
       <GlassCard className="mb-6">
         <div className="flex items-center gap-2 mb-4">
           <Mail size={16} className="text-primary" />
@@ -1381,10 +1473,12 @@ export default function CampaignDetail() {
           </div>
         ) : (
           <>
+            <div className="mb-3">
+              <SearchBox value={emailQuery} onSearch={setEmailQuery} placeholder="Search business, address, subject or text" aria-label="Search emails" />
+              <FilterNote shown={shownEmailCount} total={emails.length} active={emailsFiltering} noun="emails" onClear={clearEmailFilters} />
+            </div>
             <div className="space-y-2">
               {(() => {
-                const matchReview = (e: EmailRow) => reviewFilter === "all" || (e.status === "drafted" && (e.review_status ?? "check") === reviewFilter);
-                const matchStep = (e: EmailRow) => stepFilter === 0 || (e.sequence_position ?? 1) === stepFilter;
                 const dayOfStep = (n: number) => (n <= 1 ? 0 : emailGaps[Math.min(n - 2, emailGaps.length - 1)] ?? 3);
                 const card = (e: EmailRow, grouped: boolean) => {
                 const pos = e.sequence_position ?? 1;
@@ -1500,7 +1594,7 @@ export default function CampaignDetail() {
                   </div>
                 );
                 };
-                if (!isFour) return emails.filter((e) => matchReview(e) && matchStep(e)).map((e) => <SafeItem key={e.id} id={e.id} label="This email" render={() => card(e, false)} />);
+                if (!isFour) return searchedEmails.filter((e) => matchReview(e) && matchStep(e)).map((e) => <SafeItem key={e.id} id={e.id} label="This email" render={() => card(e, false)} />);
                 // Alcance 4-step: one collapsed row per business.
                 const stateOf = (e: EmailRow | undefined): { text: string; cls: string } => {
                   if (!e) return { text: "-", cls: "text-muted" };
@@ -1511,8 +1605,8 @@ export default function CampaignDetail() {
                   return r === "ready" ? { text: "Ready", cls: "text-green-300" } : r === "blocked" ? { text: "Blocked", cls: "text-red-300" } : { text: "Check", cls: "text-amber-300" };
                 };
                 const byLead = new Map<string, EmailRow[]>();
-                for (const e of emails) (byLead.get(e.lead_id) ?? byLead.set(e.lead_id, []).get(e.lead_id)!).push(e);
-                const filtering = reviewFilter !== "all" || stepFilter !== 0;
+                for (const e of searchedEmails) (byLead.get(e.lead_id) ?? byLead.set(e.lead_id, []).get(e.lead_id)!).push(e);
+                const filtering = emailsFiltering;
                 const groups = [...byLead.entries()]
                   .map(([leadId, rows]) => ({ leadId, rows: rows.sort((x, y) => (x.sequence_position ?? 1) - (y.sequence_position ?? 1)) }))
                   .filter((g) => !filtering || g.rows.some((e) => matchReview(e) && matchStep(e)));
@@ -1555,6 +1649,8 @@ export default function CampaignDetail() {
           </>
         )}
       </GlassCard>
+      </div>
+      )}
 
       {/* Add test lead modal */}
       <AddTestLeadModal
@@ -1589,10 +1685,27 @@ export default function CampaignDetail() {
           socialBusy={campaign?.job?.kind === "social" && campaign.job.status === "running"}
           socialJobSeq={campaign?.job?.kind === "social" ? `${campaign.job.status}-${campaign.job.progress_at ?? ""}` : ""}
           onWriteSocial={(regen) => void startSocial([leadDetail.id], regen)}
+          writeEmailBlock={writeEmailBlock(leadDetail)}
+          onWriteEmail={() => setWriteEmailFor(leadDetail)}
+          onSocialChanged={() => setSocialReload((n) => n + 1)}
           onClose={() => setLeadDetail(null)}
           onChanged={(patch) => {
             setLeadDetail((cur) => (cur ? ({ ...cur, ...patch } as Lead) : cur));
             setLeads((prev) => prev.map((l) => (l.id === leadDetail.id ? ({ ...l, ...patch } as Lead) : l)));
+          }}
+        />
+      )}
+
+      {/* Write email by hand */}
+      {writeEmailFor && (
+        <WriteEmailModal
+          campaignId={campaign.id}
+          lead={writeEmailFor}
+          onClose={() => setWriteEmailFor(null)}
+          onSaved={() => { setWriteEmailFor(null); setNotice("Draft saved."); void refresh(); }}
+          onEditExisting={() => {
+            const ex = existingStepOne(writeEmailFor.id);
+            if (ex) { setWriteEmailFor(null); setEditDraft(ex); }
           }}
         />
       )}
@@ -2096,7 +2209,7 @@ function GenerateEmailsModal({
   );
 }
 
-function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
   return (
     <Modal
       open={true}
@@ -2115,13 +2228,24 @@ function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSoc
         </div>
 
         {/* Website check + owner */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={onWriteEmail}
+            disabled={!!writeEmailBlock}
+            title={writeEmailBlock ?? "Write an email to this lead by hand. It is saved as a draft."}
+            className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Write email
+          </button>
+          {writeEmailBlock && <span className="text-label text-muted">{writeEmailBlock}</span>}
+        </div>
         <OwnerField lead={lead} onSaved={onChanged} />
         <div className="rounded-lg bg-fg/[0.03] border border-line p-3">
           <p className="text-label text-muted font-medium mb-2">Website check</p>
           <SiteDetails lead={lead} />
         </div>
 
-        <SocialMessages lead={lead} emailedOn={emailedOn} busy={socialBusy} jobSeq={socialJobSeq} onWrite={onWriteSocial} order="newest" />
+        <SocialMessages lead={lead} emailedOn={emailedOn} busy={socialBusy} jobSeq={socialJobSeq} onWrite={onWriteSocial} onChanged={() => onSocialChanged()} order="newest" />
 
         {/* Metadata block */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

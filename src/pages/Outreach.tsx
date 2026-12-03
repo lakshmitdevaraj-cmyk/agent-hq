@@ -1,5 +1,5 @@
 import { mergeRecent, noteDeleted } from "@/lib/recent";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Plus,
@@ -13,6 +13,8 @@ import {
   MessageSquare,
   Users,
   Sparkles,
+  Archive,
+  ArchiveRestore,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
@@ -22,6 +24,8 @@ import WebhookSetupCard from "@/components/WebhookSetupCard";
 import SkillViewerModal from "@/components/SkillViewerModal";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { call, resumeDueJobs } from "@/lib/api";
+import { Button, SearchBox, Select, StatusChip, makeLatest } from "@/components/ui";
+import { OUTREACH_FILTERS, OUTREACH_SORTS, outreachParams } from "@/lib/today";
 import { timeAgo } from "@/lib/utils";
 import outreachSkillMd from "../../skills/mission-control-outreach.md?raw";
 
@@ -42,6 +46,7 @@ type Campaign = {
   emails_replied: number;
   created_at: string;
   updated_at: string;
+  archived_at?: string;
 };
 
 type ConfigStatus = Record<string, { configured: boolean }>;
@@ -63,13 +68,25 @@ export default function Outreach() {
   const [skillOpen, setSkillOpen] = useState(false);
   const [config, setConfig] = useState<ConfigStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [note, setNote] = useState<string | null>(null);
+  const latest = useRef(makeLatest()).current;
+  const view = useRef({ q, filter, sort });
+  view.current = { q, filter, sort };
 
   // Jobs paused on Gemini's daily limit continue by themselves once the reset time has passed (checked when the dashboard opens).
   useEffect(() => { void resumeDueJobs().catch(() => undefined); }, []);
 
+  // The key banner reads config.status once on load; searching and filtering reload only the list.
   useEffect(() => {
-    void refresh();
+    void loadConfig();
   }, []);
+
+  useEffect(() => {
+    void loadList();
+  }, [q, filter, sort]);
 
   // Auto-pop onboarding once per browser if any outreach-relevant key is missing.
   // Mirrors the pattern Voice page uses: the feature that needs the key
@@ -84,22 +101,50 @@ export default function Outreach() {
   function closeOnboarding() {
     localStorage.setItem("agent_hq_outreach_onboarding_dismissed", "1");
     setOnboardingOpen(false);
-    void refresh();
+    void loadConfig();
+    void loadList();
   }
 
-  async function refresh() {
+  async function loadConfig() {
     try {
-      const [list, cfg] = await Promise.all([
-        call<Campaign[]>("outreach.campaign.list"),
-        call<ConfigStatus>("config.status"),
-      ]);
-      setCampaigns(mergeRecent("campaign", list));
-      setConfig(cfg);
+      setConfig(await call<ConfigStatus>("config.status"));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setLoaded(true);
     }
+  }
+
+  // Asks the server for the list with the current search, filter and sort. An answer that arrives late is ignored.
+  async function loadList() {
+    const isLatest = latest();
+    const v = view.current;
+    try {
+      const list = await call<Campaign[]>("outreach.campaign.list", outreachParams(v));
+      if (!isLatest()) return;
+      const plain = !v.q.trim() && !v.filter && v.sort === "newest";
+      setCampaigns(plain ? mergeRecent("campaign", list) : list);
+      setErr(null);
+    } catch (e) {
+      if (!isLatest()) return;
+      setErr(e instanceof Error ? e.message : "Failed to load");
+    } finally {
+      if (isLatest()) setLoaded(true);
+    }
+  }
+
+  async function setArchived(c: Campaign, archive: boolean) {
+    try {
+      await call(archive ? "outreach.campaign.archive" : "outreach.campaign.unarchive", { id: c.id });
+      setNote(archive ? "Archived. Find it under the Archived filter" : "Unarchived.");
+      await loadList();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : archive ? "Archive failed" : "Unarchive failed");
+    }
+  }
+
+  function clearView() {
+    setQ("");
+    setFilter("");
+    setSort("newest");
   }
 
   async function removeCampaign(id: string, name: string) {
@@ -118,7 +163,9 @@ export default function Outreach() {
   if (config && !config.apify?.configured) missingKeys.push("Apify");
   if (config && !config.agentmail?.configured) missingKeys.push("AgentMail");
 
-  const empty = loaded && campaigns.length === 0;
+  const narrowed = q.trim() !== "" || filter !== "";
+  const empty = loaded && campaigns.length === 0 && !narrowed;
+  const noMatch = loaded && campaigns.length === 0 && narrowed;
 
   // Aggregate "flywheel" counters across all campaigns.
   const totals = campaigns.reduce(
@@ -202,6 +249,52 @@ export default function Outreach() {
         </div>
       )}
 
+      {/* Search, quick filters, sort */}
+      {(loaded && (campaigns.length > 0 || narrowed)) && (
+        <div className="mb-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] gap-3">
+            <SearchBox
+              value={q}
+              onSearch={setQ}
+              placeholder="Search by name, niche or area"
+              aria-label="Search campaigns"
+            />
+            <Select
+              aria-label="Sort campaigns"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              options={OUTREACH_SORTS.map((o) => ({ value: o.id, label: o.label }))}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick filters">
+            {OUTREACH_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                aria-pressed={filter === f.id}
+                className={`h-8 px-3 rounded-full border text-label transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+                  filter === f.id ? "border-primary/50 bg-primary/15 text-primary font-semibold" : "border-line text-fg2 hover:bg-inset"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-label text-muted" aria-live="polite">
+            Showing {campaigns.length} {campaigns.length === 1 ? "campaign" : "campaigns"}
+            {note && <span className="ml-3 text-fg2">{note}</span>}
+          </p>
+        </div>
+      )}
+
+      {noMatch && (
+        <GlassCard className="text-center py-10">
+          <p className="text-sm text-fg2 mb-4">No campaigns match</p>
+          <Button onClick={clearView}>Clear</Button>
+        </GlassCard>
+      )}
+
       {/* Campaigns list */}
       {empty && (
         <GlassCard className="text-center py-16 bg-gradient-to-br from-primary/[0.04] to-primary/[0.04] border-line">
@@ -222,7 +315,7 @@ export default function Outreach() {
         </GlassCard>
       )}
 
-      {!empty && (
+      {!empty && !noMatch && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {campaigns.map((c) => (
             <GlassCard key={c.id} hover className="bg-gradient-to-br from-fg/[0.02] to-fg/[0.005] !p-0">
@@ -239,6 +332,7 @@ export default function Outreach() {
                     >
                       {c.status}
                     </span>
+                    {c.archived_at && <StatusChip status="neutral">Archived</StatusChip>}
                   </div>
 
                   {c.description && (
@@ -286,6 +380,14 @@ export default function Outreach() {
                   >
                     Open →
                   </Link>
+                  <Button
+                    variant="quiet"
+                    onClick={() => void setArchived(c, !c.archived_at)}
+                    className="!h-9 !px-3 text-xs"
+                  >
+                    {c.archived_at ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+                    {c.archived_at ? "Unarchive" : "Archive"}
+                  </Button>
                   <button
                     onClick={() => removeCampaign(c.id, c.name)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold transition"
@@ -302,14 +404,14 @@ export default function Outreach() {
       <OutreachWizard
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onCreated={() => void refresh()}
+        onCreated={() => void loadList()}
       />
 
       <OnboardingWizard
         open={onboardingOpen}
         onClose={closeOnboarding}
         onlyMissing
-        onComplete={() => void refresh()}
+        onComplete={() => { void loadConfig(); void loadList(); }}
       />
 
       <SkillViewerModal

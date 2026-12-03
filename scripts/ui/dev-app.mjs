@@ -3,6 +3,7 @@
 // ALCANCE_KEY_FILE (never printed) and removes the key again on exit. Connection strings are never printed.
 //
 //   ALCANCE_KEY_FILE=/some/tmp/file node scripts/ui/dev-app.mjs
+//   ALCANCE_KEY_FILE=/some/tmp/file ALCANCE_STATIC_DIR=dist node scripts/ui/dev-app.mjs   # the production build (npx vite build first), served as static files
 //   node scripts/ui/dev-app.mjs --cleanup     # removes keys left by a run that was killed
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -31,7 +32,7 @@ await sql`insert into access_keys (id, key_hash, key_hint, kind, scope)
 writeFileSync(keyFile, key, { mode: 0o600 });
 
 const preload = (file) => `--import=${new URL(file, import.meta.url).href}`;
-const app = spawn(`${homedir()}/agent-hq-backups/tools/node_modules/.bin/netlify`, ["dev", "--offline"], {
+const app = spawn(`${homedir()}/agent-hq-backups/tools/node_modules/.bin/netlify`, ["dev", "--offline", ...(process.env.ALCANCE_STATIC_DIR ? ["--dir", process.env.ALCANCE_STATIC_DIR] : [])], {
   cwd: fileURLToPath(new URL("../../", import.meta.url)),
   stdio: "inherit",
   env: {

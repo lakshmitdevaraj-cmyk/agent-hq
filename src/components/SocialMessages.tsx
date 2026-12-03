@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { call, callBackground } from "@/lib/api";
+import { Button, PopUp, StatusChip, type Status } from "@/components/ui";
+import { FIELD, FIELD_LABEL } from "@/components/ui/field";
 import { shortDate, type LeadInfo } from "@/lib/leadInfo";
 import type { Touch, TouchSummary } from "@/lib/prospects";
 
 type Part = { key: string; label: string; text: string; sent_at?: string | null; touch_id?: string | null; review_status?: "ready" | "check" | "blocked" | null; review_reasons?: string[] };
-type SocialRow = {
+export type SocialRow = {
   id: string;
   campaign_id: string;
   lead_id: string;
@@ -23,11 +25,9 @@ type LeadRef = LeadInfo & { id: string; campaign_id?: string | null; email?: str
 
 const LABEL: Record<string, string> = { email: "Email", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" };
 const STATUS_TEXT: Record<string, string> = { ready: "Ready", check: "Check this", blocked: "Blocked" };
-const STATUS_CLASS: Record<string, string> = {
-  ready: "border-green-500/40 text-green-300 bg-green-500/10",
-  check: "border-amber-500/40 text-amber-300 bg-amber-500/10",
-  blocked: "border-red-500/40 text-red-300 bg-red-500/10",
-};
+const STATUS_CLASS: Record<string, string> = { ready: "tag tag-ok", check: "tag tag-warn", blocked: "tag tag-bad" };
+const STATUS_TONE: Record<string, Status> = { ready: "ready", check: "attention", blocked: "blocked" };
+const COMPOSE_KEY: Record<SocialRow["channel"], string> = { facebook: "message", instagram: "message", linkedin: "note" };
 const TYPE_TEXT: Record<string, string> = { first: "First message", follow_up_email: "Follow-up (mentions your email)", follow_up_channel: "Follow-up", sequence: "All messages written together" };
 
 const wordCount = (s: string) => (s.trim().match(/\S+/g) ?? []).length;
@@ -89,6 +89,8 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
   const [type, setType] = useState<"first" | "follow_up_email">("first");
   const [hand, setHand] = useState<{ channel: string; text: string; date: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [compose, setCompose] = useState<{ channel: SocialRow["channel"]; text: string } | null>(null);
+  const [composeErr, setComposeErr] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pages = pagesFor(lead);
   const campaignId = lead.campaign_id;
@@ -106,7 +108,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
     } catch { /* leave what we have */ }
   }
   function tell(r: SocialRow[], s: TouchState) { onChanged?.({ summary: s.summary, social_drafts: r.filter((x) => x.status === "drafted").map((x) => ({ channel: x.channel, review_status: x.review_status, type: x.type ?? "first" })) }); }
-  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
   const sentChannels = new Set((state?.touches ?? []).map((t) => t.channel));
@@ -146,7 +148,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
       const v = await call<{ blocked: boolean; reasons: string[] }>("outreach.social.verify", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: p.key });
       if (v.blocked) { setErr(`Not copied: ${p.label} is Blocked by the free checks (${v.reasons.join(" | ")}). Edit it first.`); await refreshAfter(); return; }
     } catch { /* if the check cannot run, copying is still allowed; Mark as sent is checked on the server */ }
-    try { await navigator.clipboard.writeText(p.text); setCopied(`${r.channel}-${p.key}`); setTimeout(() => setCopied(null), 1500); } catch { setErr("Could not copy. Select the text and copy it by hand."); }
+    try { await navigator.clipboard.writeText(p.text); setCopied(`${r.channel}-${p.key}`); setTimeout(() => setCopied(null), 2000); } catch { setErr("Could not copy. Select the text and copy it by hand."); }
   }
   async function markSent(r: SocialRow, part?: string) {
     setBusyKey(`sent-${r.channel}${part ? `-${part}` : ""}`);
@@ -188,6 +190,17 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
       setErr(null);
       onChanged?.({ summary: res.summary, social_drafts: rows.filter((x) => x.status === "drafted").map((x) => ({ channel: x.channel, review_status: x.review_status, type: x.type ?? "first" })) });
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not save"); } finally { setBusyKey(null); }
+  }
+  async function saveCompose() {
+    if (!compose || !campaignId) return;
+    if (!compose.text.trim()) { setComposeErr("Write the message first."); return; }
+    setBusyKey("compose");
+    setComposeErr(null);
+    try {
+      await call("outreach.social.create", { campaign_id: campaignId, lead_id: lead.id, channel: compose.channel, parts: { [COMPOSE_KEY[compose.channel]]: compose.text } });
+      setCompose(null);
+      await refreshAfter();
+    } catch (e) { setComposeErr(e instanceof Error ? e.message : "Could not save the message"); } finally { setBusyKey(null); }
   }
   async function removeTouch(t: Touch) {
     if (!confirm("Remove this recorded message from the history?")) return;
@@ -241,14 +254,23 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
       {drafts.length === 0 && pages.length > 0 && <p className="text-label text-muted">No message is waiting to be sent. If this lead is skipped you will see why when you write.</p>}
       {pages.map(({ channel, url }) => {
         const r = byChannel.get(channel);
-        if (!r) return null;
+        if (!r) {
+          return (
+            <div key={channel} className="rounded-md border border-line bg-inset p-2.5 min-w-0 flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-semibold text-fg">{LABEL[channel]}</span>
+              <span className="text-label text-muted">No message yet.</span>
+              <div className="flex-1" />
+              <Button variant="secondary" className="!h-8 !px-3" onClick={() => { setComposeErr(null); setCompose({ channel, text: "" }); }}>Write message</Button>
+            </div>
+          );
+        }
         return (
           <div key={channel} className="rounded-md border border-line bg-inset p-2.5 space-y-2 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-fg">{LABEL[channel]}</span>
+              <span className="text-sm font-semibold text-fg">{LABEL[channel]}</span>
               <span className="px-1.5 py-0.5 rounded-md border border-line text-label text-fg2">{TYPE_TEXT[r.type ?? "first"]}</span>
-              {r.review_status ? <span className={`px-1.5 py-0.5 rounded-md border text-label font-mono ${STATUS_CLASS[r.review_status]}`}>{STATUS_TEXT[r.review_status]}</span> : <span className="px-1.5 py-0.5 rounded-md border border-line text-label font-mono text-muted">Not reviewed yet</span>}
-              {r.status === "sent" && r.sent_at && <span className="px-1.5 py-0.5 rounded-md border border-green-500/40 bg-green-500/10 text-green-300 text-label font-mono">Sent on {shortDate(r.sent_at)}</span>}
+              {r.review_status ? <StatusChip status={STATUS_TONE[r.review_status]}>{STATUS_TEXT[r.review_status]}</StatusChip> : <span className="px-1.5 py-0.5 rounded-md border border-line text-label text-muted">Not reviewed yet</span>}
+              {r.status === "sent" && r.sent_at && <span className="tag tag-ok">Sent on {shortDate(r.sent_at)}</span>}
             </div>
             {r.parts.map((p) => {
               const k = `${channel}-${p.key}`;
@@ -258,15 +280,17 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
                   <div className="flex items-center gap-2 text-label text-muted mb-0.5">
                     <span>{p.label}</span>
                     <span>{p.key === "note" ? `${text.length}/200 characters` : `${wordCount(text)} words`}</span>
-                    {r.type === "sequence" && p.review_status && <span className={`px-1.5 py-0.5 rounded-md border text-label font-mono ${STATUS_CLASS[p.review_status]}`}>{STATUS_TEXT[p.review_status]}</span>}
-                    {r.type === "sequence" && p.sent_at && <span className="px-1.5 py-0.5 rounded-md border border-green-500/40 bg-green-500/10 text-green-300 text-label font-mono">Sent on {shortDate(p.sent_at)}</span>}
+                    {r.type === "sequence" && p.review_status && <span className={STATUS_CLASS[p.review_status]}>{STATUS_TEXT[p.review_status]}</span>}
+                    {r.type === "sequence" && p.sent_at && <span className="tag tag-ok">Sent on {shortDate(p.sent_at)}</span>}
                   </div>
                   {editing === channel ? (
                     <textarea value={text} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} rows={p.key === "note" ? 3 : 6} className="w-full bg-inset border border-line rounded-md px-2 py-1.5 text-xs text-fg" />
                   ) : (
-                    <p className="whitespace-pre-wrap text-xs text-fg2 leading-relaxed break-words">{p.text}</p>
+                    <div className="rounded-md border border-line bg-card px-2.5 py-2 flex items-start gap-2">
+                      <p className="flex-1 min-w-0 whitespace-pre-wrap text-sm text-fg leading-relaxed break-words">{p.text}</p>
+                      <button onClick={() => void copy(r, p)} aria-label={`Copy ${p.label.toLowerCase()}`} className={`shrink-0 ${btn}`}>{copied === k ? "Copied" : "Copy"}</button>
+                    </div>
                   )}
-                  {editing !== channel && <button onClick={() => void copy(r, p)} className="mt-1 px-2 py-0.5 rounded bg-fg/5 hover:bg-fg/10 border border-line text-label text-fg2">{copied === k ? "Copied" : `Copy ${p.label.toLowerCase()}`}</button>}
                   {editing !== channel && r.type === "sequence" && (p.sent_at ? (
                     <button onClick={() => void undo(channel, p.touch_id ?? undefined, p.key)} disabled={busyKey === `undo-${channel}`} className="mt-1 ml-1 px-2 py-0.5 rounded bg-fg/5 hover:bg-fg/10 border border-line text-label text-fg2">Undo "sent"</button>
                   ) : (
@@ -330,7 +354,23 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
         )}
         <TouchTimeline touches={state?.touches ?? []} order={order} onDelete={(t) => void removeTouch(t)} />
       </div>
-      {err && <p className="text-label text-red-300 break-words">{err}</p>}
+      {err && <p className="text-label text-red break-words">{err}</p>}
+      {compose && (
+        <PopUp open onClose={() => setCompose(null)} title={`Write message to ${LABEL[compose.channel]}`} description="Saved as Check this, because it has not been reviewed by the AI. Nothing is sent." maxWidth="max-w-lg">
+          <form onSubmit={(ev) => { ev.preventDefault(); void saveCompose(); }} className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="write-message-text" className={FIELD_LABEL}>Message to {LABEL[compose.channel]}</label>
+              <textarea id="write-message-text" className={`${FIELD} !h-auto py-2`} rows={compose.channel === "linkedin" ? 4 : 7} value={compose.text} onChange={(e) => setCompose({ ...compose, text: e.target.value })} autoFocus />
+              {compose.channel === "linkedin" && <p className="text-label text-muted">{compose.text.length}/200 characters (the connection note)</p>}
+            </div>
+            {composeErr && <p className="text-sm text-red break-words" role="alert">{composeErr}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setCompose(null)}>Cancel</Button>
+              <Button variant="primary" type="submit" loading={busyKey === "compose"}>Save</Button>
+            </div>
+          </form>
+        </PopUp>
+      )}
     </div>
   );
 }

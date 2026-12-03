@@ -88,6 +88,9 @@ async function tab(debugPort, { key, theme = "light", width = 1280 }) {
     return settled(since);
   }
   async function shot(name) {
+    // A screen with tabs: bring the tab bar to the top so the tab's content is in the picture.
+    await send("Runtime.evaluate", { expression: `(document.querySelector('[role=tablist]')?.scrollIntoView({ block: 'start' }), 0)` });
+    await sleep(300);
     const { data } = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
   }
