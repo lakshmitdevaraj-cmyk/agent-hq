@@ -372,6 +372,14 @@ Tests: `node --test scripts/ui/test/*.test.mjs`; full suite on InstaBox with `sc
 
 Fixed after the run, on Lakshmi's yes (30 Nov): `outreach.webhook.events` with `apply` needs the master key (SQL path; `access-sql` 9/9, `tsc -b` clean; full suite not re-run).
 
-Waiting on Lakshmi: R10 "Archived" campaign (before run H); "positive replies" (before run J).
+Waiting on Lakshmi: (answered 3 Dec) Archived = a button per campaign, migration OK; positive reply = Mark handled asks Interested / Not interested / Other, opt-outs, bounces, auto-replies counted automatically.
 
-Next: run H (S1 Today, S2 Outreach list, S3 campaign tabs, A4, A5), in a new session.
+## Run H: Today, Outreach list, campaign page (3 Dec 2026)
+
+Done at `99664e8` (pushed): `outreach.today` and `outreach.menu.counts` (read only, `lib/sql/today.ts`); Today screen with Approve button (only opens `/approve/<id>`) and alerts; Outreach list with search, filters, sort, Archive / Unarchive (migration 0023 `campaigns.archived_at`, applied on `dev`); campaign page tabs Leads / Emails / Social / Activity with search; `activity.list` takes `campaign_id`; Write email (A4, `emails.create`) and Write message (`outreach.social.create`, SQL only, saved as Check this); social blocks; menu badge on the cheap counts; `outreach.social.verify` is now a drafts action. Tests first (`runH-failing-run*.txt`); `today-sql.test.mjs` 27, UI 29. Report `p3-reports/runH-report.md`, screens `p3-reports/runH-screens/`, briefs `p3-reports/runH-briefs/`.
+
+Production-build timing: `npx vite build`, then `ALCANCE_KEY_FILE=... ALCANCE_STATIC_DIR=dist node scripts/ui/dev-app.mjs` (static server, API on 8888), then `shots.mjs`.
+
+Open: does archiving stop sends (today it does not; needs migration 0024 for `plan_send`)? The R10 placeholder campaign is not created (set `archived_at` when it is). Old campaign-page head still uses the old look above the tabs.
+
+Next: run I (S4 Prospects, S5 Follow-ups, S0 search lists), in a new session.

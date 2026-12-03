@@ -80,3 +80,8 @@
 - A new test must not commit on `dev` to reproduce a race (auto mode refused it as destructive): prove the statement order with a fake `q`, and say in the report that a real two-connection run was not done.
 - `app.css` forces `position: relative` on every `.overflow-auto` / `.overflow-y-auto` box: a floating panel needs one div that is `absolute` and another inside that scrolls. Only a screenshot showed it.
 - Screens make calls side by side that the old tests never did (menu badge plus page): watch the screen proof for 500s, not only for exceptions.
+
+## 3 Dec (P3 run H)
+- A new test that reads shared `dev` data must not assume its rows come first: the send plan has a daily room and the social list a cap, so old real drafts crowded out the fixture. Give fixtures an old `created_at` (plan order) or sort newest first, and compare against a before-count.
+- The Agent hook rewrites every call and wants it re-sent: put the full brief in a file under `p3-reports/runH-briefs/` and send a one-line prompt that points at it, so each retry is cheap.
+- Sub-agents say "tsc clean, build ok" but never see the screen: open every screen they built in the screen proof before accepting (this run found only a trailing comma, but the check is what makes it safe).
