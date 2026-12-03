@@ -40,7 +40,7 @@ const iso = (v: unknown): unknown => (v instanceof Date ? v.toISOString() : type
 
 // ── Reads ──────────────────────────────────────────────────────────────────
 
-export const FILTERS = ["active", "has_replies", "followups_due"] as const;
+export const FILTERS = ["active", "has_replies", "followups_due", "archived"] as const;
 export const SORTS = ["newest", "name", "replies"] as const;
 export type ListOptions = { q?: unknown; filter?: unknown; sort?: unknown; limit?: unknown; id?: string };
 
@@ -76,7 +76,7 @@ export function listStatement(sql: Q, opts: ListOptions = {}) {
   return sql`
     with c as (
       select * from campaigns
-      where true ${opts.id !== undefined ? sql`and id = ${opts.id}` : sql``} ${pattern ? sql`and search ilike ${pattern}` : sql``}
+      where true ${opts.id !== undefined ? sql`and id = ${opts.id}` : filter === "archived" ? sql`and archived_at is not null` : sql`and archived_at is null`} ${pattern ? sql`and search ilike ${pattern}` : sql``}
     ),
     em as (
       select e.campaign_id,
@@ -103,7 +103,7 @@ export function listStatement(sql: Q, opts: ListOptions = {}) {
     x as (
       select c.id, c.name, c.description, c.niche, c.created_by, c.default_sender_name, c.default_sender_company,
         c.default_sender_offer, c.default_framework, c.default_sequence_total, c.any_trade, c.agentmail_inbox_id,
-        c.created_at, c.updated_at, c.data,
+        c.created_at, c.updated_at, c.archived_at, c.data,
         lj.status as leads_status, lj.data as leads_data,
         coalesce(em.generated, 0) as generated, coalesce(em.sent, 0) as sent, coalesce(em.drafts, 0) as drafts,
         coalesce(em.delivered, 0) as delivered, coalesce(em.clicked, 0) as clicked, coalesce(em.replied, 0) as replied,
@@ -152,6 +152,7 @@ function baseRecord(r: Row): Row {
     default_sender_offer: r.default_sender_offer, default_framework: r.default_framework,
     default_sequence_total: r.default_sequence_total, any_trade: r.any_trade, agentmail_inbox_id: r.agentmail_inbox_id,
     created_at: iso(r.created_at), updated_at: iso(r.updated_at),
+    ...(r.archived_at ? { archived_at: iso(r.archived_at) } : {}),
     ...((r.leads_data as Row | null) ?? {}),
     status: r.leads_status ?? null,
   };
@@ -419,9 +420,26 @@ export async function remove(sql: Q, id: unknown): Promise<Row> {
   return { id, deleted: true, leads_deleted: r.leads_deleted, drafts_deleted: r.drafts_deleted, sent_kept: r.sent_kept };
 }
 
-// ── The six actions, for command.ts ────────────────────────────────────────
+/**
+ * outreach.campaign.archive / unarchive (P3 run H, S2). Archiving only sets `archived_at`: nothing is deleted, `updated_at` is
+ * left alone (the "sending" status looks at it), and the campaign still opens by its address. The list hides it unless the
+ * Archived filter is on.
+ */
+export async function setArchived(sql: Q, id: unknown, archived: boolean, ctx: WriteCtx): Promise<Row> {
+  if (!id || typeof id !== "string") throw new CampaignError(400, "id required");
+  const [r] = await sql`update campaigns set archived_at = ${archived ? sql`now()` : null} where id = ${id} returning id, name, archived_at`;
+  if (!r) throw new CampaignError(404, "campaign not found");
+  const activityId = ctx.newId();
+  await sql`
+    insert into activity (id, blob_key, agent_id, category, summary, details, created_at)
+    values (${activityId}, ${`${new Date().toISOString()}-${activityId}`}, ${ctx.createdBy ?? null}, 'content',
+            ${`Outreach campaign ${archived ? "archived" : "unarchived"}: "${String(r.name)}"`}, ${sql.json({ campaign_id: id })}, now())`;
+  return { id: r.id, archived: archived, archived_at: iso(r.archived_at) };
+}
 
-export const CAMPAIGN_ACTIONS = ["outreach.campaign.create", "outreach.campaign.list", "outreach.campaign.get", "outreach.campaign.update", "outreach.campaign.delete", "outreach.leads.count"] as const;
+// ── The actions, for command.ts ────────────────────────────────────────────
+
+export const CAMPAIGN_ACTIONS = ["outreach.campaign.create", "outreach.campaign.list", "outreach.campaign.get", "outreach.campaign.update", "outreach.campaign.delete", "outreach.leads.count", "outreach.campaign.archive", "outreach.campaign.unarchive"] as const;
 export type CampaignAction = (typeof CAMPAIGN_ACTIONS)[number];
 
 /** Runs one action. Refusals are thrown as CampaignError (status + message), as the Blobs code answers them. */
@@ -433,5 +451,7 @@ export function runCampaignAction(sql: Q, action: CampaignAction, params: Row, c
     case "outreach.campaign.update": return update(sql, params);
     case "outreach.campaign.delete": return remove(sql, params.id);
     case "outreach.leads.count": return leadsCount(sql, params.campaign_id);
+    case "outreach.campaign.archive": return setArchived(sql, params.id, true, ctx);
+    case "outreach.campaign.unarchive": return setArchived(sql, params.id, false, ctx);
   }
 }

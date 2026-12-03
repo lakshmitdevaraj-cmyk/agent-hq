@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ThemeSwitch from "./ThemeSwitch";
-import { useFollowCount } from "@/lib/useFollowCount";
+import { useMenuCounts } from "@/lib/useMenuCounts";
+import { badgeFor } from "@/lib/today";
 import { MENU } from "@/lib/nav";
 
 const ICONS: Record<(typeof MENU)[number]["to"], LucideIcon> = {
@@ -25,7 +26,7 @@ const ICONS: Record<(typeof MENU)[number]["to"], LucideIcon> = {
 };
 
 export default function Sidebar() {
-  const due = useFollowCount();
+  const counts = useMenuCounts();
   return (
     <aside className="sticky top-0 flex h-screen w-[200px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-card px-3 py-5 lg:w-[232px]">
       <div className="flex items-center gap-2.5 px-2 pb-5">
@@ -38,7 +39,8 @@ export default function Sidebar() {
           return (
             <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cn("nav-pill", isActive && "active")}>
               <Icon size={18} strokeWidth={2} aria-hidden />
-              <span>{label}{to === "/followups" && due ? ` (${due.total})` : ""}</span>
+              <span>{label}</span>
+              {badgeFor(to, counts) !== null && <span className="ml-auto rounded-full bg-primary/15 px-2 text-label font-semibold text-primary" aria-label={`${badgeFor(to, counts)} waiting`}>{badgeFor(to, counts)}</span>}
             </NavLink>
           );
         })}

@@ -1839,6 +1839,17 @@ async function sqlCampaignCase(action: import("./lib/sql/campaigns.ts").Campaign
   }
 }
 
+// P3 run H: the Today screen's actions (SQL only; they only look). The plan inside uses the same function as planSend.
+async function sqlTodayCase(action: import("./lib/sql/today.ts").TodayAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, today, { OWN_ADDRESSES }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/today.ts"), import("./lib/replies.ts")]);
+  try {
+    return ok(await withTx((tx) => today.runTodayAction(tx, action, (params ?? {}) as Record<string, unknown>, { ownAddresses: [...OWN_ADDRESSES] })));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
 // P2 chunk 3: the lead and Prospects actions on Postgres, the same way (only when DATA_BACKEND=sql).
 async function sqlLeadCase(action: import("./lib/sql/leads.ts").LeadAction, params: unknown) {
   const [{ withTx }, { CampaignError }, leads] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leads.ts")]);
@@ -3623,6 +3634,11 @@ export const handler: Handler = async (event) => {
         for (const r of rows) fresh.push((r as { rules_version?: number }).rules_version === RULES_VERSION ? r : (await verifySocialRecord(r, { stamp: true })).rec);
         return ok(fresh);
       }
+
+      // P3 run H (A4): SQL only. On Blobs it answers exactly as the default case does today.
+      case "outreach.social.create":
+        if (sqlBackend()) return sqlSocialCase("outreach.social.create", params);
+        return fail(400, `Unknown action: ${action}`);
 
       case "outreach.social.update": {
         if (sqlBackend()) return sqlSocialCase("outreach.social.update", params);
@@ -5413,6 +5429,15 @@ export const handler: Handler = async (event) => {
       }
 
       // ── Follow-up reminders (batch 8c). Read-time: due dates come from what was sent and the Settings gaps; nothing here sends. ──
+      // P3 run H: SQL only. On Blobs they answer exactly as the default case does today.
+      case "outreach.today":
+      case "outreach.menu.counts":
+        if (sqlBackend()) return sqlTodayCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.campaign.archive":
+      case "outreach.campaign.unarchive":
+        if (sqlBackend()) return sqlCampaignCase(action, params, identity);
+        return fail(400, `Unknown action: ${action}`);
       case "outreach.send.plan":
         // P2 chunk 6: new action (C1 planSend), SQL only. On Blobs it answers exactly as the default case does today.
         if (sqlBackend()) return sqlSendCase("outreach.send.plan", params, identity, "");

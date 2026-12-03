@@ -47,8 +47,11 @@ export async function runActivityAction(q: Q, action: ActivityAction, p: Record<
         if (!Number.isFinite(t)) return fail(400, "before must be an ISO time");
         before = new Date(t).toISOString();
       }
+      if (p.campaign_id !== undefined && p.campaign_id !== null && (typeof p.campaign_id !== "string" || !p.campaign_id)) return fail(400, "campaign_id must be text");
+      const campaignId = typeof p.campaign_id === "string" ? p.campaign_id : null;
       const rows = await q`select id, created_at, agent_id, category, summary, details from activity
         where (${category}::text is null or category = ${category}::text)
+          and (${campaignId}::text is null or details->>'campaign_id' = ${campaignId}::text)
           and (${before}::timestamptz is null or created_at < ${before}::timestamptz)
         order by created_at desc, id desc
         limit ${limit}`;

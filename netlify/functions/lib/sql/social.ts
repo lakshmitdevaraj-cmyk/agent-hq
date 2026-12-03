@@ -22,10 +22,10 @@ import { isTestReply, ownReplyEmailIds } from "../replies.ts";
 type Row = Record<string, unknown>;
 type Rec = Row & { id: string; campaign_id: string; lead_id: string; channel: SocialChannel; parts: SocialPart[]; type?: string; status?: string };
 
-export type SocialAction = "outreach.social.list" | "outreach.social.update" | "outreach.social.verify" | "outreach.social.mark_sent"
+export type SocialAction = "outreach.social.list" | "outreach.social.create" | "outreach.social.update" | "outreach.social.verify" | "outreach.social.mark_sent"
   | "outreach.social.record_hand" | "outreach.social.delete" | "outreach.touch.delete" | "outreach.lead.touches" | "outreach.social.plan"
   | "outreach.social.write" | "outreach.social.batch.start" | "outreach.social.batch.status" | "outreach.social.batch.resume";
-export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach.social.update", "outreach.social.verify", "outreach.social.mark_sent",
+export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach.social.create", "outreach.social.update", "outreach.social.verify", "outreach.social.mark_sent",
   "outreach.social.record_hand", "outreach.social.delete", "outreach.touch.delete", "outreach.lead.touches", "outreach.social.plan",
   "outreach.social.write", "outreach.social.batch.start", "outreach.social.batch.status", "outreach.social.batch.resume"];
 /** The actions that start or follow the AI writer in ai-background (Blobs until P4). */
@@ -250,6 +250,31 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
       const by = new Map<string, Row[]>();
       for (const r of rows) (by.get(r.record_id as string) ?? by.set(r.record_id as string, []).get(r.record_id as string)!).push(r);
       return [...by.values()].map(socialRecord);
+    }
+
+    // P3 run H (A4, "Write message"): a first message written by hand for a lead that has none on this channel yet. Never calls AI:
+    // it is saved as "Check this" (code-checked, not reviewed by the AI), the same as an edit. SQL path only.
+    case "outreach.social.create": {
+      const parts = p.parts as Record<string, unknown> | undefined;
+      need(p, ["campaign_id", "lead_id", "channel"], "campaign_id, lead_id and channel required");
+      if (!CHANNELS.includes(p.channel as string)) fail(400, "unknown channel");
+      if (!parts || typeof parts !== "object" || !Object.values(parts).some((v) => String(v ?? "").trim())) fail(400, "message text required");
+      const cid = p.campaign_id as string, lid = p.lead_id as string, channel = p.channel as SocialChannel;
+      const lead = await leadRow(q, cid, lid);
+      if (!lead || lead.merged_into) return fail(404, "lead not found");
+      if (await readRecord(q, cid, lid, channel, true)) fail(409, "This lead already has a message on this channel: edit it instead.", "draft_exists");
+      const stop = socialStop(lead, channel);
+      if (stop) fail(409, `Cannot write a message. ${stop.reason}`, stop.code);
+      const kind = channel === "linkedin" ? ["linkedin_person", "linkedin_company"] : [channel];
+      const [link] = await q`select url from lead_social_links where lead_id = ${lid} and kind = any(${kind}) order by kind desc limit 1`;
+      if (!link) fail(400, `This lead has no ${channel} page saved, so there is nowhere to send a message.`);
+      const given = Object.fromEntries(Object.entries(parts!).map(([k, v]) => [k, String(v ?? "").trim()]));
+      const next = partsToList(channel, given, "first");
+      const found = precheckSocial(channel, partsMap(next), { type: "first", factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]);
+      const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: link.url as string, parts: next, status: "drafted", type: "first", review_status: "check",
+        review_reasons: dedupeReasons(["Written by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", written_by: "you", created_at: now, updated_at: now } as unknown as Rec;
+      await saveRecord(q, saved);
+      return socialRecord(await stepRows(q, cid, lid, channel));
     }
 
     case "outreach.social.update": {

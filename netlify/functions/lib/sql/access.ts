@@ -30,8 +30,9 @@ const READ = new Set([
   "outreach.footer.preview", "outreach.inboxes.list", "outreach.lead.facts.list", "outreach.lead.screenshot.get", "outreach.lead.touches",
   "outreach.leads.count", "outreach.leads.list", "outreach.prospects.list", "outreach.replies.get", "outreach.replies.list", "outreach.search",
   "outreach.send.plan", "outreach.send.today", "outreach.settings.get", "outreach.social.batch.status", "outreach.social.list", "outreach.social.plan",
-  "outreach.social.verify", "webhook.events", "outreach.webhook.events", "webhook.list",
+  "webhook.events", "outreach.webhook.events", "webhook.list",
   "links.list", "links.build", // chunk 10
+  "outreach.today", "outreach.menu.counts", // P3 run H: the Today screen and the menu badge only look
 ]);
 /** Sends email or spends money (lead finding, site and browser checks). */
 const SEND = new Set([

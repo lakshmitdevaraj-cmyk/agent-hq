@@ -1,0 +1,146 @@
+// P3 run H (S1): what the Today screen and the menu badge read, on Postgres (used when DATA_BACKEND=sql). Both actions only
+// look: they run inside a read-only transaction in the tests, so neither can rewrite `follow_ups` the way followups.list does.
+//   - outreach.menu.counts: three numbers for the menu (follow-ups due, replies waiting, approvals waiting). One statement.
+//   - outreach.today: replies waiting, follow-ups due and overdue, today's send plan in three groups (ready / not marked
+//     ready / blocked, each with its reason and the business name), social drafts by channel with the text ready to copy,
+//     send approvals waiting for Lakshmi, and alerts. The ready group is exactly what planSend (plan_send) answers.
+// Follow-up counts come from the stored `follow_ups` rows, which every write to a lead or message keeps current (refreshForLeads).
+import { CampaignError } from "./campaigns.ts";
+import type { Q } from "./leads.ts";
+
+type Row = Record<string, unknown>;
+export type TodayAction = "outreach.menu.counts" | "outreach.today";
+export const TODAY_ACTIONS: TodayAction[] = ["outreach.menu.counts", "outreach.today"];
+export type TodayDeps = { ownAddresses: string[] };
+
+const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : typeof v === "string" ? new Date(v).toISOString() : null);
+const LIST_CAP = 50;
+const CHANNELS = ["facebook", "instagram", "linkedin"] as const;
+
+export async function runTodayAction(q: Q, action: TodayAction, params: Row, deps: TodayDeps): Promise<unknown> {
+  switch (action) {
+    case "outreach.menu.counts": return menuCounts(q);
+    case "outreach.today": return today(q, params, deps);
+  }
+}
+
+async function menuCounts(q: Q) {
+  const [r] = await q`select
+      (select count(*)::int from follow_ups f join leads l on l.id = f.lead_id
+        where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded
+          and f.due_date <= (now() at time zone settings_time_zone())::date) as followups_due,
+      (select count(*)::int from replies where not handled and kind = 'person' and not is_test and not opt_out) as replies_waiting,
+      (select count(*)::int from approvals where status = 'pending' and expires_at > now()) as approvals_pending`;
+  return { followups_due: r.followups_due as number, replies_waiting: r.replies_waiting as number, approvals_pending: r.approvals_pending as number };
+}
+
+const STOP_TEXT: Record<string, string> = {
+  do_not_contact: "Do not contact: this lead asked not to be emailed",
+  replied: "This lead already replied, so no more emails go out",
+  bounced: "This address bounced, so email stops",
+};
+const reasonText = (reasons: unknown): string => (Array.isArray(reasons) ? reasons.map(String).filter(Boolean).join("; ") : "");
+
+async function today(q: Q, p: Row, deps: TodayDeps) {
+  const day = p.day;
+  if (day !== undefined && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T12:00:00Z`)))) throw new CampaignError(400, "day must be a date like 2026-12-01");
+  const [zone] = await q`select settings_time_zone() as tz, (now() at time zone settings_time_zone())::date::text as d`;
+  const forDay = (day as string | undefined) ?? (zone.d as string);
+
+  // The plan, by the same function planSend uses.
+  const [{ pl }] = await q`select plan_send(${forDay}::date, ${deps.ownAddresses}::text[], null) as pl`;
+  const plan = pl as Row & { items: Array<Row> };
+  const planned = plan.items ?? [];
+  const names = planned.length
+    ? await q`select e.id, l.name as business, c.name as campaign_name from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id where e.id = any(${planned.map((i) => String(i.email_id))})`
+    : [];
+  const nameOf = new Map((names as unknown as Row[]).map((r) => [String(r.id), r]));
+  const ready = planned.map((i) => ({ email_id: i.email_id, campaign_id: i.campaign_id, lead_id: i.lead_id, step: i.step, kind: i.kind,
+    business: nameOf.get(String(i.email_id))?.business ?? null, campaign_name: nameOf.get(String(i.email_id))?.campaign_name ?? null }));
+
+  // Drafts that are not in the plan: not marked ready (with the reason) or blocked (with the reason).
+  const drafts = (await q`
+    with d as (
+      select e.id as email_id, e.campaign_id, c.name as campaign_name, e.lead_id, l.name as business, e.step, e.review_status, e.review_reasons,
+             l.stop_state, l.do_not_contact, e.created_at,
+             case when l.stop_state <> 'none' or l.do_not_contact or e.review_status = 'blocked' then 'blocked'
+                  when e.review_status is null or e.review_status = 'check' then 'not_ready' end as grp
+      from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id
+      where e.status = 'drafted' and not e.is_duplicate and l.merged_into is null and not l.excluded
+        and (e.step = 1 or exists (select 1 from follow_ups f where f.email_id = e.id and f.stopped_reason is null
+                                     and f.due_date <= ${forDay}::date))
+    ), g as (
+      select d.*, row_number() over (partition by grp order by created_at, email_id) as rn, count(*) over (partition by grp) as total
+      from d where grp is not null
+    )
+    select * from g where rn <= ${LIST_CAP} order by grp, rn`) as unknown as Row[];
+  const shape = (r: Row) => {
+    const stop = String(r.stop_state) !== "none" ? STOP_TEXT[String(r.stop_state)] : r.do_not_contact ? STOP_TEXT.do_not_contact : null;
+    const why = reasonText(r.review_reasons);
+    const reason = stop ?? (r.review_status === "blocked" ? `Blocked${why ? `: ${why}` : ""}` : r.review_status === "check" ? `Check this${why ? `: ${why}` : ""}` : "Not checked yet");
+    return { email_id: r.email_id, campaign_id: r.campaign_id, campaign_name: r.campaign_name, lead_id: r.lead_id, business: r.business, step: r.step, reason };
+  };
+  const group = (g: string) => drafts.filter((r) => r.grp === g);
+  const total = (g: string) => Number(group(g)[0]?.total ?? 0);
+
+  const [rep] = await q`select count(*)::int as n from replies where not handled and kind = 'person' and not is_test and not opt_out`;
+  const replyRows = (await q`select r.id, r.lead_id, r.campaign_id, l.name as business, r.from_address, r.subject, r.received_at
+    from replies r left join leads l on l.id = r.lead_id
+    where not r.handled and r.kind = 'person' and not r.is_test and not r.opt_out order by r.received_at desc nulls last, r.id limit 10`) as unknown as Row[];
+
+  const [fu] = await q`select
+      count(*) filter (where f.channel = 'email' and f.due_date <= t.d)::int as email_due,
+      count(*) filter (where f.channel <> 'email' and f.due_date <= t.d)::int as social_due,
+      count(*) filter (where f.due_date < t.d)::int as overdue
+    from follow_ups f join leads l on l.id = f.lead_id, (select (now() at time zone settings_time_zone())::date as d) t
+    where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded`;
+
+  const bySocial = (await q`select m.channel, count(distinct m.record_id)::int as drafts, count(distinct m.record_id) filter (where m.review_status = 'ready')::int as ready
+    from social_messages m join leads l on l.id = m.lead_id
+    where m.status = 'drafted' and not m.is_duplicate and not m.skipped and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+    group by m.channel`) as unknown as Row[];
+  const by_channel: Record<string, { drafts: number; ready: number }> = {};
+  for (const ch of CHANNELS) { const r = bySocial.find((x) => x.channel === ch); by_channel[ch] = { drafts: (r?.drafts as number) ?? 0, ready: (r?.ready as number) ?? 0 }; }
+  const socialReady = (await q`select * from (
+      select distinct on (m.record_id) m.record_id, m.campaign_id, m.lead_id, m.channel, m.step_key, m.label, m.body, m.url, l.name as business, m.created_at
+      from social_messages m join leads l on l.id = m.lead_id
+      where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready' and l.merged_into is null and not l.excluded
+        and l.stop_state not in ('do_not_contact', 'replied')
+      order by m.record_id, m.step) x order by x.created_at desc nulls last, x.record_id limit 20`) as unknown as Row[];
+
+  const approvals = ((await q`select id, kind, requested_by, summary, jsonb_array_length(items) as n, expires_at from approvals
+    where status = 'pending' and expires_at > now() order by expires_at desc limit 20`) as unknown as Row[]).map((a) => ({
+    id: a.id, kind: a.kind, count: a.n as number, day: ((a.summary as Row | null)?.day as string | undefined) ?? null,
+    requested_by: String(a.requested_by ?? "").startsWith("connector") ? "Claude (connector)" : "Alcance", expires_at: iso(a.expires_at) }));
+
+  // Alerts: things that need a look. Level warn = look soon, bad = something is not working.
+  const alerts: Array<{ kind: string; level: "warn" | "bad"; text: string; link?: string }> = [];
+  const jobs = (await q`select j.campaign_id, c.name, j.kind, extract(epoch from (now() - coalesce(j.progress_at, j.started_at)))::int as secs
+    from campaign_jobs j join campaigns c on c.id = j.campaign_id
+    where j.status = 'running' and coalesce(j.progress_at, j.started_at) < now() - interval '15 minutes' order by 4 desc limit 10`) as unknown as Row[];
+  for (const j of jobs) alerts.push({ kind: "stuck_job", level: "warn", text: `Campaign "${String(j.name)}": the ${String(j.kind)} job has not moved for ${Math.round(Number(j.secs) / 60)} minutes`, link: `/outreach/${String(j.campaign_id)}` });
+  const [h] = await q`select
+      (select count(*)::int from emails where status = 'sending' and updated_at < now() - interval '10 minutes') as stuck_sending,
+      (select count(*)::int from emails where status = 'failed' and updated_at > now() - interval '24 hours') as failed_24h,
+      exists (select 1 from emails where sent_at > now() - interval '3 days') as sent_recently,
+      exists (select 1 from webhook_events where received_at > now() - interval '3 days') as webhook_recently,
+      (select max(received_at) from webhook_events) as last_webhook`;
+  if ((h.stuck_sending as number) > 0) alerts.push({ kind: "stuck_sending", level: "bad", text: `${h.stuck_sending} email${h.stuck_sending === 1 ? " is" : "s are"} stuck in "sending". They may have gone out, so they are not sent again by themselves` });
+  if ((h.failed_24h as number) > 0) alerts.push({ kind: "failed_sends", level: "warn", text: `${h.failed_24h} email${h.failed_24h === 1 ? "" : "s"} failed to send in the last 24 hours` });
+  if (h.sent_recently && !h.webhook_recently) alerts.push({ kind: "webhook", level: "warn", text: `No delivery or reply news from AgentMail for 3 days${h.last_webhook ? ` (last on ${String(iso(h.last_webhook)).slice(0, 10)})` : ""}, though emails went out. Check the webhook in Settings` });
+  if (plan.postal_address_missing) alerts.push({ kind: "postal_address", level: "warn", text: "Emails to a country that needs a postal address are held back: add your address in Settings" });
+
+  return {
+    day: forDay, time_zone: zone.tz as string,
+    replies: { waiting: rep.n as number, items: replyRows.map((r) => ({ id: r.id, lead_id: r.lead_id, campaign_id: r.campaign_id, business: r.business ?? null, from: r.from_address, subject: r.subject, received_at: iso(r.received_at) })) },
+    followups: { email_due: fu.email_due as number, social_due: fu.social_due as number, overdue: fu.overdue as number },
+    plan: {
+      day: plan.day, working_day: plan.working_day, reason: plan.reason ?? null, limit: plan.limit, sent_today: plan.sent_today, room: plan.room, postal_address_missing: !!plan.postal_address_missing,
+      ready, ready_count: ready.length,
+      not_ready: group("not_ready").map(shape), not_ready_count: total("not_ready"),
+      blocked: group("blocked").map(shape), blocked_count: total("blocked"),
+    },
+    social: { by_channel, ready: socialReady.map((r) => ({ record_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, label: r.label, body: r.body, url: r.url, business: r.business })) },
+    approvals, alerts,
+  };
+}
