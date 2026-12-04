@@ -20,13 +20,15 @@ import {
   listMessagesQuery, flagFor, type InboundMessage, type ListedMessage, type ReplyRecord,
 } from "../replies.ts";
 import { scanBanned } from "../messagerules.ts";
+import { leadStatusSql, personSql } from "./replywaiting.ts";
+import type { bounceFromCarrier } from "../bounce.ts";
 
 type Q = Sql | Tx;
 type Row = Record<string, unknown>;
 export type Runner = <T>(fn: (q: Q) => Promise<T>) => Promise<T>;
 
-export type ReplyAction = "outreach.replies.list" | "outreach.replies.get" | "outreach.replies.delete" | "outreach.reply.send" | "outreach.reply.draft" | "outreach.replies.sync";
-export const REPLY_ACTIONS: ReplyAction[] = ["outreach.replies.list", "outreach.replies.get", "outreach.replies.delete", "outreach.reply.send", "outreach.reply.draft", "outreach.replies.sync"];
+export type ReplyAction = "outreach.inbox.list" | "outreach.replies.list" | "outreach.replies.get" | "outreach.replies.delete" | "outreach.reply.send" | "outreach.reply.draft" | "outreach.replies.sync";
+export const REPLY_ACTIONS: ReplyAction[] = ["outreach.inbox.list", "outreach.replies.list", "outreach.replies.get", "outreach.replies.delete", "outreach.reply.send", "outreach.reply.draft", "outreach.replies.sync"];
 
 export type AgentMailGet = { ok: true; body: Row } | { ok: false; status: number; text: string };
 export type AgentMailApi = {
@@ -177,9 +179,14 @@ export async function ingest(q: Q, o: { eventType: string; message: InboundMessa
 }
 
 /** A real bounce of `address`: a bounced contact entry, and stop state "bounced" for every lead whose current address it is (F7: email only). */
-export async function noteBounce(q: Q, address: string, at: string, why: string) {
+export async function noteBounce(q: Q, address: string, at: string, why: string, reason?: ReturnType<typeof bounceFromCarrier>) {
   const key = address.trim().toLowerCase();
-  await q`insert into contacts (blob_key, kind, email, campaign_id, value) values (${`bounced/${key}`}, 'bounced', ${key}, '', ${at}) on conflict (blob_key) do nothing`;
+  // P3 run J: the bounce's type, sub_type and server code are kept on the address record too (a later bounce of the same address keeps the
+  // newest reason it has; one without a reason never wipes an older one).
+  await q`insert into contacts (blob_key, kind, email, campaign_id, value, bounce_type, bounce_sub_type, bounce_code)
+          values (${`bounced/${key}`}, 'bounced', ${key}, '', ${at}, ${reason?.type ?? null}, ${reason?.sub_type ?? null}, ${reason?.code ?? null})
+          on conflict (blob_key) do update set bounce_type = coalesce(excluded.bounce_type, contacts.bounce_type),
+            bounce_sub_type = coalesce(excluded.bounce_sub_type, contacts.bounce_sub_type), bounce_code = coalesce(excluded.bounce_code, contacts.bounce_code)`;
   await q`update leads set stop_state = 'bounced', stop_reason = ${why}, stopped_at = coalesce(stopped_at, ${at}::timestamptz), updated_at = now()
           where email_key = ${key} and stop_state = 'none'`;
 }
@@ -188,6 +195,7 @@ export async function noteBounce(q: Q, address: string, at: string, why: string)
 
 export async function runReplyAction(run: Runner, action: ReplyAction, params: Row, deps: ReplyDeps): Promise<unknown> {
   switch (action) {
+    case "outreach.inbox.list": return run((q) => inboxList(q, params));
     case "outreach.replies.list": return run((q) => list(q, params));
     case "outreach.replies.get": return run((q) => get(q, params));
     case "outreach.replies.delete": return run((q) => remove(q, params));
@@ -196,6 +204,55 @@ export async function runReplyAction(run: Runner, action: ReplyAction, params: R
     case "outreach.replies.sync": return sync(run, params, deps);
     default: return fail(400, `unknown reply action: ${String(action)}`);
   }
+}
+
+// ── The Inbox (P3 run J) ─────────────────────────────────────────────────
+
+const likeOf = (t: string) => `%${t.replace(/[\\%_]/g, "\\$&")}%`;
+const STATUS_FILTERS = ["all", "not_sorted", "interested", "not_now", "do_not_contact"] as const;
+
+/**
+ * `outreach.inbox.list` (read only). Persons' replies, waiting ones first (their lead is not sorted yet: lib/sql/replywaiting.ts),
+ * then newest first. Every reply stays in the list whatever its lead's status. Filters: status (not_sorted / interested / not_now /
+ * do_not_contact / all), campaign_id ("unassigned" for replies with no campaign), days (7 or 30; none = all time), search (business,
+ * sender, reply text; % and _ are plain text). `system: true` lists the other kind instead: tests, system messages and bounce reports.
+ * `counts` split the same filters (all but the status) by status, so the tabs add up to "All"; `waiting` = `not_sorted`.
+ */
+async function inboxList(q: Q, params: Row) {
+  const status = (params.status ?? "all") as (typeof STATUS_FILTERS)[number];
+  if (!STATUS_FILTERS.includes(status)) fail(400, `status must be one of: ${STATUS_FILTERS.join(", ")}`);
+  const cid = typeof params.campaign_id === "string" && params.campaign_id ? params.campaign_id : null;
+  const days = params.days === undefined || params.days === null || params.days === 0 ? null : [7, 30].includes(params.days as number) ? (params.days as number) : fail(400, "days must be 7 or 30");
+  const term = typeof params.search === "string" && params.search.trim() ? likeOf(params.search.trim().slice(0, 200)) : null;
+  const system = params.system === true;
+  const limit = Math.max(1, Math.min(500, Math.floor(typeof params.limit === "number" ? params.limit : 200)));
+  // The same "broken record" rule as the old list: no sender, no date and no text at all is left out.
+  const base = q`(${system ? q`not (r.kind = 'person' and not r.is_test)` : personSql(q)})
+      and not (r.from_address is null and r.received_at is null and coalesce(btrim(r.body_text), '') = '' and coalesce(btrim(r.body_html), '') = '')
+      and (${cid}::text is null or r.campaign_id = ${cid} or (${cid} = 'unassigned' and r.campaign_id is null))
+      and (${days}::int is null or r.received_at >= now() - make_interval(days => ${days}::int))
+      and (${term}::text is null or l.name ilike ${term}::text or r.from_address ilike ${term}::text or r.body_text ilike ${term}::text)`;
+  const [rows, counted] = await Promise.all([
+    q`select r.*, l.name as business, c.name as campaign_name, l.data->>'check_back_on' as check_back_on, ${leadStatusSql(q)} as lead_status
+      from replies r left join leads l on l.id = r.lead_id left join campaigns c on c.id = r.campaign_id
+      where ${base} and (${status}::text = 'all' or ${leadStatusSql(q)} = ${status}::text)
+      order by (${leadStatusSql(q)} = 'not_sorted' and not ${system}::boolean) desc, r.received_at desc nulls last, r.blob_key desc nulls last, r.id limit ${limit}`,
+    q`select ${leadStatusSql(q)} as s, count(*)::int as n from replies r left join leads l on l.id = r.lead_id where ${base} group by 1`,
+  ]);
+  const c = Object.fromEntries((counted as unknown as Row[]).map((x) => [String(x.s), Number(x.n)]));
+  const counts = { not_sorted: c.not_sorted ?? 0, interested: c.interested ?? 0, not_now: c.not_now ?? 0, do_not_contact: c.do_not_contact ?? 0 };
+  const items = (rows as unknown as Row[]).map((row) => {
+    const rec = replyRecord(row) as Row & { our_reply?: unknown };
+    const text = String(rec.text ?? "").trim() ? String(rec.text) : replyBodyText(rec as never) || String(rec.text ?? "");
+    const waiting = !system && row.lead_status === "not_sorted";
+    return {
+      id: row.id, lead_id: row.lead_id ?? null, campaign_id: row.campaign_id ?? null, campaign_name: row.campaign_name ?? null, business: row.business ?? null,
+      from: row.from_address ?? null, subject: row.subject ?? null, text: text.slice(0, 20_000), received_at: iso(row.received_at),
+      lead_status: row.lead_status, check_back_on: row.lead_status === "not_now" ? (row.check_back_on as string | null) ?? null : null, waiting,
+      flag: (row.flag as string | null) ?? null, is_test: row.is_test === true, opt_out: row.opt_out === true, kind: row.kind ?? null, our_reply: rec.our_reply ?? null,
+    };
+  });
+  return { items, counts: { ...counts, waiting: counts.not_sorted, all: counts.not_sorted + counts.interested + counts.not_now + counts.do_not_contact } };
 }
 
 async function list(q: Q, params: Row) {

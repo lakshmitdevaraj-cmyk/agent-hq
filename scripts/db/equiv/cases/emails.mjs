@@ -55,6 +55,7 @@ export function emailKnown(prefix, { ids = () => null, moved = new Set(), merged
   return [
     { path: at("edited"), when: (d) => d.old === "(absent)" && d.new === false, why: "a missing 'edited' is stored as false (column default)" },
     { path: at("click_count"), when: (d) => d.old === "(absent)" && d.new === 0, why: "a missing click count is stored as 0 (column default)" },
+    { path: at("bounce_(type|sub_type|code)"), when: (d) => d.old === "(absent)", why: "P3 run J: the bounce type, sub_type and code are saved on the email (the old app threw them away)" },
     { path: at("(original_step|original_sequence_total)"), when: (d) => d.old === "(absent)", why: "P1 step fix: the step the app had is kept in data" },
     { path: at("(sequence_position|sequence_total)"), when: (d) => moved.has(ids(d.path)), why: "P1 step fix (decisions.email_steps): the email is at its corrected step" },
     { path: at("original_lead_id"), when: (d) => d.old === "(absent)", why: "P1 merge: the email moved to the kept lead; the merged lead's id is kept in data" },

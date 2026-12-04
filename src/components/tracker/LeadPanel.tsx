@@ -10,8 +10,10 @@ import { call } from "@/lib/api";
 import { LinkIcons, leadLinks, shortDate } from "@/lib/leadInfo";
 import { FB_RESULT_LABEL, NOT_FIT_REASONS, REVIEW_LABEL, autoFlagLabel, autoHidden, isNotFit, reasonLabel, touchesText, type Prospect } from "@/lib/prospects";
 import { statusTone, type TrackerRow } from "@/lib/tracker";
+import { bounceLine } from "@/lib/ui";
 
-export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string };
+export type BounceInfo = { at: string | null; step: number | null; key: string; label: string; code: string | null; real_address: boolean };
+export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string; bounce?: BounceInfo | null };
 const TONE = { ok: "ready", warn: "attention", bad: "blocked", info: "info", muted: "neutral" } as const;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const box = "rounded-lg border border-line bg-card p-3 space-y-2";
@@ -185,6 +187,13 @@ export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: stri
           </div>
           <ReplyStatus leadId={lead.id} status={lead.reply_status} checkBackOn={lead.check_back_on} onChanged={changed} onDialog={onDialog} />
           <EmailField key={`e-${lead.id}`} lead={lead} onSaved={changed} />
+          {lead.bounce && (
+            <section className={box} aria-label="Bounce">
+              <p className="text-sm text-fg">{bounceLine(lead.bounce)}</p>
+              {lead.bounce.real_address && <p className="text-sm text-fg2">Address is real. Try phone or Facebook. Email to it stays stopped.</p>}
+              {lead.bounce.key === "unknown" && <p className="text-label text-muted">This bounce was recorded before reasons were saved.</p>}
+            </section>
+          )}
           <section className={box} aria-label="History">
             <h3 className="text-sm font-semibold text-fg">History</h3>
             <p className="text-sm text-fg2">{touchesText(lead) || "Not contacted yet"}{lead.touches?.replied ? " · Replied" : ""}</p>

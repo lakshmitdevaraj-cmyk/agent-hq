@@ -57,3 +57,16 @@ export function plainDate(v: string | null | undefined): string {
   if (mo < 1 || mo > 12 || real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d) return "";
   return `${d} ${MONTHS[mo - 1]} ${y}`;
 }
+
+/** The Lead tracker's check-back line: "check back 4 Mar 2027", or "" when there is no real date. */
+export function checkBackText(v: string | null | undefined): string {
+  const d = plainDate(v);
+  return d ? `check back ${d}` : "";
+}
+
+/** "Bounced on 4 Dec: Mailbox full (email 3)": the Lead tracker panel's bounce line. The year is left out; a missing date or email number is left out. */
+export function bounceLine(b: { at: string | null; step: number | null; label: string } | null | undefined): string {
+  if (!b) return "";
+  const day = plainDate(b.at).replace(/ \d{4}$/, "");
+  return `Bounced${day ? ` on ${day}` : ""}: ${b.label}${b.step ? ` (email ${b.step})` : ""}`;
+}

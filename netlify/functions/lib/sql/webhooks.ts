@@ -8,6 +8,8 @@
 //   - F47: an outbound event matches an email by its AgentMail message id. The thread id is a fallback only when exactly
 //     one email of that thread has no message id saved. A webhook never changes sent_at; the status only moves forward; the
 //     event's inbox id is saved as the inbox actually used.
+//   - P3 run J: a bounce also keeps its type, sub_type and the server's code on the email and on the bounced-address record
+//     (lib/bounce.ts turns them into a plain reason when shown).
 //   - F7/F8: a bounce stops email to that address (stop state "bounced"); a complaint makes the lead do-not-contact; a
 //     rejection is a failed send with its reason, never a bounce (26 Nov rule). F31: an FYI alert for a bounce or complaint.
 //   - V8: webhook.list gives each webhook's status: signed, last event, events in the last 30 days, refusals.
@@ -19,6 +21,7 @@ import { CampaignError } from "./campaigns.ts";
 import { drain, type AlertPost } from "./outbox.ts";
 import { ingest, noteBounce, queueFyi, HEALTH_CHECK_SUBJECT, type ReplyDeps, type AgentMailApi } from "./replies.ts";
 import { isInboundEvent, type InboundMessage } from "../replies.ts";
+import { bounceFromCarrier } from "../bounce.ts";
 
 type Q = Sql | Tx;
 type Row = Record<string, unknown>;
@@ -164,7 +167,7 @@ async function healthTest(q: Q, params: Row, deps: WebhookDeps) {
 
 // ── Receive ──────────────────────────────────────────────────────────────
 
-type Carrier = { message_id?: string; thread_id?: string; inbox_id?: string; type?: string; sub_type?: string; reason?: string };
+type Carrier = { message_id?: string; thread_id?: string; inbox_id?: string; type?: string; sub_type?: string; reason?: string; recipients?: Array<{ address?: string; status?: string }> };
 type AgentMailEvent = { event_type?: string; event_id?: string; send?: Carrier; delivery?: Carrier; bounce?: Carrier; complaint?: Carrier; rejection?: Carrier; message?: InboundMessage };
 const OUTBOUND: Record<string, string> = { "message.sent": "sent", "message.delivered": "delivered", "message.bounced": "bounced", "message.complained": "complained", "message.rejected": "failed" };
 const RANK: Record<string, number> = { drafted: 0, sent: 1, delivered: 2, clicked: 3, replied: 4 };
@@ -188,16 +191,19 @@ async function applyOutbound(q: Q, ev: AgentMailEvent, type: string): Promise<st
   // sent_at is never changed here: only a real send sets it (send.ts), so the day count counts real sends.
   const inbox = how === "message id" && c.inbox_id ? c.inbox_id : null;
   const reason = next === "failed" ? `AgentMail rejected the message${c.reason || c.type ? `: ${[c.type, c.sub_type, c.reason].filter(Boolean).join(" / ")}` : ""}`.slice(0, 500) : null;
+  // P3 run J: a bounce's type, sub_type and the server's code (recipients[].status) are kept on the email; an event without them changes nothing.
+  const why = next === "bounced" ? bounceFromCarrier(ev.bounce) : null;
   await q`update emails set status = ${next},
                             delivered_at = case when ${next} = 'delivered' then coalesce(delivered_at, now()) else delivered_at end,
                             bounced_at = case when ${next} = 'bounced' then coalesce(bounced_at, now()) else bounced_at end,
+                            bounce_type = coalesce(${why?.type ?? null}, bounce_type), bounce_sub_type = coalesce(${why?.sub_type ?? null}, bounce_sub_type), bounce_code = coalesce(${why?.code ?? null}, bounce_code),
                             error = coalesce(${reason}, error),
                             agentmail_inbox_id = coalesce(${inbox}, agentmail_inbox_id), updated_at = now()
           where id = ${email.id}`;
   if (next === "bounced" || next === "complained") {
     const at = new Date().toISOString();
     const address = String(email.to_key ?? email.to_email ?? "").toLowerCase();
-    if (address && next === "bounced") await noteBounce(q, address, at, "bounce event");
+    if (address && next === "bounced") await noteBounce(q, address, at, "bounce event", why);
     if (address && next === "complained") {
       await q`update leads set do_not_contact = true, status = 'do_not_contact', do_not_contact_at = coalesce(do_not_contact_at, ${at}::timestamptz), do_not_contact_reason = coalesce(do_not_contact_reason, 'spam complaint'),
                                stop_state = 'do_not_contact', stop_reason = 'spam complaint', stopped_at = coalesce(stopped_at, ${at}::timestamptz), updated_at = now()

@@ -1,202 +1,208 @@
-import { usePolling } from "@/lib/usePolling";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  BarChart3,
-  CheckCircle2,
-  Mail,
-  MessageSquare,
-  MousePointerClick,
-  Send,
-  Users,
-  AlertTriangle,
-  AlertCircle,
-  Target,
-} from "lucide-react";
-import PageHeader from "@/components/PageHeader";
-import GlassCard from "@/components/GlassCard";
-import AnimatedNumber from "@/components/AnimatedNumber";
 import { call } from "@/lib/api";
+import { usePolling } from "@/lib/usePolling";
 import { timeAgo } from "@/lib/utils";
+import { pct, weekLabel, splitRows, type Overview } from "@/lib/analytics";
+import { Button, DataTable, PageHeader, StatusChip, type Column } from "@/components/ui";
+import { Bar, Section, Tile } from "@/components/analytics/parts";
 
-type Totals = {
-  campaigns: number;
-  leads: number;
-  sent: number;
-  delivered: number;
-  bounced: number;
-  clicked: number;
-  replied: number;
-};
+// Analytics: one read (outreach.analytics.overview). Nothing here changes anything.
 
-type CampaignRow = {
-  id: string;
-  name: string;
-  created_at?: string;
-  leads_imported?: number;
-  emails_sent?: number;
-  emails_delivered?: number;
-  emails_bounced?: number;
-  emails_clicked?: number;
-  emails_replied?: number;
-};
+type NameRow = Overview["by_niche"][number];
+type CampaignRow = Overview["campaigns"][number];
+
+const CHANNEL_NAME: Record<string, string> = { email: "Email", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" };
+const rateText = (r: number | null) => (r === null || r === undefined ? "—" : pct(r, 1));
+const num = (n: number | null | undefined) => (n ?? 0).toLocaleString();
+
+const nameCols = (first: string): Column<NameRow>[] => [
+  { key: "name", header: first, render: (r) => <span className="font-semibold">{r.name || "—"}</span> },
+  { key: "leads", header: "Leads", align: "right", render: (r) => num(r.leads) },
+  { key: "sent", header: "Sent", align: "right", render: (r) => num(r.sent) },
+  { key: "replied", header: "Replied", align: "right", render: (r) => num(r.replied) },
+  { key: "bounced", header: "Bounced", align: "right", render: (r) => num(r.bounced) },
+  { key: "rate", header: "Reply rate", align: "right", render: (r) => rateText(r.rate) },
+];
 
 export default function Analytics() {
-  const [totals, setTotals] = useState<Totals | null>(null);
-  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [data, setData] = useState<Overview | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  usePolling(refresh, 60000, []);
-
-  async function refresh() {
+  async function load() {
     try {
-      const { totals, campaigns } = await call<{ totals: Totals; campaigns: CampaignRow[] }>(
-        "outreach.analytics.summary",
-      );
-      setTotals(totals);
-      setCampaigns(campaigns);
+      setData(await call<Overview>("outreach.analytics.overview"));
+      setErr(null);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load");
+      setErr(e instanceof Error ? e.message : "Could not load Analytics");
     }
   }
+  usePolling(load, 60000, []);
 
-  function pct(num: number, denom: number) {
-    if (!denom) return "—";
-    return `${Math.round((num / denom) * 100)}%`;
+  if (!data) {
+    return (
+      <>
+        <PageHeader title="Analytics" />
+        {err ? (
+          <div className="glass flex flex-wrap items-center gap-3 p-5 text-sm" role="alert">
+            <StatusChip status="blocked">Problem</StatusChip>
+            <span className="text-fg2">{err}</span>
+            <Button onClick={() => { setErr(null); void load(); }}>Retry</Button>
+          </div>
+        ) : (
+          <div className="glass p-5 text-sm text-fg2" role="status">Loading the numbers...</div>
+        )}
+      </>
+    );
   }
 
-  const deliverabilityHealthy = totals ? totals.bounced / Math.max(1, totals.sent) < 0.05 : true;
+  const t = data.totals;
+  const bounceHigh = data.rates.bounce !== null && data.rates.bounce > 0.05;
+  const split = splitRows(data.replies_split);
+  const splitMax = Math.max(1, ...split.map((r) => r.count));
+  const splitTone = { interested: "ok", not_now: "warn", do_not_contact: "bad", replied: "primary" } as const;
+  const bounceMax = Math.max(1, ...data.bounce_split.map((r) => r.count));
+  const bounceTotal = data.bounce_split.reduce((n, r) => n + r.count, 0);
+  const weeks = [...data.by_week].reverse();
+
+  const campaignCols: Column<CampaignRow>[] = [
+    { key: "name", header: "Campaign", render: (c) => <Link to={`/outreach/${c.id}`} className="font-semibold text-primary hover:underline">{c.name}</Link> },
+    { key: "leads", header: "Leads", align: "right", render: (c) => num(c.leads_imported) },
+    { key: "sent", header: "Sent", align: "right", render: (c) => num(c.emails_sent) },
+    { key: "del", header: "Delivered", align: "right", render: (c) => num(c.emails_delivered) },
+    { key: "bounce", header: "Bounced", align: "right", render: (c) => num(c.emails_bounced) },
+    { key: "clicks", header: "Clicks", align: "right", render: (c) => num(c.emails_clicked) },
+    { key: "replies", header: "Replies", align: "right", render: (c) => num(c.emails_replied) },
+    { key: "created", header: "Created", align: "right", render: (c) => <span className="text-muted">{c.created_at ? timeAgo(c.created_at) : "—"}</span> },
+  ];
 
   return (
     <>
       <PageHeader
         title="Analytics"
-        subtitle="Live flywheel across all your outreach. Counters tick in real time as AgentMail webhooks fire."
+        right={err ? (
+          <div className="flex items-center gap-2 text-sm text-fg2" role="alert">
+            <StatusChip status="attention">Could not refresh</StatusChip>
+            <Button onClick={() => void load()}>Retry</Button>
+          </div>
+        ) : undefined}
       />
-
-      {err && (
-        <GlassCard className="mb-5 border-red-500/40 bg-red-500/10">
-          <div className="flex items-center gap-3 text-red-200">
-            <AlertCircle size={18} />
-            <span className="text-sm font-medium">{err}</span>
-          </div>
-        </GlassCard>
-      )}
-
-      {/* Top-line flywheel */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
-        <StatTile label="Campaigns" value={totals?.campaigns ?? 0} icon={<Target size={16} />} tint="primary" />
-        <StatTile label="Leads" value={totals?.leads ?? 0} icon={<Users size={16} />} tint="primary" />
-        <StatTile label="Sent" value={totals?.sent ?? 0} icon={<Send size={16} />} tint="purple" />
-        <StatTile label="Delivered" value={totals?.delivered ?? 0} icon={<CheckCircle2 size={16} />} tint="green" />
-        <StatTile label="Bounced" value={totals?.bounced ?? 0} icon={<AlertTriangle size={16} />} tint="red" />
-        <StatTile label="Clicks" value={totals?.clicked ?? 0} icon={<MousePointerClick size={16} />} tint="accent" />
-        <StatTile label="Replies" value={totals?.replied ?? 0} icon={<MessageSquare size={16} />} tint="green" />
-      </div>
-
-      {/* Conversion ratios */}
-      {totals && totals.sent > 0 && (
-        <GlassCard className="mb-6 bg-gradient-to-br from-primary/[0.04] to-primary/[0.04]">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            <RatioTile label="Delivery rate" value={pct(totals.delivered, totals.sent)} sub={`${totals.delivered} of ${totals.sent}`} />
-            <RatioTile label="Click rate" value={pct(totals.clicked, totals.sent)} sub={`${totals.clicked} of ${totals.sent}`} />
-            <RatioTile label="Reply rate" value={pct(totals.replied, totals.sent)} sub={`${totals.replied} of ${totals.sent}`} />
-            <RatioTile
-              label="Bounce rate"
-              value={pct(totals.bounced, totals.sent)}
-              sub={`${totals.bounced} of ${totals.sent}`}
-              warn={!deliverabilityHealthy}
-            />
-          </div>
-          {!deliverabilityHealthy && (
-            <div className="mt-4 pt-4 border-t border-red-500/20 flex items-center gap-2 text-xs text-red-300">
-              <AlertTriangle size={14} />
-              Bounce rate is elevated. Review lead quality before scaling sends.
-            </div>
-          )}
-        </GlassCard>
-      )}
-
-      {/* Per-campaign breakdown */}
-      <GlassCard>
-        <div className="flex items-center gap-2 mb-4">
-          <BarChart3 size={16} className="text-primary" />
-          <h3 className="font-display text-sm text-fg2 font-medium">Per campaign</h3>
+      <div className="flex min-w-0 flex-col gap-5">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <Tile label="Campaigns" value={num(t.campaigns)} />
+          <Tile label="Leads" value={num(t.leads)} />
+          <Tile label="Sent" value={num(t.sent)} />
+          <Tile label="Delivered" value={num(t.delivered)} />
+          <Tile label="Bounced" value={num(t.bounced)} />
+          <Tile label="Replies" value={num(t.replies)} />
+          <Tile label="Clicks on links in replies" value={num(data.clicks_in_replies)} />
+          <Tile label="Calls booked / sent to CRM" value="after P6" muted />
         </div>
-        {campaigns.length === 0 ? (
-          <div className="text-center py-10 text-muted text-sm">
-            No campaigns yet. <Link to="/outreach" className="text-primary hover:underline">Create one →</Link>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-label text-muted font-medium">
-                  <th className="text-left py-2 pr-2">Campaign</th>
-                  <th className="text-right py-2 px-2">Leads</th>
-                  <th className="text-right py-2 px-2">Sent</th>
-                  <th className="text-right py-2 px-2">Del.</th>
-                  <th className="text-right py-2 px-2">Bounce</th>
-                  <th className="text-right py-2 px-2">Clicks</th>
-                  <th className="text-right py-2 px-2">Replies</th>
-                  <th className="text-right py-2 pl-2">Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                {campaigns.map((c) => (
-                  <tr key={c.id} className="border-t border-line hover:bg-fg/[0.02] transition">
-                    <td className="py-2.5 pr-2">
-                      <Link to={`/outreach/${c.id}`} className="text-fg hover:text-primary font-medium truncate block max-w-xs">
-                        {c.name}
-                      </Link>
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono text-fg2">{c.leads_imported ?? 0}</td>
-                    <td className="py-2.5 px-2 text-right font-mono text-fg2">{c.emails_sent ?? 0}</td>
-                    <td className="py-2.5 px-2 text-right font-mono text-green-300">{c.emails_delivered ?? 0}</td>
-                    <td className="py-2.5 px-2 text-right font-mono text-red-300">{c.emails_bounced ?? 0}</td>
-                    <td className="py-2.5 px-2 text-right font-mono text-accent">{c.emails_clicked ?? 0}</td>
-                    <td className="py-2.5 px-2 text-right font-mono text-green-300">{c.emails_replied ?? 0}</td>
-                    <td className="py-2.5 pl-2 text-right text-label text-muted font-mono">{c.created_at ? timeAgo(c.created_at) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </GlassCard>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Tile label="Delivery rate" value={pct(t.delivered, t.sent)} small={`${num(t.delivered)} of ${num(t.sent)}`} />
+          <Tile label="Reply rate" value={pct(t.replies, t.sent)} small={`${num(t.replies)} of ${num(t.sent)}`} />
+          <Tile
+            label="Bounce rate"
+            value={pct(t.bounced, t.sent)}
+            small={bounceHigh ? `${num(t.bounced)} of ${num(t.sent)}. Bounce rate is high. Check the lead list before sending more.` : `${num(t.bounced)} of ${num(t.sent)}`}
+            tone={bounceHigh ? "warn" : undefined}
+          />
+        </div>
+
+        <Section title="Reply rate by email step">
+          <DataTable
+            maxHeight={360}
+            rows={data.by_step}
+            rowKey={(r) => r.step}
+            empty="No emails sent yet."
+            columns={[
+              { key: "step", header: "Step", render: (r) => `Email ${r.step}` },
+              { key: "sent", header: "Sent", align: "right", render: (r) => num(r.sent) },
+              { key: "replied", header: "Replied", align: "right", render: (r) => num(r.replied) },
+              { key: "rate", header: "Reply rate", align: "right", render: (r) => rateText(r.rate) },
+            ]}
+          />
+        </Section>
+
+        <Section title="By channel" note="Social replies are the ones you marked as replied by hand.">
+          <DataTable
+            maxHeight={360}
+            rows={data.by_channel}
+            rowKey={(r) => r.channel}
+            empty="Nothing sent yet."
+            columns={[
+              { key: "channel", header: "Channel", render: (r) => CHANNEL_NAME[r.channel] ?? r.channel },
+              { key: "sent", header: "Sent", align: "right", render: (r) => num(r.sent) },
+              { key: "replied", header: "Replied", align: "right", render: (r) => num(r.replied) },
+            ]}
+          />
+        </Section>
+
+        <Section title="Replies split" note="These add up to the Replies number above.">
+          <ul className="flex flex-col gap-3">
+            {split.map((r) => (
+              <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 text-sm sm:grid-cols-[200px_minmax(0,1fr)_110px]">
+                <span className="text-fg">{r.label}</span>
+                <span className="text-right text-fg2 sm:order-3">{num(r.count)} ({r.share})</span>
+                <div className="col-span-2 sm:order-2 sm:col-span-1"><Bar percent={(r.count / splitMax) * 100} tone={splitTone[r.key]} /></div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section title="Bounces split" note="Reason not recorded means bounces from before reasons were saved.">
+          {data.bounce_split.length === 0 ? (
+            <p className="text-sm text-muted">No bounces.</p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {data.bounce_split.map((r) => (
+                <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 text-sm sm:grid-cols-[200px_minmax(0,1fr)_110px]">
+                  <span className="text-fg">
+                    {r.label}
+                    {/mailbox full/i.test(r.label) || r.key === "mailbox_full" ? <span className="block text-label text-muted">A real address: try phone or Facebook.</span> : null}
+                  </span>
+                  <span className="text-right text-fg2 sm:order-3">{num(r.count)} ({pct(r.count, bounceTotal)})</span>
+                  <div className="col-span-2 sm:order-2 sm:col-span-1"><Bar percent={(r.count / bounceMax) * 100} tone="bad" /></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section title="By niche">
+          <DataTable maxHeight={360} rows={data.by_niche} rowKey={(r) => r.name} empty="No niches yet." columns={nameCols("Niche")} />
+        </Section>
+
+        <Section title="By area">
+          <DataTable maxHeight={360} rows={data.by_area} rowKey={(r) => r.name} empty="No areas yet." columns={nameCols("Area")} />
+        </Section>
+
+        <Section title="Week by week">
+          <DataTable
+            maxHeight={360}
+            rows={weeks}
+            rowKey={(r) => r.week_start}
+            empty="No weeks yet."
+            columns={[
+              { key: "week", header: "Week", render: (r) => `Week of ${weekLabel(r.week_start)}` },
+              { key: "sent", header: "Sent", align: "right", render: (r) => num(r.sent) },
+              { key: "replies", header: "Replies", align: "right", render: (r) => num(r.replies) },
+              { key: "bounced", header: "Bounced", align: "right", render: (r) => num(r.bounced) },
+            ]}
+          />
+        </Section>
+
+        <Section title="Per campaign">
+          <DataTable
+            maxHeight={360}
+            rows={data.campaigns}
+            rowKey={(c) => c.id}
+            empty={<>No campaigns yet. <Link to="/outreach" className="text-primary hover:underline">Create one</Link></>}
+            columns={campaignCols}
+          />
+        </Section>
+      </div>
     </>
-  );
-}
-
-function StatTile({ label, value, icon, tint }: { label: string; value: number; icon: React.ReactNode; tint: "primary" | "purple" | "accent" | "green" | "red" }) {
-  const tints: Record<typeof tint, string> = {
-    primary: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    purple: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    accent: "from-accent/15 to-accent/5 border-accent/25 text-accent",
-    green: "from-green-500/15 to-green-500/5 border-green-500/25 text-green-300",
-    red: "from-red-500/15 to-red-500/5 border-red-500/25 text-red-300",
-  };
-  return (
-    <div className={`rounded-xl p-4 bg-gradient-to-br ${tints[tint]} border`}>
-      <div className="flex items-center gap-1.5 mb-2 opacity-90">
-        {icon}
-        <span className="text-label font-medium">{label}</span>
-      </div>
-      <div className="font-display text-2xl font-black text-fg">
-        <AnimatedNumber value={value} />
-      </div>
-    </div>
-  );
-}
-
-function RatioTile({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
-  return (
-    <div>
-      <div className={`text-label font-medium mb-1 ${warn ? "text-red-300" : "text-muted"}`}>
-        {label}
-      </div>
-      <div className={`font-display text-3xl font-black tabular-nums ${warn ? "text-red-300" : "text-fg"}`}>{value}</div>
-      <div className="text-label font-mono text-muted mt-0.5">{sub}</div>
-    </div>
   );
 }

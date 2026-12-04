@@ -6,6 +6,7 @@
 //   - F10: a worked-out due date goes through next_working_day(date, the campaign's country) in one statement, so it never
 //     falls on a weekend, a holiday or a blackout date. A date she moved by hand is kept as she typed it.
 //   - No re-check of drafts on read (F44 is P4).
+//   - Run J: the list recalculates only the leads that changed since the last refresh (see `list`); `full: true` rebuilds everything.
 //   - The worked-out rows are written to `follow_ups` (the campaign list's followups_due filter reads it), by the list and
 //     by every write here for its lead.
 //   - F3: followups.update changes only its own step (one jsonb_set), takes an optional `if_updated_at` (a newer stored
@@ -108,7 +109,8 @@ export async function refreshFollowUps(q: Q, leadIds?: string[], now: Date = new
   await q`select pg_advisory_xact_lock(hashtext('alcance.follow_ups'))`;
   if (leadIds) await q`delete from follow_ups where lead_id = any(${leadIds})`;
   else await q`delete from follow_ups`;
-  const ins = rows.map((x) => ({ lead_id: x.lead_id, channel: x.channel, campaign_id: x.campaign_id, step_key: x.step_key, position: x.position, due_date: x.due_date, stopped_reason: x.stopped_reason ?? null, email_id: x.email_id ?? null, computed_at: now }));
+  // P3 run J: the worked-out row is kept whole in `row`, so the list can read stored rows instead of recalculating every lead.
+  const ins = rows.map((x) => ({ lead_id: x.lead_id, channel: x.channel, campaign_id: x.campaign_id, step_key: x.step_key, position: x.position, due_date: x.due_date, stopped_reason: x.stopped_reason ?? null, email_id: x.email_id ?? null, computed_at: now, row: typeof (q as { json?: unknown }).json === "function" ? (q as unknown as { json: (v: never) => never }).json(x as never) : (JSON.stringify(x) as never) }));
   for (let i = 0; i < ins.length; i += 500) await q`insert into follow_ups ${q(ins.slice(i, i + 500))}`;
   return ins.length;
 }
@@ -127,11 +129,11 @@ export async function refreshForLeads(q: Q, o: { leadIds?: Array<string | null |
 }
 
 /** A Not now lead's Check back row (Email tab): due on its check-back date, never counted as stopped. */
-async function checkBackRows(q: Q, today: string): Promise<Array<FollowRow & Row>> {
-  const found = await q`select l.id, l.campaign_id, l.name, l.data->>'check_back_on' as due, c.name as campaign_name
+const checkBackFound = (q: Q) => q`select l.id, l.campaign_id, l.name, l.data->>'check_back_on' as due, c.name as campaign_name
     from leads l left join campaigns c on c.id = l.campaign_id
     where l.merged_into is null and not l.excluded and not l.do_not_contact and l.stop_state = 'replied'
       and l.data->>'reply_status' = 'not_now' and l.data->>'check_back_on' ~ '^\\d{4}-\\d{2}-\\d{2}$'`;
+function checkBackRows(found: Row[], today: string): Array<FollowRow & Row> {
   return found.map((l) => {
     const due = String(l.due);
     return {
@@ -148,9 +150,9 @@ async function checkBackRows(q: Q, today: string): Promise<Array<FollowRow & Row
  * menu badge and the Today tiles use (`socialDueRows`), so the three always agree. Copy, Open page and Mark as sent work as for any
  * social row. A lead and channel that already has a row is not listed twice.
  */
-async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & Row>): Promise<Array<FollowRow & Row>> {
+async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & Row>, due: Row[]): Promise<Array<FollowRow & Row>> {
   const have = new Set(worked.map((x) => `${x.lead_id}/${x.channel}`));
-  const found = (await socialDueRows(q)).filter((r) => r.src === "first" && !have.has(`${r.lead_id}/${r.channel}`));
+  const found = due.filter((r) => r.src === "first" && !have.has(`${r.lead_id}/${r.channel}`));
   if (!found.length) return [];
   const ids = found.map((r) => r.lead_id as string);
   const links = await q`select lead_id, kind, url from lead_social_links where lead_id = any(${ids})`;
@@ -167,17 +169,64 @@ async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & R
   });
 }
 
-async function list(q: Q, now: Date): Promise<Row> {
+// ── Run J: the list recalculates only what changed ───────────────────────────
+// A marker row in outreach_settings (`follow_ups_refresh`) remembers when the stored rows were last made current, for which day and
+// for which Settings (time zone, gaps). The list recalculates:
+//   - everything, when there is no marker, the day or those Settings changed, a stored row has no `row` yet (written before migration
+//     0026), or `full: true` is asked for;
+//   - otherwise only the leads whose lead, emails, social messages, follow-up notes, social links or campaign changed since the marker
+//     (updated_at, with a minute of overlap for transactions still open then). The write paths refresh their own leads as before.
+// Then it reads the stored rows (kept whole in follow_ups.row). A day change rebuilds everything once because the buckets and the
+// "days late" depend on today. A deleted row leaves no trace, so a path that deletes emails or messages must refresh its lead.
+const MARKER = "follow_ups_refresh";
+const OVERLAP_MS = 60_000;
+
+const storedRows = async (q: Q): Promise<Array<FollowRow & Row>> =>
+  (await q`select row from follow_ups where row is not null order by (channel <> 'email'), lead_id, channel`).map((r) => (typeof r.row === "string" ? JSON.parse(r.row) : r.row) as FollowRow & Row);
+
+async function list(q: Q, now: Date, full = false): Promise<Row> {
   const t0 = Date.now();
-  const { today, rows: worked, settings } = await workOut(q, now);
-  await refreshFollowUps(q, undefined, now, worked);
+  // One round trip for what decides the work, and the other reads that do not depend on it, side by side.
+  const [[head], stored, found, due] = await Promise.all([
+    q`select (select data from outreach_settings where key = 'settings') as settings, (select data from outreach_settings where key = ${MARKER}) as marker,
+             clock_timestamp() as db_now, (select count(*)::int from follow_ups where row is null) as unstored`,
+    storedRows(q), checkBackFound(q), socialDueRows(q),
+  ]);
+  const settings = (head.settings as Row) ?? {};
+  const today = dayIn(String(settings.time_zone ?? "").trim(), now);
+  const stamp = JSON.stringify([settings.time_zone ?? "", settings.follow_up_gaps_email ?? null, settings.follow_up_gaps_social ?? null]);
+  const marker = (head.marker as Row | null) ?? {};
+  const everything = full || !marker.at || marker.day !== today || marker.stamp !== stamp || Number(head.unstored) > 0;
+  let rows = stored;
+  let changed = everything;
+  if (everything) {
+    rows = (await workOut(q, now)).rows;
+    await refreshFollowUps(q, undefined, now, rows);
+  } else {
+    const since = new Date(Date.parse(String(marker.at)) - OVERLAP_MS).toISOString();
+    const ids = (await q`select id from leads where coalesce(updated_at, created_at) > ${since}::timestamptz
+      union select lead_id from emails where coalesce(updated_at, created_at) > ${since}::timestamptz
+      union select lead_id from social_messages where coalesce(updated_at, created_at) > ${since}::timestamptz
+      union select lead_id from follow_up_state where updated_at > ${since}::timestamptz
+      union select lead_id from lead_social_links where updated_at > ${since}::timestamptz
+      union select l.id from leads l join campaigns c on c.id = l.campaign_id where coalesce(c.updated_at, c.created_at) > ${since}::timestamptz`).map((r) => r.id).filter((x): x is string => typeof x === "string");
+    if (ids.length) {
+      await refreshFollowUps(q, ids, now);
+      rows = await storedRows(q);
+      changed = true;
+    }
+  }
+  if (changed) {
+    const at = (head.db_now instanceof Date ? head.db_now : new Date(String(head.db_now))).toISOString();
+    await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp })}) on conflict (key) do update set data = excluded.data`;
+  }
   // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
   // follow_ups; they are added here for the list and the counts only.
-  const rows = [...worked, ...(await checkBackRows(q, today)), ...(await firstMessageRows(q, today, worked))];
-  const live = rows.filter((x) => x.bucket !== "stopped");
+  const all = [...rows, ...checkBackRows(found as unknown as Row[], today), ...(await firstMessageRows(q, today, rows, due))];
+  const live = all.filter((x) => x.bucket !== "stopped");
   live.sort((a, b) => (a.bucket === "waiting" ? 1 : 0) - (b.bucket === "waiting" ? 1 : 0) || String(a.due_date ?? "9999").localeCompare(String(b.due_date ?? "9999")));
-  const out = [...live, ...rows.filter((x) => x.bucket === "stopped")];
-  return { today, rows: out, counts: countDue(rows), postal_address_set: !!String(settings.postal_address ?? "").trim(), ms: Date.now() - t0 };
+  const out = [...live, ...all.filter((x) => x.bucket === "stopped")];
+  return { today, rows: out, counts: countDue(all), postal_address_set: !!String(settings.postal_address ?? "").trim(), ms: Date.now() - t0 };
 }
 
 export async function runFollowupAction(q: Q, action: FollowupAction, p: Row, deps: FollowDeps): Promise<unknown> {
@@ -185,7 +234,7 @@ export async function runFollowupAction(q: Q, action: FollowupAction, p: Row, de
   const now = nowD.toISOString();
   switch (action) {
     case "followups.list":
-      return list(q, nowD);
+      return list(q, nowD, p.full === true);
 
     case "followups.update": {
       const { lead_id, channel, step_key, op, value } = p as { lead_id?: string; channel?: string; step_key?: string; op?: string; value?: unknown };

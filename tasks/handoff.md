@@ -402,4 +402,15 @@ Next: run J (S6 Inbox Replies with "Mark handled" as the four reply-status butto
 
 Done at `7ca46de` and `1c108e2` (pushed): Follow-ups headings (Due now / Coming up, late line), the Social tab lists Ready first messages ("First message") so badge = Today tiles = tabs (`socialDueRows` in `lib/sql/today.ts`), Facebook filter as a choice (`facebook` request value), plain check-back date. No migration. Full suite on InstaBox 686/687 (the `social-equiv` test now allows the SQL-only First message rows; file re-run 3/3). Report `p3-reports/runI-fixes-report.md`, screens `runI-fixes-screens/`.
 
-Next: run J (S6 Inbox Replies, S6b Sent, S7 Analytics), new session.
+
+
+## Run J: Inbox, bounce reasons, Analytics, Follow-ups speed (4 Dec 2026)
+
+Not committed yet (waiting for Lakshmi's go). Migration 0026 (`emails` and `contacts`: `bounce_type`, `bounce_sub_type`, `bounce_code`; `follow_ups.row jsonb`) applied on `dev` only; **production waits for P5**. Old bounces filled on `dev` with `scripts/db/backfill-bounces.mjs dev` (7 emails, 7 contacts; 6 bounced emails have no event left); `transform.mjs` does the same during the P5 import.
+
+What changed: one waiting-reply reader (`lib/sql/replywaiting.ts`) feeds the menu badge, the Today tile and the Inbox count; `outreach.inbox.list` (filters, search, SQL only; `outreach.replies.list` untouched); Inbox page with the four reply-status buttons and a plain Reply box (confirm = `window.confirm`, same thread, original inbox; AI Draft reply hidden until P4); `lib/bounce.ts` plain reasons, saved from `message.bounced`, shown in the lead panel and tracker ("Bounced, mailbox full"); `outreach.analytics.overview` and the Analytics page; incremental `followups.list` (marker row `follow_ups_refresh` in `outreach_settings`); check-back date as "4 Mar 2027". The Inbox Sent tab (S6b) moves to "Later" (`alcance-v2-scope.md` §10).
+
+Timings and the cause of the slow panel: `p3-reports/runJ-report.md`. Screens: `p3-reports/runJ-screens/`. `shots.mjs` gained `SHOTS_TYPE`, `SHOTS_CLICK2`, `SHOTS_SCROLL`, `SHOTS_VIEW`, `SHOTS_CALLS`.
+
+Next: P3 runs left in `p3-runs-prompt.md`, then P5 (apply 0026 to production, import, panel speed).
+

@@ -123,7 +123,7 @@ describe("2. Today tiles", () => {
     assert.equal(k.social_due.total, k.social_due.facebook + k.social_due.instagram + k.social_due.linkedin);
   }));
 
-  test("Replies to answer: real replies not yet handled (handled, test, auto-reply and bounce notice are left out)", () => inTx(async (tx) => {
+  test("Replies to answer: real replies from leads not sorted yet (test, auto-reply and bounce notice are left out; run J: 'handled' no longer matters)", () => inTx(async (tx) => {
     const base = (await tiles(tx)).tiles;
     const cp = await camp(tx);
     await lead(tx, "rf-r-l", cp.id);
@@ -134,7 +134,7 @@ describe("2. Today tiles", () => {
       ('rf-r-4', ${cp.id}, 'rf-r-l', 'x@sample.test', 'x@sample.test', 's', 'b', now(), false, 'system', false, false),
       ('rf-r-5', ${cp.id}, 'rf-r-l', 'x@sample.test', 'x@sample.test', 's', 'b', now(), false, 'bounce_report', false, false)`;
     const after = (await tiles(tx)).tiles;
-    assert.equal(after.replies_to_answer - base.replies_to_answer, 1);
+    assert.equal(after.replies_to_answer - base.replies_to_answer, 2, "rf-r-1 and rf-r-2: the lead is not sorted, so both wait (handled no longer hides one)");
   }));
 
   test("Emails ready to send: only Ready drafts that can go; 'waiting for your check' is due but not Ready; test leads and archived campaigns are left out", () => inTx(async (tx) => {

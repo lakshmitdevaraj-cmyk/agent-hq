@@ -67,11 +67,11 @@ describe("outreach.menu.counts (the cheap badge)", () => {
     await assert.doesNotReject(sql.begin("read only", (tx) => t.runTodayAction(tx, "outreach.menu.counts", {}, deps)));
   });
 
-  test("counts only unhandled replies from people, and pending approvals that have not expired", () => inTx(async (tx) => {
+  test("counts replies from people whose lead is not sorted, and pending approvals that have not expired", () => inTx(async (tx) => {
     const before = await t.runTodayAction(tx, "outreach.menu.counts", {}, deps);
     await fixture(tx);
     const after = await t.runTodayAction(tx, "outreach.menu.counts", {}, deps);
-    assert.equal(after.replies_waiting - before.replies_waiting, 1, "one unhandled person reply (handled and test ones do not count)");
+    assert.equal(after.replies_waiting - before.replies_waiting, 2, "two person replies on a lead not sorted yet (run J: handled no longer matters; the test reply does not count)");
     assert.equal(after.approvals_pending - before.approvals_pending, 1, "one live pending approval (the expired one does not count)");
   }));
 
@@ -95,15 +95,16 @@ describe("outreach.today (S1)", () => {
     assert.ok(Array.isArray(r.alerts) && Array.isArray(r.approvals));
   }));
 
-  test("replies waiting: only the unhandled person reply, with the business name", () => inTx(async (tx) => {
+  test("replies waiting: the person replies of a lead not sorted yet, with the business name", () => inTx(async (tx) => {
     const base = await t.runTodayAction(tx, "outreach.today", { day: DAY }, deps);
     await fixture(tx);
     const r = await t.runTodayAction(tx, "outreach.today", { day: DAY }, deps);
-    assert.equal(r.replies.waiting - base.replies.waiting, 1);
+    assert.equal(r.replies.waiting - base.replies.waiting, 2);
     const mine = r.replies.items.find((x) => x.id === "h-r-1");
     assert.ok(mine, "listed");
     assert.equal(mine.business, "Sample Replied Plumbing");
-    assert.ok(!r.replies.items.some((x) => x.id === "h-r-2" || x.id === "h-r-3"));
+    assert.ok(r.replies.items.some((x) => x.id === "h-r-2"), "a handled reply on an unsorted lead still waits");
+    assert.ok(!r.replies.items.some((x) => x.id === "h-r-3"), "the test reply is left out");
   }));
 
   test("the send plan in three groups, each with its reason", () => inTx(async (tx) => {

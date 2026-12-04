@@ -1,5 +1,6 @@
 // Pure: exported records in, table rows and a report out. No database and no network here.
 import { areaCountry, nameKey, normaliseSocialUrl, phoneKey } from "./normalise.mjs";
+import { addBounceReasons } from "./bounce-reasons.mjs";
 
 const REDACTED = "[redacted]";
 const P = "agent-hq-";
@@ -353,6 +354,9 @@ export function transform(stores, { rules, today, exportedAt = `${today}T00:00:0
   const agents = simple("agents", "id", { name: ["name", str], sign_in_name: ["sign_in_name", str], role: ["role", str], status: ["status", str], last_heartbeat: ["last_heartbeat", time], created_at: ["created_at", time] });
   const webhooks = simple("webhooks", "id", { name: ["name", str], service: ["service", str], event_count: ["event_count", int], created_at: ["created_at", time] });
   const webhookEvents = simple("webhook-events", "id", { webhook_id: ["webhook_id", str], headers: ["headers", json], body: ["body", json], received_at: ["received_at", time] });
+  // P3 run J: old bounces get their reason (type, sub_type, server code) from the old `message.bounced` events, which the raw-event
+  // retention deletes after 30 days. A bounced email with no event left keeps no reason (never guessed).
+  report.bounce_reasons = addBounceReasons({ emails, contacts, events: webhookEvents });
   // X1/X2/X3/X8 (P2 chunk 12): archived, not imported.
   report.removed_stores = Object.fromEntries(["tasks", "forms", "submissions", "pages", "voice-config", "voice-sessions", "voice-invitations"].map((s) => [s, read(s).length]));
   const screenshots = read("lead-screenshots").filter(({ v }) => v.jpeg_base64 || (skip("lead-screenshots", "no image"), false)).map(({ key, v }) => {

@@ -101,3 +101,11 @@
 - `social.mark_sent` / `verify` with a `part` only work on a run (type sequence); a whole first message is marked without a part. A row that is a whole message carries `whole: true` and the page sends no part (and hides Skip / Move date, which belong to runs).
 - `followups.list` rewrites `follow_ups`: in a test that compares it with the counts, call the list first, or a hand-inserted follow-up row is wiped between the two reads.
 - In a SQL UNION, `select distinct on (...) ... order by ...` needs its own parentheses, or the ORDER BY applies to the whole union ("missing FROM-clause entry").
+
+## 4 Dec (P3 run J)
+- postgres.js and jsonb: `JSON.stringify(x)` as a column value stores a JSON *string*, and it comes back as a string. Use `q.json(x)` (the fake `q` in `followups-lock.test.mjs` has no `.json`, so `refreshFollowUps` falls back to a string and the reader parses a string row).
+- Applying a migration is on the ask-first list: the auto-mode permission check refused `migrate.mjs dev`; do not work around it, ask Lakshmi, then run it.
+- A bounce `Transient` event can still carry a 5.1.1 code: the code wins over the type (reason order: code, MailboxFull, Suppressed, Other). The plain reason is worked out on read (`lib/bounce.ts`), not stored.
+- A rolled-back test run never leaves the `follow_ups_refresh` marker: time the "nothing changed" list as a second list in the same transaction.
+- Native `window.confirm` cannot be screenshotted over CDP: show the confirm's text in the report instead (`confirmText` in `src/lib/inbox.ts`).
+- The ~17 s lead panel is not the panel's SQL (2 statements, 1.6 s here): the page fires 5 calls at once and each opens its own database connection (see the run J report).

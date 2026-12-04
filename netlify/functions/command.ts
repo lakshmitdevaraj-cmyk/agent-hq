@@ -5452,6 +5452,14 @@ export const handler: Handler = async (event) => {
         // P3 run I: new actions, SQL only. On Blobs they answer exactly as the default case does today.
         if (sqlBackend()) return sqlTrackerCase(action, params);
         return fail(400, `Unknown action: ${action}`);
+      case "outreach.inbox.list":
+        // P3 run J: the Inbox list with the reply-status filters (lib/sql/replies.ts), SQL only. On Blobs it answers as the default case does today.
+        if (sqlBackend()) return sqlReplyCase("outreach.inbox.list", params, identity, "");
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.analytics.overview":
+        // P3 run J: the Analytics screen (lib/sql/analytics.ts), SQL only.
+        if (sqlBackend()) return sqlRestCase("outreach.analytics.overview", params, identity);
+        return fail(400, `Unknown action: ${action}`);
       case "outreach.campaign.archive":
       case "outreach.campaign.unarchive":
         if (sqlBackend()) return sqlCampaignCase(action, params, identity);

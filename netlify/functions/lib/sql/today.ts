@@ -1,6 +1,7 @@
 // P3 run H (S1): what the Today screen and the menu badge read, on Postgres (used when DATA_BACKEND=sql). Both actions only
 // look: they run inside a read-only transaction in the tests, so neither can rewrite `follow_ups` the way followups.list does.
-//   - outreach.menu.counts: three numbers for the menu (follow-ups due, replies waiting, approvals waiting). One statement.
+//   - outreach.menu.counts: three numbers for the menu (follow-ups due, replies waiting, approvals waiting). One statement. Run J: "replies waiting"
+//     = persons' replies whose lead is not sorted yet (lib/sql/replywaiting.ts, the one reader the Inbox filter uses too).
 //   - outreach.today: replies waiting, follow-ups due and overdue, today's send plan in three groups (ready / not marked
 //     ready / blocked, each with its reason and the business name), social drafts by channel with the text ready to copy,
 //     send approvals waiting for Lakshmi, and alerts. The ready group is what planSend (plan_send) answers, minus test leads.
@@ -9,6 +10,7 @@
 // Follow-up counts come from the stored `follow_ups` rows, which every write to a lead or message keeps current (refreshForLeads).
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
+import { leadStatusSql, personSql, waitingCount } from "./replywaiting.ts";
 
 type Row = Record<string, unknown>;
 export type TodayAction = "outreach.menu.counts" | "outreach.today" | "outreach.stats";
@@ -92,7 +94,7 @@ export async function socialDueRows(q: Q): Promise<Row[]> {
 
 async function menuCounts(q: Q) {
   const [fc, [r]] = await Promise.all([followCounts(q), q`select
-      (select count(*) from replies where not handled and kind = 'person' and not is_test and not opt_out)::int as replies_waiting,
+      (select count(*) from replies r left join leads l on l.id = r.lead_id where ${personSql(q)} and ${leadStatusSql(q)} = 'not_sorted')::int as replies_waiting,
       (select count(*) from approvals where status = 'pending' and expires_at > now())::int as approvals_pending`]);
   return { followups_due: fc.email_due + fc.social_due.total, replies_waiting: r.replies_waiting as number, approvals_pending: r.approvals_pending as number };
 }
@@ -148,10 +150,10 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   const group = (g: string) => drafts.filter((r) => r.grp === g);
   const total = (g: string) => Number(group(g)[0]?.total ?? 0);
 
-  const [rep] = await q`select count(*)::int as n from replies where not handled and kind = 'person' and not is_test and not opt_out`;
+  const rep = { n: await waitingCount(q) }; // run J: one shared reader (lib/sql/replywaiting.ts)
   const replyRows = (await q`select r.id, r.lead_id, r.campaign_id, l.name as business, r.from_address, r.subject, r.received_at
     from replies r left join leads l on l.id = r.lead_id
-    where not r.handled and r.kind = 'person' and not r.is_test and not r.opt_out order by r.received_at desc nulls last, r.id limit 10`) as unknown as Row[];
+    where ${personSql(q)} and ${leadStatusSql(q)} = 'not_sorted' order by r.received_at desc nulls last, r.id limit 10`) as unknown as Row[];
 
   const fc = await followCounts(q);
   const { social_due } = fc;

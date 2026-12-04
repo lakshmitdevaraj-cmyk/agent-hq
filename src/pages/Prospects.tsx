@@ -7,6 +7,7 @@ import AddLeadModal from "@/components/tracker/AddLeadModal";
 import { call } from "@/lib/api";
 import { LinkIcons, type LinkItem } from "@/lib/leadInfo";
 import { downloadCsv } from "@/lib/prospects";
+import { checkBackText } from "@/lib/ui";
 import {
   FACEBOOK_OPTIONS, HAS_OPTIONS, LAST_CONTACT_OPTIONS, PAGE_SIZES, SOCIAL_OPTIONS, STATUS_OPTIONS, DEFAULT_FILTERS,
   csvName, loadFilters, moreCount, pageCount, pageWindow, rangeText, saveFilters, statusTone, toRequest, trackerCsv, withFilter,
@@ -108,7 +109,7 @@ export default function Prospects() {
     { key: "status", width: 150, header: "Email status", render: (r) => (
       <div>
         <StatusChip status={TONE[statusTone(r.status)]}>{r.status_label}</StatusChip>
-        {r.status === "not_now" && r.check_back_on && <div className="mt-1 text-label text-muted">check back {r.check_back_on}</div>}
+        {r.status === "not_now" && checkBackText(r.check_back_on) && <div className="mt-1 text-label text-muted">{checkBackText(r.check_back_on)}</div>}
       </div>
     ) },
     { key: "social", width: 150, header: "Social", render: (r) => (r.social_state === "sent" ? <StatusChip status="info">{r.social_label}</StatusChip> : <span className="text-fg2">{r.social_label}</span>) },

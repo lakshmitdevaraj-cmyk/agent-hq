@@ -4,6 +4,8 @@
 //                            panel only (outreach.tracker.lead). `ids` gives every matching id (select all matching), `all` every
 //                            matching row (export), `facets` the campaign and niche lists for the dropdowns.
 //   outreach.tracker.lead    one lead in the full Prospect shape, plus its reply status.
+//   Run J: a bounced lead also gets `bounce` ({at, step, key, label, code, real_address}) from its latest bounced email, and a full mailbox reads
+//   "Bounced, mailbox full" (a real address: the email still stops, phone and Facebook stay open).
 //   outreach.lead.reply_status  Interested / Not now (+ check-back date) / Do not contact / Replied. Her own say-so, any time,
 //                            including undoing a Do not contact (also an automatic one).
 // A lead is in exactly one Status. First match wins: Not a fit, Do not contact, Interested, Not now, Replied, Bounced,
@@ -17,6 +19,7 @@ import { prospectRows } from "./search.ts";
 import { refreshForLeads } from "./followups.ts";
 import { isJunkEmail } from "../outreach.ts";
 import { REPLY_STATUSES, defaultCheckBack, isDateOnly, type ReplyStatus } from "../replysort.ts";
+import { bounceReason } from "../bounce.ts";
 
 type Row = Record<string, unknown>;
 export type TrackerAction = "outreach.tracker.list" | "outreach.tracker.lead" | "outreach.lead.reply_status";
@@ -247,6 +250,27 @@ async function facetsOf(q: Q): Promise<Row> {
   return { campaigns: camps.map((c) => ({ id: c.id, name: c.name ?? c.id })), niches: niches.map((n) => n.category) };
 }
 
+// ── Bounce reasons (P3 run J) ──────────────────────────────────────────────
+
+/** The latest bounced email of each lead, as the plain reason (lib/bounce.ts). A lead stopped as bounced with no bounced email of its own (a bounce report) says "Reason not recorded". */
+async function bounceInfo(q: Q, leadIds: string[]): Promise<Map<string, Row>> {
+  const out = new Map<string, Row>();
+  if (!leadIds.length) return out;
+  const rows = await q`select distinct on (e.lead_id) e.lead_id, e.step, e.bounced_at, e.bounce_type, e.bounce_sub_type, e.bounce_code
+    from emails e where e.lead_id = any(${leadIds}) and e.status = 'bounced' and not e.is_duplicate
+    order by e.lead_id, e.bounced_at desc nulls last, e.step desc`;
+  const stopped = await q`select id, stopped_at from leads where id = any(${leadIds}) and stop_state = 'bounced'`;
+  const at = new Map(stopped.map((l) => [String(l.id), l.stopped_at]));
+  for (const r of rows) {
+    if (!at.has(String(r.lead_id))) continue; // the address changed since: no longer bounced
+    const why = bounceReason({ type: r.bounce_type as string | null, sub_type: r.bounce_sub_type as string | null, code: r.bounce_code as string | null });
+    out.set(String(r.lead_id), { at: iso(r.bounced_at) ?? iso(at.get(String(r.lead_id))), step: Number(r.step) || null, key: why.key, label: why.label, code: why.code, real_address: why.real_address });
+  }
+  for (const [id, when] of at) if (!out.has(id)) out.set(id, { at: iso(when), step: null, key: "unknown", label: "Reason not recorded", code: null, real_address: false });
+  return out;
+}
+const bouncedLabel = (b: Row | undefined): string => (b?.key === "mailbox_full" ? "Bounced, mailbox full" : "Bounced");
+
 export async function list(q: Q, params: Row, deps: TrackerDeps = {}): Promise<Row> {
   const f = checkedFilters(params);
   const auto = await autoSets(q, deps);
@@ -255,6 +279,8 @@ export async function list(q: Q, params: Row, deps: TrackerDeps = {}): Promise<R
   const total = Number(r.total);
   if (f.mode === "ids") return { ids: r.ids as string[], total };
   const rows = (r.rows as Row[]).map(trackerRow);
+  const bounced = await bounceInfo(q, rows.filter((x) => x.status === "bounced").map((x) => String(x.id)));
+  for (const x of rows) if (x.status === "bounced") { const b = bounced.get(String(x.id)); x.bounce = b ?? null; x.status_label = bouncedLabel(b); }
   return { rows, total, offset: f.offset, limit: f.limit, ...(facets ? { facets } : {}) };
 }
 
@@ -274,7 +300,8 @@ export async function lead(q: Q, params: Row): Promise<Row> {
   const [row] = await q`select * from leads where id = ${id as string} and merged_into is null`;
   if (!row) fail(404, "lead not found");
   const [pr] = await prospectRows(q, [row]);
-  return { ...pr, ...replyStatusOf(row) };
+  const bounce = row.stop_state === "bounced" ? (await bounceInfo(q, [id as string])).get(id as string) ?? null : null;
+  return { ...pr, ...replyStatusOf(row), bounce, ...(bounce ? { status_label: bouncedLabel(bounce) } : {}) };
 }
 
 // ── Reply status ───────────────────────────────────────────────────────────

@@ -56,6 +56,7 @@ export type TrackerRow = {
   id: string; campaign_id: string | null; campaign_name: string | null; name: string | null; owner_name: string | null;
   email: string | null; phone: string | null; website: string | null; gap_score: number | null; is_test: boolean; created_at: string | null;
   status: string; status_label: string; email_step: number | null;
+  bounce?: { at: string | null; step: number | null; key: string; label: string; code: string | null; real_address: boolean } | null;
   social_state: "sent" | "page_not_messaged" | "none"; social_label: string; social_channels: string[];
   links: Partial<Record<"facebook" | "instagram" | "linkedin" | "whatsapp" | "contact_form" | "website", string>>;
   reply_status: "interested" | "not_now" | "do_not_contact" | "replied" | null; check_back_on: string | null; last_contact_at: string | null;

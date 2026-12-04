@@ -166,7 +166,18 @@ try {
         // SHOTS_CLICK="More filters": press the button with that text before the picture (a filter panel, say).
         // Several buttons in a row: SHOTS_CLICK="Social media|Coming up".
         if (process.env.SHOTS_CLICK) for (const text of process.env.SHOTS_CLICK.split("|")) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`); await sleep(600); }
+        // SHOTS_TYPE="text": type it into the first text box (a reply, say); SHOTS_CLICK2="Send reply": buttons pressed after typing.
+        if (process.env.SHOTS_TYPE) {
+          await t.run(`(() => { const el = document.querySelector("textarea"); if (!el) return; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, ${JSON.stringify(process.env.SHOTS_TYPE)}); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+          await sleep(300);
+        }
+        if (process.env.SHOTS_CLICK2) for (const text of process.env.SHOTS_CLICK2.split("|")) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`); await sleep(1500); }
+        // SHOTS_SCROLL="Bounces": scroll the heading with that text to the top before the picture.
+        if (process.env.SHOTS_SCROLL) { await t.run(`[...document.querySelectorAll("h2,h3")].find((h) => h.textContent.trim().startsWith(${JSON.stringify(process.env.SHOTS_SCROLL)}))?.scrollIntoView({ block: "start" })`); await sleep(400); }
+        // SHOTS_VIEW="Send reply": scroll the first button with that text into the middle of the picture.
+        if (process.env.SHOTS_VIEW) { await t.run(`[...document.querySelectorAll("button")].findLast((b) => b.textContent.trim().startsWith(${JSON.stringify(process.env.SHOTS_VIEW)}))?.scrollIntoView({ block: "center" })`); await sleep(400); }
         await t.shot(`${name}-${label}`);
+        if (process.env.SHOTS_CALLS) console.log("  calls (ms from start): " + t.log.api.map((a) => `${a.action} ${a.end ? a.end - a.start : "?"}`).join(", "));
         const overflow = await t.run(`document.documentElement.scrollWidth - window.innerWidth`);
         const failed = t.log.api.filter((a) => a.status >= 400).map((a) => `${a.action}:${a.status}`);
         console.log(`${name} ${label}: data ${ms} ms, ${t.log.api.length} call(s)${failed.length ? ` FAILED [${failed.join(", ")}]` : ""}, sideways overflow ${overflow}px, exceptions ${t.log.errors}; title font [${await t.drawnWith("h1")}], menu font [${await t.drawnWith("nav a span")}], fonts requested [${families(t.log.fonts).join(", ")}], tab title "${await t.run("document.title")}"`);
