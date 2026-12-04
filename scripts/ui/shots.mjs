@@ -164,7 +164,8 @@ try {
         if (!path.includes("lead=")) for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await sleep(400);
         // SHOTS_CLICK="More filters": press the button with that text before the picture (a filter panel, say).
-        if (process.env.SHOTS_CLICK) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(process.env.SHOTS_CLICK)}))?.click()`); await sleep(600); }
+        // Several buttons in a row: SHOTS_CLICK="Social media|Coming up".
+        if (process.env.SHOTS_CLICK) for (const text of process.env.SHOTS_CLICK.split("|")) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`); await sleep(600); }
         await t.shot(`${name}-${label}`);
         const overflow = await t.run(`document.documentElement.scrollWidth - window.innerWidth`);
         const failed = t.log.api.filter((a) => a.status >= 400).map((a) => `${a.action}:${a.status}`);

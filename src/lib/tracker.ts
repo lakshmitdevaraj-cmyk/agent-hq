@@ -33,17 +33,22 @@ export const LAST_CONTACT_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 3, label: "More than 3 days ago" }, { value: 7, label: "More than 7 days ago" },
   { value: 14, label: "More than 14 days ago" }, { value: 30, label: "More than 30 days ago" },
 ];
+export type FacebookValue = "any" | "unchecked" | "real" | "gone" | "not_fit";
+export const FACEBOOK_OPTIONS: Array<{ value: FacebookValue; label: string }> = [
+  { value: "any", label: "Any" }, { value: "unchecked", label: "Has a page, not checked yet" }, { value: "real", label: "Real page" },
+  { value: "gone", label: "Page gone" }, { value: "not_fit", label: "Not a fit" },
+];
 export const PAGE_SIZES = [25, 50, 100] as const;
 
 export type TrackerFilters = {
   q: string; status: StatusValue; social: SocialValue; campaign_id: string; has: HasValue[]; niche: string;
-  high_gap: boolean; last_contact_days: number | null; fb_checked: boolean; lead_gen: boolean; show_test: boolean;
+  high_gap: boolean; last_contact_days: number | null; facebook: FacebookValue; lead_gen: boolean; show_test: boolean;
   sort: SortValue; dir: "asc" | "desc"; limit: number; page: number;
 };
 
 export const DEFAULT_FILTERS: TrackerFilters = {
   q: "", status: "all_good", social: "all", campaign_id: "", has: [], niche: "", high_gap: false, last_contact_days: null,
-  fb_checked: false, lead_gen: false, show_test: false, sort: "gap", dir: "desc", limit: 50, page: 1,
+  facebook: "any", lead_gen: false, show_test: false, sort: "gap", dir: "desc", limit: 50, page: 1,
 };
 
 /** The row the table shows (outreach.tracker.list). */
@@ -67,7 +72,7 @@ export function toRequest(f: TrackerFilters): Record<string, unknown> {
   if (f.niche) r.niche = f.niche;
   if (f.high_gap) r.high_gap = true;
   if (f.last_contact_days) r.last_contact_days = f.last_contact_days;
-  if (f.fb_checked) r.fb_checked = true;
+  if (f.facebook !== "any") r.facebook = f.facebook;
   if (f.lead_gen) r.lead_gen = true;
   if (f.show_test) r.show_test = true;
   r.sort = f.sort; r.dir = f.dir; r.limit = f.limit; r.offset = (Math.max(1, f.page) - 1) * f.limit;
@@ -93,7 +98,7 @@ export function pageWindow(page: number, pages: number): Array<number | "…"> {
 
 /** How many of the More filters are on (the number on the button). The top row's filters are not counted. */
 export const moreCount = (f: TrackerFilters): number =>
-  (f.has.length ? 1 : 0) + (f.niche ? 1 : 0) + (f.high_gap ? 1 : 0) + (f.last_contact_days ? 1 : 0) + (f.fb_checked ? 1 : 0) + (f.lead_gen ? 1 : 0) + (f.show_test ? 1 : 0);
+  (f.has.length ? 1 : 0) + (f.niche ? 1 : 0) + (f.high_gap ? 1 : 0) + (f.last_contact_days ? 1 : 0) + (f.facebook !== "any" ? 1 : 0) + (f.lead_gen ? 1 : 0) + (f.show_test ? 1 : 0);
 
 /** A change to any filter, sort or page size goes back to page 1; a change of page alone does not. */
 export function withFilter(f: TrackerFilters, change: Partial<TrackerFilters>): TrackerFilters {
@@ -121,7 +126,7 @@ export function loadFilters(store: Store): TrackerFilters {
     campaign_id: typeof v.campaign_id === "string" ? v.campaign_id : d.campaign_id,
     has: Array.isArray(v.has) ? (v.has.filter((h) => HAS_OPTIONS.some((o) => o.value === h)) as HasValue[]) : [],
     niche: typeof v.niche === "string" ? v.niche : d.niche,
-    high_gap: v.high_gap === true, fb_checked: v.fb_checked === true, lead_gen: v.lead_gen === true, show_test: v.show_test === true,
+    high_gap: v.high_gap === true, facebook: oneOf(v.facebook, FACEBOOK_OPTIONS.map((o) => o.value), d.facebook), lead_gen: v.lead_gen === true, show_test: v.show_test === true,
     last_contact_days: LAST_CONTACT_OPTIONS.some((o) => o.value === v.last_contact_days) ? (v.last_contact_days as number) : null,
     sort: oneOf(v.sort, ["gap", "name", "newest", "campaign"] as const, d.sort),
     dir: v.dir === "asc" ? "asc" : "desc",

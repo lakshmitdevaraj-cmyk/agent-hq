@@ -33,7 +33,7 @@ export async function runTodayAction(q: Q, action: TodayAction, params: Row, dep
  * email left to go). The badge is email_due + social_due.total; the Today tiles show the same two numbers.
  */
 async function followCounts(q: Q) {
-  const [[fu], [cb], [sd]] = await Promise.all([
+  const [[fu], [cb], due] = await Promise.all([
     q`select
         count(*) filter (where f.channel = 'email' and f.due_date <= t.d)::int as email_due,
         count(*) filter (where f.channel <> 'email' and f.due_date <= t.d)::int as social_due,
@@ -46,35 +46,48 @@ async function followCounts(q: Q) {
       from leads l, (select (now() at time zone settings_time_zone())::date as d) t
       where l.merged_into is null and not l.excluded and not l.do_not_contact and l.stop_state = 'replied'
         and l.data->>'reply_status' = 'not_now' and l.data->>'check_back_on' <= t.d::text`,
-    // Social messages due: by the social follow-up dates (stored rows), plus a Ready first message whose lead has no email left
-    // to go (social comes after the emails). A lead still in its email sequence (an email drafted or sending, or another email
-    // step coming) is not counted on any channel. One lead and channel count once.
-    q`with t as (select (now() at time zone settings_time_zone())::date as d),
-      in_seq as (
-        select l.id from leads l
-        where l.stop_state = 'none' and (
-          exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
-          or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))
-      ),
-      due as (
-        select f.lead_id, f.channel from follow_ups f join leads l on l.id = f.lead_id, t
-        where f.channel <> 'email' and f.stopped_reason is null and f.due_date is not null and f.due_date <= t.d
-          and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
-        union
-        select m.lead_id, m.channel from social_messages m join leads l on l.id = m.lead_id
-        where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
-          and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
-          and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
-      )
-      select count(*) filter (where channel = 'facebook')::int as facebook, count(*) filter (where channel = 'instagram')::int as instagram,
-             count(*) filter (where channel = 'linkedin')::int as linkedin
-      from due where lead_id not in (select id from in_seq)`,
+    socialDueRows(q),
   ]);
-  const social_due = { total: (sd.facebook as number) + (sd.instagram as number) + (sd.linkedin as number), facebook: sd.facebook as number, instagram: sd.instagram as number, linkedin: sd.linkedin as number };
+  const seen = new Set<string>();
+  const n = { facebook: 0, instagram: 0, linkedin: 0 } as Record<string, number>;
+  for (const r of due) { const k = `${r.lead_id}/${r.channel}`; if (!seen.has(k)) { seen.add(k); n[r.channel as string] = (n[r.channel as string] ?? 0) + 1; } }
+  const social_due = { total: n.facebook + n.instagram + n.linkedin, facebook: n.facebook, instagram: n.instagram, linkedin: n.linkedin };
   return {
     email_due: (fu.email_due as number) + (cb.due as number), social_due,
     overdue: (fu.overdue as number) + (cb.late as number), email_late: (fu.email_late as number) + (cb.late as number),
   };
+}
+
+/**
+ * The social messages due, ONE reader for the menu badge, the Today tiles and the Follow-ups Social tab (run I fixes): by the social
+ * follow-up dates (stored rows, src = 'follow'), plus a Ready first message whose lead has no email left to go (src = 'first',
+ * with the message itself, so the Follow-ups page can list it). Social comes after the emails: a lead still in its email sequence
+ * (an email drafted or sending, or another email step coming) is not counted on any channel. One lead and channel is one row.
+ */
+export async function socialDueRows(q: Q): Promise<Row[]> {
+  const rows = (await q`with t as (select (now() at time zone settings_time_zone())::date as d),
+    in_seq as (
+      select l.id from leads l
+      where l.stop_state = 'none' and (
+        exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
+        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))
+    ),
+    due as (
+      select 'follow'::text as src, f.lead_id, f.channel, null::text as step_key, null::text as label, null::text as body, null::text as campaign_id,
+             null::text as name, null::text as campaign_name, 1 as step
+      from follow_ups f join leads l on l.id = f.lead_id, t
+      where f.channel <> 'email' and f.stopped_reason is null and f.due_date is not null and f.due_date <= t.d
+        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+      union all
+      (select distinct on (m.lead_id, m.channel) 'first'::text, m.lead_id, m.channel, m.step_key, m.label, m.body, m.campaign_id, l.name, c.name, m.step
+      from social_messages m join leads l on l.id = m.lead_id left join campaigns c on c.id = m.campaign_id
+      where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
+        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+        and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
+      order by m.lead_id, m.channel, m.step)
+    )
+    select * from due where lead_id not in (select id from in_seq)`) as unknown as Row[];
+  return rows;
 }
 
 async function menuCounts(q: Q) {

@@ -4,7 +4,7 @@ import { Loader2, RefreshCw, AlertCircle, CalendarClock } from "lucide-react";
 import { Button, Input, SearchBox, StatusChip, PageHeader, type Status } from "@/components/ui";
 import { call } from "@/lib/api";
 import { sendTodayText } from "@/lib/sendToday";
-import { matchesFollowUp, isCheckBack } from "@/lib/followups";
+import { matchesFollowUp, isCheckBack, countRows, tabLabel, dueNowLabel, comingUpLabel, lateLine } from "@/lib/followups";
 
 // Follow-ups: what is due next for every lead, by channel. Nothing here sends by itself: emails go out only when you press Send and confirm,
 // and social messages are copied and sent by hand, then marked as sent.
@@ -13,7 +13,7 @@ export type FollowRow = {
   lead_id: string; campaign_id: string; campaign_name: string; name: string; channel: "email" | "facebook" | "instagram" | "linkedin";
   step_key: string; step_label: string; position: number; due_date: string | null; bucket: "overdue" | "today" | "week" | "later" | "waiting" | "stopped"; days_late: number;
   last_sent_at: string | null; text: string; review_status?: "ready" | "check" | "blocked" | null; email_id?: string; note?: string; moved: boolean;
-  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null; check_back?: boolean;
+  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null; check_back?: boolean; whole?: boolean;
 };
 type Listing = { today: string; rows: FollowRow[]; counts: { email: number; social: number; total: number; week: number }; postal_address_set: boolean };
 
@@ -24,6 +24,8 @@ const STATUS_TONE: Record<string, Status> = { ready: "ready", check: "attention"
 const card = "glass min-w-0 p-4";
 const dateField = "!h-9 !w-auto";
 const shortDate = (ymd: string | null) => (ymd ? new Date(`${ymd.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+// A first message is one whole message: it is verified and marked without a step name (the steps belong to a run).
+const partOf = (r: FollowRow) => (r.whole ? undefined : r.step_key);
 const rowKey = (r: FollowRow) => `${r.lead_id}/${r.channel}/${r.step_key}`;
 
 // Kept while you move between pages (the tab, the toggle, your ticks and how far you had scrolled).
@@ -46,7 +48,7 @@ export default function FollowUps() {
   const [msg, setMsg] = useState<string | null>(null);
   const [sentOn, setSentOn] = useState<string>("");
   const [moveFor, setMoveFor] = useState<{ key: string; date: string } | null>(null);
-  const [undoSent, setUndoSent] = useState<{ label: string; items: Array<{ campaign_id: string; lead_id: string; channel: string; part: string; touch_id: string }> } | null>(null);
+  const [undoSent, setUndoSent] = useState<{ label: string; items: Array<{ campaign_id: string; lead_id: string; channel: string; part?: string; touch_id: string }> } | null>(null);
   const [skipFor, setSkipFor] = useState<{ key: string; note: string } | null>(null);
   const loaded = useRef(false);
 
@@ -76,17 +78,15 @@ export default function FollowUps() {
       stopped: all.filter((r) => r.bucket === "stopped"),
       dueCount: live.filter((r) => r.bucket === "overdue" || r.bucket === "today").length,
       weekCount: live.filter((r) => r.bucket === "week").length,
+      late: live.filter((r) => r.bucket === "overdue").length,
       matched: all.length,
     };
   }, [data, tab, scope, search]);
   const searching = search.trim() !== "";
-  const tabCounts = (t: "email" | "social") => {
-    const mine = (data?.rows ?? []).filter((r) => (t === "email" ? r.channel === "email" : r.channel !== "email"));
-    return { today: mine.filter((r) => r.bucket === "overdue" || r.bucket === "today").length, week: mine.filter((r) => r.bucket === "week").length };
-  };
+  const tabDue = (t: "email" | "social") => countRows(data?.rows ?? [], t).due;
 
   const toggle = (k: string) => { const n = new Set(ticked); if (n.has(k)) n.delete(k); else n.add(k); setTick(n); };
-  // Rows that can be ticked, on both Due and This week: Ready emails, and social messages that can be marked.
+  // Rows that can be ticked, on both Due now and Coming up: Ready emails, and social messages that can be marked.
   const tickable = (r: FollowRow) => !isCheckBack(r) && (r.channel === "email" ? !!r.email_id && r.review_status === "ready" : r.can_mark);
   const bulkable = rows.shown.filter(tickable);
   const pickedRows = rows.shown.filter((r) => ticked.has(rowKey(r)) && tickable(r));
@@ -109,7 +109,7 @@ export default function FollowUps() {
   }
   const copy = async (r: FollowRow) => {
     try {
-      const v = await call<{ blocked: boolean; reasons: string[] }>("outreach.social.verify", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key });
+      const v = await call<{ blocked: boolean; reasons: string[] }>("outreach.social.verify", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: partOf(r) });
       if (v.blocked) { setErr(`Not copied: ${r.step_label} for ${r.name} is Blocked by the free checks (${v.reasons.join(" | ")}). Open the campaign to edit it.`); await load(); return; }
     } catch { /* the server also checks Mark as sent */ }
     try { void navigator.clipboard.writeText(r.text); setMsg(`Copied the ${r.step_label.toLowerCase()} for ${r.name}.`); } catch { setErr("Could not copy. Select the text and copy it by hand."); }
@@ -138,15 +138,15 @@ export default function FollowUps() {
     });
   }
   const markSent = (r: FollowRow) => act(`sent-${rowKey(r)}`, async () => {
-    const res = await call<{ touch_id?: string }>("outreach.social.mark_sent", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, sent_on: sentOn || data?.today });
-    setUndoSent(res.touch_id ? { label: `Marked ${r.step_label.toLowerCase()} for ${r.name} as sent.`, items: [{ campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, touch_id: res.touch_id }] } : null);
+    const res = await call<{ touch_id?: string }>("outreach.social.mark_sent", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: partOf(r), sent_on: sentOn || data?.today });
+    setUndoSent(res.touch_id ? { label: `Marked ${r.step_label.toLowerCase()} for ${r.name} as sent.`, items: [{ campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: partOf(r), touch_id: res.touch_id }] } : null);
   });
   const undoMarked = () => { const u = undoSent; if (!u) return; void act("undo-sent", async () => { for (const i of u.items) await call("outreach.social.mark_sent", { ...i, sent: false }); setUndoSent(null); setMsg("Undone: it is back in the list as not sent."); }); };
   async function markMany() {
     const list = pickedRows.filter((r) => r.channel !== "email" && r.can_mark);
     if (list.length === 0) return;
     if (!confirm(`Mark ${list.length} message${list.length === 1 ? "" : "s"} as sent on ${sentOn || data?.today}? Do this only for messages you really sent by hand.`)) return;
-    await act("bulk", async () => { const done: NonNullable<typeof undoSent>["items"] = []; for (const r of list) { const res = await call<{ touch_id?: string }>("outreach.social.mark_sent", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, sent_on: sentOn || data?.today }); if (res.touch_id) done.push({ campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, touch_id: res.touch_id }); } setUndoSent(done.length ? { label: `Marked ${done.length} message${done.length === 1 ? "" : "s"} as sent.`, items: done } : null); setTick(new Set([...ticked].filter((k) => !list.some((r) => rowKey(r) === k)))); });
+    await act("bulk", async () => { const done: NonNullable<typeof undoSent>["items"] = []; for (const r of list) { const res = await call<{ touch_id?: string }>("outreach.social.mark_sent", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: partOf(r), sent_on: sentOn || data?.today }); if (res.touch_id) done.push({ campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: partOf(r), touch_id: res.touch_id }); } setUndoSent(done.length ? { label: `Marked ${done.length} message${done.length === 1 ? "" : "s"} as sent.`, items: done } : null); setTick(new Set([...ticked].filter((k) => !list.some((r) => rowKey(r) === k)))); });
   }
   const update = (r: FollowRow, op: string, value?: unknown) => call("followups.update", { lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, op, value });
   async function saveEdit(r: FollowRow) {
@@ -155,7 +155,6 @@ export default function FollowUps() {
   }
 
   const dueWord = (r: FollowRow) => (r.bucket === "overdue" ? `${r.step_label} was due ${shortDate(r.due_date)} (${r.days_late} day${r.days_late === 1 ? "" : "s"} late)` : r.bucket === "today" ? `${r.step_label} is due today` : `${r.step_label} is due ${shortDate(r.due_date)}`);
-  const tabName = (t: "email" | "social") => (t === "email" ? "Email" : "Social media");
 
   return (
     <>
@@ -164,7 +163,7 @@ export default function FollowUps() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {(["email", "social"] as const).map((t) => (
           <Button key={t} variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)} aria-pressed={tab === t}>
-            {tabName(t)} ({tabCounts(t).today} today · {tabCounts(t).week} this week)
+            {tabLabel(t, tabDue(t))}
           </Button>
         ))}
         <div className="flex-1" />
@@ -175,10 +174,11 @@ export default function FollowUps() {
         {searching && <span className="text-sm text-fg2" role="status">{rows.matched} shown</span>}
         <div className="flex-1" />
         <div className="flex flex-wrap gap-2">
-          <Button variant={scope === "due" ? "primary" : "secondary"} onClick={() => setScope("due")} aria-pressed={scope === "due"}>Due today and overdue ({rows.dueCount})</Button>
-          <Button variant={scope === "week" ? "primary" : "secondary"} onClick={() => setScope("week")} aria-pressed={scope === "week"}>This week ({rows.weekCount})</Button>
+          <Button variant={scope === "due" ? "primary" : "secondary"} onClick={() => setScope("due")} aria-pressed={scope === "due"}>{dueNowLabel(rows.dueCount)}</Button>
+          <Button variant={scope === "week" ? "primary" : "secondary"} onClick={() => setScope("week")} aria-pressed={scope === "week"}>{comingUpLabel(rows.weekCount)}</Button>
         </div>
       </div>
+      {scope === "due" && rows.late > 0 && <p className="mb-3 text-sm text-amber" role="status">{lateLine(rows.late)}</p>}
       {msg && <p className="mb-2 text-sm text-success" role="status">{msg}</p>}
       {undoSent && <p className="mb-2 flex flex-wrap items-center gap-2 text-sm text-success" role="status"><span className="min-w-0">{undoSent.label}</span><Button className="!h-9" disabled={busy === "undo-sent"} onClick={undoMarked}>Undo</Button><Button variant="quiet" className="!h-9" onClick={() => setUndoSent(null)}>Dismiss</Button></p>}
 
@@ -205,7 +205,7 @@ export default function FollowUps() {
       {data && rows.shown.length === 0 && (
         <div className="glass py-10 text-center">
           <CalendarClock size={26} className="mx-auto mb-2 text-primary" />
-          <p className="text-sm text-fg2">{searching ? "No follow-ups match your search here." : scope === "due" ? "Nothing is due today or overdue." : "Nothing is due in the next 7 days."}</p>
+          <p className="text-sm text-fg2">{searching ? "No follow-ups match your search here." : scope === "due" ? "Nothing is due now." : "Nothing is due in the next 7 days."}</p>
         </div>
       )}
 
@@ -257,8 +257,10 @@ export default function FollowUps() {
                             <Button className="!h-9" loading={busy === `sent-${k}`} onClick={() => void markSent(r)}>Mark as sent</Button>
                           </>
                         )}
-                        <Button className="!h-9" onClick={() => setSkipFor({ key: k, note: "" })}>Skip</Button>
-                        <Button className="!h-9" onClick={() => setMoveFor({ key: k, date: r.due_date ?? data?.today ?? "" })}>Move date</Button>
+                        {!r.whole && <>
+                          <Button className="!h-9" onClick={() => setSkipFor({ key: k, note: "" })}>Skip</Button>
+                          <Button className="!h-9" onClick={() => setMoveFor({ key: k, date: r.due_date ?? data?.today ?? "" })}>Move date</Button>
+                        </>}
                         <Button className="!h-9" onClick={() => { if (confirm(`Mark ${r.name} as replied? Every later message to them, on every channel, stops.`)) void act("replied", () => call("followups.replied", { lead_id: r.lead_id })); }}>They replied</Button>
                       </div>
                       {skipFor?.key === k && (

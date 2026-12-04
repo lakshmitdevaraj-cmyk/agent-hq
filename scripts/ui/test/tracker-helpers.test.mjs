@@ -24,9 +24,9 @@ test("the Status and Social choices are the agreed ones, in order", () => {
 test("toRequest: page 3 of 25 asks for offset 50; empty filters are left out", () => {
   const r = t.toRequest({ ...t.DEFAULT_FILTERS, limit: 25, page: 3 });
   assert.equal(r.offset, 50); assert.equal(r.limit, 25); assert.equal(r.status, "all_good");
-  for (const k of ["q", "campaign_id", "has", "niche", "high_gap", "last_contact_days", "fb_checked", "lead_gen", "show_test"]) assert.ok(!(k in r), `${k} is not sent when empty`);
-  const g = t.toRequest({ ...t.DEFAULT_FILTERS, q: "  sample  ", campaign_id: "c1", social: "sent", has: ["facebook", "phone"], niche: "Roofer", high_gap: true, last_contact_days: 14, fb_checked: true, lead_gen: true, show_test: true, sort: "name", dir: "asc" });
-  assert.deepEqual(g, { status: "all_good", social: "sent", q: "sample", campaign_id: "c1", has: ["facebook", "phone"], niche: "Roofer", high_gap: true, last_contact_days: 14, fb_checked: true, lead_gen: true, show_test: true, sort: "name", dir: "asc", limit: 50, offset: 0 });
+  for (const k of ["q", "campaign_id", "has", "niche", "high_gap", "last_contact_days", "facebook", "fb_checked", "lead_gen", "show_test"]) assert.ok(!(k in r), `${k} is not sent when empty`);
+  const g = t.toRequest({ ...t.DEFAULT_FILTERS, q: "  sample  ", campaign_id: "c1", social: "sent", has: ["facebook", "phone"], niche: "Roofer", high_gap: true, last_contact_days: 14, facebook: "real", lead_gen: true, show_test: true, sort: "name", dir: "asc" });
+  assert.deepEqual(g, { status: "all_good", social: "sent", q: "sample", campaign_id: "c1", has: ["facebook", "phone"], niche: "Roofer", high_gap: true, last_contact_days: 14, facebook: "real", lead_gen: true, show_test: true, sort: "name", dir: "asc", limit: 50, offset: 0 });
 });
 
 test("the range text: Showing 51–100 of N, the last short page, and nothing", () => {

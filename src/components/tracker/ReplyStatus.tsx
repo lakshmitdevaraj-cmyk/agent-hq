@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Input, PopUp } from "@/components/ui";
 import { ApiError, call } from "@/lib/api";
 import { checkBackDefault, type TrackerRow } from "@/lib/tracker";
+import { plainDate } from "@/lib/ui";
 
 type Status = NonNullable<TrackerRow["reply_status"]>;
 const CHOICES: Array<{ value: Status; label: string }> = [
@@ -59,7 +60,7 @@ export default function ReplyStatus({ leadId, status, checkBackOn, onChanged, on
         </div>
       )}
       {status === "not_now" && !asking && (
-        <p className="text-sm text-fg2">Check back on {checkBackOn ?? "the date the system chose"}. <button type="button" className="text-primary hover:underline" onClick={() => choose("not_now")}>Change the date</button></p>
+        <p className="text-sm text-fg2">Check back on {plainDate(checkBackOn) || "the date the system chose"}. <button type="button" className="text-primary hover:underline" onClick={() => choose("not_now")}>Change the date</button></p>
       )}
       <p className="text-label text-muted">{SAYS}</p>
       {note && <p className="text-label text-fg2">{note}</p>}

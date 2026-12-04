@@ -8,7 +8,7 @@ import { call } from "@/lib/api";
 import { LinkIcons, type LinkItem } from "@/lib/leadInfo";
 import { downloadCsv } from "@/lib/prospects";
 import {
-  HAS_OPTIONS, LAST_CONTACT_OPTIONS, PAGE_SIZES, SOCIAL_OPTIONS, STATUS_OPTIONS, DEFAULT_FILTERS,
+  FACEBOOK_OPTIONS, HAS_OPTIONS, LAST_CONTACT_OPTIONS, PAGE_SIZES, SOCIAL_OPTIONS, STATUS_OPTIONS, DEFAULT_FILTERS,
   csvName, loadFilters, moreCount, pageCount, pageWindow, rangeText, saveFilters, statusTone, toRequest, trackerCsv, withFilter,
   type HasValue, type SortValue, type TrackerFilters, type TrackerPage, type TrackerRow,
 } from "@/lib/tracker";
@@ -149,10 +149,11 @@ export default function Prospects() {
           </fieldset>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Select label="Niche" value={filters.niche} onChange={(e) => change({ niche: e.target.value })} options={[{ value: "", label: "Any niche" }, ...niches.map((n) => ({ value: n, label: n }))]} />
+            <Select label="Facebook" value={filters.facebook} onChange={(e) => change({ facebook: e.target.value as TrackerFilters["facebook"] })} options={FACEBOOK_OPTIONS} />
             <Select label="Last contact" value={filters.last_contact_days ? String(filters.last_contact_days) : ""} onChange={(e) => change({ last_contact_days: e.target.value ? Number(e.target.value) : null })} options={[{ value: "", label: "Any" }, ...LAST_CONTACT_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))]} />
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {([["high_gap", "High gap (60+)"], ["fb_checked", "Facebook checked"], ["lead_gen", "Possible lead-gen (check)"], ["show_test", "Show test leads"]] as const).map(([k, label]) => (
+            {([["high_gap", "High gap (60+)"], ["lead_gen", "Possible lead-gen (check)"], ["show_test", "Show test leads"]] as const).map(([k, label]) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 text-sm text-fg2"><input type="checkbox" className={checkbox} checked={filters[k]} onChange={(e) => change({ [k]: e.target.checked })} />{label}</label>
             ))}
             <Button variant="quiet" className="ml-auto" onClick={clearFilters}>Clear filters</Button>

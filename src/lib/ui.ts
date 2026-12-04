@@ -46,3 +46,14 @@ export function makeLatest(): () => () => boolean {
     return () => mine === newest;
   };
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A day in plain words with the year: "2027-03-04" gives "4 Mar 2027". Anything that is not a real date gives "". */
+export function plainDate(v: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ""));
+  if (!m) return "";
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const real = new Date(Date.UTC(y, mo - 1, d));
+  if (mo < 1 || mo > 12 || real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d) return "";
+  return `${d} ${MONTHS[mo - 1]} ${y}`;
+}

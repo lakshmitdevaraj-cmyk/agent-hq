@@ -13,6 +13,7 @@
 //   - followups.replied also sets the lead's stop_state (replied by hand) and Undo puts the old one back.
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
+import { socialDueRows } from "./today.ts";
 import { nextFollowUp, countDue, gapsOrDefault, bucketOf, daysBetween, type FollowRow, type FollowStepIn, type FollowState, type StoppedReason } from "../followups.ts";
 import { channelsFor } from "../social.ts";
 
@@ -141,13 +142,38 @@ async function checkBackRows(q: Q, today: string): Promise<Array<FollowRow & Row
   });
 }
 
+/**
+ * Run I fixes: a Ready FIRST social message whose lead has no email left to go is due today (social comes after the emails). It is
+ * not in `follow_ups` (there is no follow-up until something is sent), so it is added here for the list, from the same reader the
+ * menu badge and the Today tiles use (`socialDueRows`), so the three always agree. Copy, Open page and Mark as sent work as for any
+ * social row. A lead and channel that already has a row is not listed twice.
+ */
+async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & Row>): Promise<Array<FollowRow & Row>> {
+  const have = new Set(worked.map((x) => `${x.lead_id}/${x.channel}`));
+  const found = (await socialDueRows(q)).filter((r) => r.src === "first" && !have.has(`${r.lead_id}/${r.channel}`));
+  if (!found.length) return [];
+  const ids = found.map((r) => r.lead_id as string);
+  const links = await q`select lead_id, kind, url from lead_social_links where lead_id = any(${ids})`;
+  const byLead = new Map<string, Row>();
+  for (const k of links) byLead.set(k.lead_id as string, { ...(byLead.get(k.lead_id as string) ?? {}), [k.kind as string]: k.url });
+  return found.map((r) => {
+    const own = channelsFor({ social: (byLead.get(r.lead_id as string) ?? {}) as never }).find((c) => c.channel === r.channel)?.url ?? "";
+    return {
+      lead_id: r.lead_id as string, campaign_id: String(r.campaign_id ?? ""), name: String(r.name ?? r.lead_id), channel: r.channel as FollowRow["channel"],
+      step_key: r.step_key as string, step_label: "First message", position: Number(r.step) || 1, due_date: today, bucket: "today", days_late: 0,
+      last_sent_at: null, text: String(r.body ?? ""), review_status: "ready", moved: false, can_mark: true, whole: true, by_hand: false,
+      campaign_name: (r.campaign_name as string | null) ?? String(r.campaign_id ?? ""), page_url: /^https?:\/\//i.test(own.trim()) ? own.trim() : null,
+    } as FollowRow & Row;
+  });
+}
+
 async function list(q: Q, now: Date): Promise<Row> {
   const t0 = Date.now();
   const { today, rows: worked, settings } = await workOut(q, now);
   await refreshFollowUps(q, undefined, now, worked);
   // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
   // follow_ups; they are added here for the list and the counts only.
-  const rows = [...worked, ...(await checkBackRows(q, today))];
+  const rows = [...worked, ...(await checkBackRows(q, today)), ...(await firstMessageRows(q, today, worked))];
   const live = rows.filter((x) => x.bucket !== "stopped");
   live.sort((a, b) => (a.bucket === "waiting" ? 1 : 0) - (b.bucket === "waiting" ? 1 : 0) || String(a.due_date ?? "9999").localeCompare(String(b.due_date ?? "9999")));
   const out = [...live, ...rows.filter((x) => x.bucket === "stopped")];

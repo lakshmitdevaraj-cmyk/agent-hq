@@ -29,6 +29,7 @@ const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
 export const SOCIAL = ["all", "sent", "page_not_messaged", "none"] as const;
+export const FACEBOOK = ["any", "unchecked", "real", "gone", "not_fit"] as const;
 export const HAS = ["linkedin", "facebook", "instagram", "whatsapp", "contact_form", "email", "phone"] as const;
 const SORTS = ["gap", "name", "newest", "campaign"] as const;
 const SENT = ["sent", "delivered", "opened", "replied", "bounced"]; // "went out", as on the Outreach tiles
@@ -73,7 +74,7 @@ export const clearTrackerCache = () => { autoCache = null; };
 
 export type Filters = {
   q: string; status: (typeof STATUSES)[number]; social: (typeof SOCIAL)[number]; campaign: string | null; has: string[]; niche: string | null;
-  highGap: boolean; lastDays: number | null; fbChecked: boolean; leadGen: boolean; showTest: boolean;
+  highGap: boolean; lastDays: number | null; fbChecked: boolean; facebook: (typeof FACEBOOK)[number]; leadGen: boolean; showTest: boolean;
   sort: (typeof SORTS)[number]; dir: "asc" | "desc"; limit: number; offset: number; mode: "page" | "ids" | "all"; facets: boolean;
 };
 
@@ -93,6 +94,8 @@ export function checkedFilters(p: Row): Filters {
   const campaign = p.campaign_id == null || p.campaign_id === "" ? null : typeof p.campaign_id === "string" ? p.campaign_id : fail(400, "campaign_id must be text");
   const has = p.has == null ? [] : Array.isArray(p.has) ? p.has.map(String) : fail(400, "has must be a list");
   for (const h of has) if (!(HAS as readonly string[]).includes(h)) fail(400, `has must be from: ${HAS.join(", ")}`);
+  const facebook = (p.facebook ?? "any") as Filters["facebook"];
+  if (!(FACEBOOK as readonly string[]).includes(facebook)) fail(400, `facebook must be one of: ${FACEBOOK.join(", ")}`);
   const niche = p.niche == null || p.niche === "" ? null : typeof p.niche === "string" && p.niche.length <= 120 ? p.niche : fail(400, "niche must be text");
   const lastDays = p.last_contact_days == null || p.last_contact_days === "" ? null : [3, 7, 14, 30].includes(p.last_contact_days as number) ? (p.last_contact_days as number) : fail(400, "last_contact_days must be 3, 7, 14 or 30");
   const sort = (p.sort ?? "gap") as Filters["sort"];
@@ -106,7 +109,7 @@ export function checkedFilters(p: Row): Filters {
   const mode = bool(p.all, "all") ? "all" : bool(p.ids, "ids") ? "ids" : "page";
   return {
     q: qRaw, status, social, campaign: campaign as string | null, has, niche: niche as string | null, highGap: bool(p.high_gap, "high_gap"), lastDays,
-    fbChecked: bool(p.fb_checked, "fb_checked"), leadGen: bool(p.lead_gen, "lead_gen"), showTest: bool(p.show_test, "show_test"),
+    fbChecked: bool(p.fb_checked, "fb_checked"), facebook, leadGen: bool(p.lead_gen, "lead_gen"), showTest: bool(p.show_test, "show_test"),
     sort, dir, limit: limit as number, offset: offset as number, mode, facets: bool(p.facets, "facets"),
   };
 }
@@ -122,6 +125,9 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
   if (f.niche) where.push(`l.category = ${p(f.niche)}`);
   if (f.highGap) where.push("l.gap_score >= 60");
   if (f.fbChecked) where.push("l.data->>'fb_checked' is not null");
+  // Facebook, as a choice: a saved page check by its result, or "has a page, not checked yet" (a Facebook link and no check saved).
+  if (f.facebook === "unchecked") where.push("l.data->>'fb_checked' is null and exists (select 1 from lead_social_links fl where fl.lead_id = l.id and fl.kind = 'facebook')");
+  else if (f.facebook !== "any") where.push(`l.data->'fb_checked'->>'result' = ${p(f.facebook)}`);
   if (f.leadGen) where.push(`l.id = any(${p(auto.leadGen, "::text[]")})`);
   const hidden = p(auto.hidden, "::text[]");
   const nonblank = (col: string) => `nullif(trim(coalesce(${col}, '')), '') is not null`;
