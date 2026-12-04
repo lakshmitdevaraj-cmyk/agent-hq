@@ -32,7 +32,7 @@ const READ = new Set([
   "outreach.send.plan", "outreach.send.today", "outreach.settings.get", "outreach.social.batch.status", "outreach.social.list", "outreach.social.plan",
   "webhook.events", "outreach.webhook.events", "webhook.list",
   "links.list", "links.build", // chunk 10
-  "outreach.today", "outreach.menu.counts", // P3 run H: the Today screen and the menu badge only look
+  "outreach.today", "outreach.menu.counts", "outreach.stats", // P3 run H: the Today screen and the menu badge only look
 ]);
 /** Sends email or spends money (lead finding, site and browser checks). */
 const SEND = new Set([

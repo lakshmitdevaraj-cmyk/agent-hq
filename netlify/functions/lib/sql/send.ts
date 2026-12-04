@@ -106,9 +106,11 @@ async function send(run: Runner, params: Row, deps: SendDeps) {
 
   // ── 1. Decide and claim, in one committed transaction ──
   const decided = await run(async (q) => {
-    const [campaign] = await q`select c.id, c.name, c.default_sender_name, known_country(c.country) as country, p.postal_address_required
+    const [campaign] = await q`select c.id, c.name, c.default_sender_name, c.archived_at, known_country(c.country) as country, p.postal_address_required
                                from campaigns c left join country_profiles p on p.code = known_country(c.country) where c.id = ${cid}`;
     if (!campaign) fail(404, "campaign not found");
+    // P3 run H fixes: an archived campaign is paused. Opening it and sending by hand is refused before anything is claimed or sent.
+    if (campaign.archived_at) fail(409, "This campaign is archived. Unarchive it to send.", "campaign_archived");
     const settings = await readSettings(q);
     const postal = String(settings.postal_address ?? "").trim();
     // A failed row goes again only when she names it.

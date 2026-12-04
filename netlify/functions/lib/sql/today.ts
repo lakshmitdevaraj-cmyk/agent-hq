@@ -3,14 +3,16 @@
 //   - outreach.menu.counts: three numbers for the menu (follow-ups due, replies waiting, approvals waiting). One statement.
 //   - outreach.today: replies waiting, follow-ups due and overdue, today's send plan in three groups (ready / not marked
 //     ready / blocked, each with its reason and the business name), social drafts by channel with the text ready to copy,
-//     send approvals waiting for Lakshmi, and alerts. The ready group is exactly what planSend (plan_send) answers.
+//     send approvals waiting for Lakshmi, and alerts. The ready group is what planSend (plan_send) answers, minus test leads.
+//     Run H fixes: `tiles` (the four Today tiles) and test leads / archived campaigns left out of the plan groups.
+//   - outreach.stats: the eight tiles on the Outreach page, from one read-only statement.
 // Follow-up counts come from the stored `follow_ups` rows, which every write to a lead or message keeps current (refreshForLeads).
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
-export type TodayAction = "outreach.menu.counts" | "outreach.today";
-export const TODAY_ACTIONS: TodayAction[] = ["outreach.menu.counts", "outreach.today"];
+export type TodayAction = "outreach.menu.counts" | "outreach.today" | "outreach.stats";
+export const TODAY_ACTIONS: TodayAction[] = ["outreach.menu.counts", "outreach.today", "outreach.stats"];
 export type TodayDeps = { ownAddresses: string[] };
 
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : typeof v === "string" ? new Date(v).toISOString() : null);
@@ -21,6 +23,7 @@ export async function runTodayAction(q: Q, action: TodayAction, params: Row, dep
   switch (action) {
     case "outreach.menu.counts": return menuCounts(q);
     case "outreach.today": return today(q, params, deps);
+    case "outreach.stats": return stats(q);
   }
 }
 
@@ -52,10 +55,11 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   const plan = pl as Row & { items: Array<Row> };
   const planned = plan.items ?? [];
   const names = planned.length
-    ? await q`select e.id, l.name as business, c.name as campaign_name from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id where e.id = any(${planned.map((i) => String(i.email_id))})`
+    ? await q`select e.id, l.name as business, l.is_test, c.name as campaign_name from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id where e.id = any(${planned.map((i) => String(i.email_id))})`
     : [];
   const nameOf = new Map((names as unknown as Row[]).map((r) => [String(r.id), r]));
-  const ready = planned.map((i) => ({ email_id: i.email_id, campaign_id: i.campaign_id, lead_id: i.lead_id, step: i.step, kind: i.kind,
+  // Test leads are never part of Today's plan (plan_send itself keeps them, for the connector's own tests).
+  const ready = planned.filter((i) => nameOf.get(String(i.email_id))?.is_test !== true).map((i) => ({ email_id: i.email_id, campaign_id: i.campaign_id, lead_id: i.lead_id, step: i.step, kind: i.kind,
     business: nameOf.get(String(i.email_id))?.business ?? null, campaign_name: nameOf.get(String(i.email_id))?.campaign_name ?? null }));
 
   // Drafts that are not in the plan: not marked ready (with the reason) or blocked (with the reason).
@@ -66,7 +70,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
              case when l.stop_state <> 'none' or l.do_not_contact or e.review_status = 'blocked' then 'blocked'
                   when e.review_status is null or e.review_status = 'check' then 'not_ready' end as grp
       from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id
-      where e.status = 'drafted' and not e.is_duplicate and l.merged_into is null and not l.excluded
+      where e.status = 'drafted' and not e.is_duplicate and l.merged_into is null and not l.excluded and not l.is_test
         and c.archived_at is null
         and (e.step = 1 or exists (select 1 from follow_ups f where f.email_id = e.id and f.stopped_reason is null
                                      and f.due_date <= ${forDay}::date))
@@ -92,9 +96,36 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   const [fu] = await q`select
       count(*) filter (where f.channel = 'email' and f.due_date <= t.d)::int as email_due,
       count(*) filter (where f.channel <> 'email' and f.due_date <= t.d)::int as social_due,
-      count(*) filter (where f.due_date < t.d)::int as overdue
+      count(*) filter (where f.due_date < t.d)::int as overdue,
+      count(*) filter (where f.channel = 'email' and f.due_date < t.d)::int as email_late
     from follow_ups f join leads l on l.id = f.lead_id, (select (now() at time zone settings_time_zone())::date as d) t
     where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded`;
+
+  // Social messages due: by the social follow-up dates (stored rows), plus a Ready first message whose lead has no email left
+  // to go (social comes after the emails). A lead still in its email sequence (an email drafted or sending, or another email
+  // step coming) is not counted on any channel. One lead and channel count once.
+  const sd = (await q`
+    with t as (select (now() at time zone settings_time_zone())::date as d),
+    in_seq as (
+      select l.id from leads l
+      where l.stop_state = 'none' and (
+        exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
+        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))
+    ),
+    due as (
+      select f.lead_id, f.channel from follow_ups f join leads l on l.id = f.lead_id, t
+      where f.channel <> 'email' and f.stopped_reason is null and f.due_date is not null and f.due_date <= t.d
+        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+      union
+      select m.lead_id, m.channel from social_messages m join leads l on l.id = m.lead_id
+      where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
+        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+        and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
+    )
+    select count(*) filter (where channel = 'facebook')::int as facebook, count(*) filter (where channel = 'instagram')::int as instagram,
+           count(*) filter (where channel = 'linkedin')::int as linkedin
+    from due where lead_id not in (select id from in_seq)`)[0];
+  const social_due = { total: (sd.facebook as number) + (sd.instagram as number) + (sd.linkedin as number), facebook: sd.facebook as number, instagram: sd.instagram as number, linkedin: sd.linkedin as number };
 
   const bySocial = (await q`select m.channel, count(distinct m.record_id)::int as drafts, count(distinct m.record_id) filter (where m.review_status = 'ready')::int as ready
     from social_messages m join leads l on l.id = m.lead_id
@@ -135,6 +166,14 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     day: forDay, time_zone: zone.tz as string,
     replies: { waiting: rep.n as number, items: replyRows.map((r) => ({ id: r.id, lead_id: r.lead_id, campaign_id: r.campaign_id, business: r.business ?? null, from: r.from_address, subject: r.subject, received_at: iso(r.received_at) })) },
     followups: { email_due: fu.email_due as number, social_due: fu.social_due as number, overdue: fu.overdue as number },
+    tiles: {
+      replies_to_answer: rep.n as number,
+      emails_ready: ready.length,
+      emails_waiting_check: total("not_ready"),
+      email_followups_due: fu.email_due as number,
+      email_followups_late: fu.email_late as number,
+      social_due,
+    },
     plan: {
       day: plan.day, working_day: plan.working_day, reason: plan.reason ?? null, limit: plan.limit, sent_today: plan.sent_today, room: plan.room, postal_address_missing: !!plan.postal_address_missing,
       ready, ready_count: ready.length,
@@ -143,5 +182,33 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     },
     social: { by_channel, ready: socialReady.map((r) => ({ record_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, label: r.label, body: r.body, url: r.url, business: r.business })) },
     approvals, alerts,
+  };
+}
+
+// The Outreach page's eight tiles. One statement, no writes. Leads: in campaigns that are not archived, test leads and merged
+// duplicates left out. Emails: only mail that went out (sent, delivered, opened, replied, bounced), never a draft, a Ready, a
+// queued or a failed one; same campaign and test-lead rules. Replies: real people only (not auto-replies, bounce notices or tests).
+async function stats(q: Q) {
+  const [r] = await q`select
+      (select count(*)::int from leads l join campaigns c on c.id = l.campaign_id
+        where l.merged_into is null and not l.is_test and c.archived_at is null) as leads_found,
+      (select count(*)::int from leads l join campaigns c on c.id = l.campaign_id
+        where l.merged_into is null and not l.is_test and c.archived_at is null and nullif(trim(coalesce(l.email, '')), '') is not null) as leads_with_email,
+      s.step1, s.step2, s.step3, s.step4, s.sent_total, s.bounced,
+      (select count(*)::int from replies r
+        left join campaigns c on c.id = r.campaign_id
+        left join leads l on l.id = r.lead_id
+        where r.kind = 'person' and not r.is_test and (c.id is null or c.archived_at is null) and not coalesce(l.is_test, false)) as replies_received
+    from (
+      select count(*) filter (where e.step = 1)::int as step1, count(*) filter (where e.step = 2)::int as step2,
+             count(*) filter (where e.step = 3)::int as step3, count(*) filter (where e.step = 4)::int as step4,
+             count(*)::int as sent_total, count(*) filter (where e.status = 'bounced')::int as bounced
+      from emails e join leads l on l.id = e.lead_id join campaigns c on c.id = e.campaign_id
+      where e.status in ('sent', 'delivered', 'opened', 'replied', 'bounced') and not e.is_duplicate and not l.is_test and c.archived_at is null
+    ) s`;
+  return {
+    leads_found: r.leads_found as number, leads_with_email: r.leads_with_email as number,
+    sent_by_step: { "1": r.step1 as number, "2": r.step2 as number, "3": r.step3 as number, "4": r.step4 as number },
+    sent_total: r.sent_total as number, bounced: r.bounced as number, replies_received: r.replies_received as number,
   };
 }

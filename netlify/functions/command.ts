@@ -5432,6 +5432,7 @@ export const handler: Handler = async (event) => {
       // P3 run H: SQL only. On Blobs they answer exactly as the default case does today.
       case "outreach.today":
       case "outreach.menu.counts":
+      case "outreach.stats":
         if (sqlBackend()) return sqlTodayCase(action, params);
         return fail(400, `Unknown action: ${action}`);
       case "outreach.campaign.archive":

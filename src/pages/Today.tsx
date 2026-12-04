@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { call } from "@/lib/api";
 import { usePolling } from "@/lib/usePolling";
 import { timeAgo } from "@/lib/utils";
-import { planGroups, isQuiet, approvalPath } from "@/lib/today";
+import { planGroups, isQuiet, approvalPath, todayTiles, type TodayTilesIn } from "@/lib/today";
 import { Button, StatusChip, PageHeader } from "@/components/ui";
 
 // Today: what needs you right now. One call (outreach.today); nothing here sends, approves or changes anything.
@@ -16,6 +16,7 @@ type TodayData = {
   time_zone: string;
   replies: { waiting: number; items: Array<{ id: string; lead_id: string; campaign_id: string; business: string; from: string; subject: string; received_at: string }> };
   followups: { email_due: number; social_due: number; overdue: number };
+  tiles: TodayTilesIn;
   plan: {
     day: string; working_day: boolean; reason: string | null; limit: number; sent_today: number; room: number; postal_address_missing: boolean;
     ready: PlanRow[]; ready_count: number; not_ready: PlanRow[]; not_ready_count: number; blocked: PlanRow[]; blocked_count: number;
@@ -100,8 +101,6 @@ export default function Today() {
   }
 
   const t = data;
-  const followDue = t.followups.email_due + t.followups.social_due;
-  const socialReady = Object.values(t.social.by_channel).reduce((n, c) => n + c.ready, 0);
   const groups = planGroups(t.plan);
   const quiet = isQuiet(t);
 
@@ -151,10 +150,9 @@ export default function Today() {
         )}
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Tile label="Replies waiting" value={t.replies.waiting} to="/inbox" />
-          <Tile label="Follow-ups due" value={followDue} to="/followups" small={t.followups.overdue > 0 ? `overdue ${t.followups.overdue}` : undefined} />
-          <Tile label="Ready to send today" value={t.plan.ready_count} small={`room for ${t.plan.room}, limit ${t.plan.limit}`} />
-          <Tile label="Social drafts ready" value={socialReady} />
+          {todayTiles(t.tiles).map((k) => (
+            <Tile key={k.name} label={k.name} value={k.value} to={k.to} small={k.small ?? undefined} />
+          ))}
         </div>
 
         {quiet && <p className="glass p-5 text-sm text-fg2">Nothing is waiting. You are all caught up.</p>}

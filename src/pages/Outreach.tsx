@@ -8,10 +8,6 @@ import {
   MapPin,
   Trash2,
   AlertCircle,
-  Mail,
-  MousePointerClick,
-  MessageSquare,
-  Users,
   Sparkles,
   Archive,
   ArchiveRestore,
@@ -21,13 +17,11 @@ import GlassCard from "@/components/GlassCard";
 import OutreachWizard from "@/components/OutreachWizard";
 import OnboardingWizard from "@/components/OnboardingWizard";
 import WebhookSetupCard from "@/components/WebhookSetupCard";
-import SkillViewerModal from "@/components/SkillViewerModal";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { call, resumeDueJobs } from "@/lib/api";
 import { Button, SearchBox, Select, StatusChip, makeLatest } from "@/components/ui";
-import { OUTREACH_FILTERS, OUTREACH_SORTS, outreachParams } from "@/lib/today";
+import { OUTREACH_FILTERS, OUTREACH_SORTS, outreachParams, outreachTiles, missingKeyText, type OutreachStatsIn } from "@/lib/today";
 import { timeAgo } from "@/lib/utils";
-import outreachSkillMd from "../../skills/mission-control-outreach.md?raw";
 
 type Campaign = {
   id: string;
@@ -65,7 +59,7 @@ export default function Outreach() {
   const [loaded, setLoaded] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [skillOpen, setSkillOpen] = useState(false);
+  const [stats, setStats] = useState<OutreachStatsIn | null>(null);
   const [config, setConfig] = useState<ConfigStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -82,6 +76,7 @@ export default function Outreach() {
   // The key banner reads config.status once on load; searching and filtering reload only the list.
   useEffect(() => {
     void loadConfig();
+    void loadStats();
   }, []);
 
   useEffect(() => {
@@ -103,6 +98,15 @@ export default function Outreach() {
     setOnboardingOpen(false);
     void loadConfig();
     void loadList();
+  }
+
+  // The eight tiles: one read-only call, not a list of every email. A failure just leaves the tiles out.
+  async function loadStats() {
+    try {
+      setStats(await call<OutreachStatsIn>("outreach.stats"));
+    } catch {
+      /* the campaign list below still works */
+    }
   }
 
   async function loadConfig() {
@@ -136,6 +140,7 @@ export default function Outreach() {
       await call(archive ? "outreach.campaign.archive" : "outreach.campaign.unarchive", { id: c.id });
       setNote(archive ? "Archived. Find it under the Archived filter" : "Unarchived.");
       await loadList();
+      void loadStats();
     } catch (e) {
       setNote(e instanceof Error ? e.message : archive ? "Archive failed" : "Unarchive failed");
     }
@@ -153,6 +158,7 @@ export default function Outreach() {
       await call("outreach.campaign.delete", { id });
       noteDeleted("campaign", id);
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
+      void loadStats();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Delete failed");
     }
@@ -167,31 +173,14 @@ export default function Outreach() {
   const empty = loaded && campaigns.length === 0 && !narrowed;
   const noMatch = loaded && campaigns.length === 0 && narrowed;
 
-  // Aggregate "flywheel" counters across all campaigns.
-  const totals = campaigns.reduce(
-    (acc, c) => {
-      acc.leads += c.leads_imported ?? 0;
-      acc.emails += c.emails_sent ?? 0;
-      acc.clicks += c.emails_clicked ?? 0;
-      acc.replies += c.emails_replied ?? 0;
-      return acc;
-    },
-    { leads: 0, emails: 0, clicks: 0, replies: 0 },
-  );
+  const keyText = missingKeyText(missingKeys);
 
   return (
     <>
       <PageHeader
         title="Outreach"
-        subtitle="Describe your ICP in one sentence. Your agent finds real businesses, drafts personalised emails, sends from its own inbox, and routes replies back to your kanban."
         right={
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setSkillOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold "
-            >
-              <Sparkles size={16} strokeWidth={2.5} /> Teach Your Agent
-            </button>
             <button
               onClick={() => setWizardOpen(true)}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
@@ -202,21 +191,12 @@ export default function Outreach() {
         }
       />
 
-      {/* Missing-keys nudge */}
-      {loaded && missingKeys.length > 0 && (
-        <GlassCard className="mb-5 bg-gradient-to-br from-accent/[0.08] to-primary/[0.08] border-accent/30">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-accent/20 border border-accent/40 flex items-center justify-center shrink-0">
-              <AlertCircle size={18} className="text-accent" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-fg font-semibold mb-0.5">
-                Connect {missingKeys.join(" + ")} to unlock the full flywheel
-              </p>
-              <p className="text-xs text-fg2">
-                Gemini powers the preview. Apify scrapes leads. AgentMail sends &amp; tracks. All free tier.
-              </p>
-            </div>
+      {/* Missing-keys banner: only when a key is really missing, and it says which one */}
+      {config && keyText && (
+        <GlassCard className="mb-5 border-amber-500/40">
+          <div className="flex flex-wrap items-center gap-4">
+            <AlertCircle size={18} className="shrink-0 text-amber-300" />
+            <p className="min-w-0 flex-1 text-sm font-semibold text-fg">{keyText}</p>
             <Link
               to="/settings"
               className="shrink-0 px-4 py-2 rounded-lg bg-primary/25 hover:bg-primary/35 border border-primary/50 text-primary text-xs font-bold transition"
@@ -239,13 +219,12 @@ export default function Outreach() {
       {/* Webhook setup — shows only if keys are all set and webhook isn't live yet */}
       {loaded && missingKeys.length === 0 && <WebhookSetupCard />}
 
-      {/* Flywheel stats */}
-      {loaded && campaigns.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-          <StatCard icon={<Users size={18} />} label="Leads" value={totals.leads} tint="primary" />
-          <StatCard icon={<Mail size={18} />} label="Emails sent" value={totals.emails} tint="purple" />
-          <StatCard icon={<MousePointerClick size={18} />} label="Clicks" value={totals.clicks} tint="accent" />
-          <StatCard icon={<MessageSquare size={18} />} label="Replies" value={totals.replies} tint="green" />
+      {/* Eight tiles, two rows of four. Counts come from one read-only call (outreach.stats). */}
+      {stats && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+          {outreachTiles(stats).map((t) => (
+            <StatCard key={t.name} label={t.name} value={t.value} small={t.small} />
+          ))}
         </div>
       )}
 
@@ -404,7 +383,7 @@ export default function Outreach() {
       <OutreachWizard
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onCreated={() => void loadList()}
+        onCreated={() => { void loadList(); void loadStats(); }}
       />
 
       <OnboardingWizard
@@ -413,42 +392,18 @@ export default function Outreach() {
         onlyMissing
         onComplete={() => { void loadConfig(); void loadList(); }}
       />
-
-      <SkillViewerModal
-        open={skillOpen}
-        onClose={() => setSkillOpen(false)}
-        title="Outreach Skill — ICP to leads to sends to tracked replies"
-        description="Paste this into your OpenClaw, Claude Code, Hermes, or any agent runtime. It teaches your agent to drive the whole machine: NL preview → Apify scrape → email enrichment → Gemini drafts → AgentMail send → reply loop. Two hard approval gates baked in."
-        skillMarkdown={outreachSkillMd}
-      />
     </>
   );
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
-  tint,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  tint: "primary" | "purple" | "accent" | "green";
-}) {
-  const tints: Record<typeof tint, string> = {
-    primary: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    purple: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    accent: "from-accent/15 to-accent/5 border-accent/25 text-accent",
-    green: "from-green-500/15 to-green-500/5 border-green-500/25 text-green-300",
-  };
+function StatCard({ label, value, small }: { label: string; value: number; small: string | null }) {
   return (
-    <div className={`rounded-xl p-4 bg-gradient-to-br ${tints[tint]} border`}>
-      <div className="flex items-center gap-2 mb-2 opacity-90">{icon}</div>
-      <div className="font-display text-2xl font-black text-fg ">
+    <div className="glass min-w-0 p-4">
+      <div className="text-sm text-fg2">{label}</div>
+      <div className="mt-1 text-[32px] font-bold leading-tight text-fg">
         <AnimatedNumber value={value} />
       </div>
-      <div className="text-label text-muted font-medium mt-0.5">{label}</div>
+      {small && <div className="mt-1 text-label text-muted">{small}</div>}
     </div>
   );
 }

@@ -71,3 +71,54 @@ export function isQuiet(t: Today): boolean {
     && t.plan.ready_count === 0 && t.plan.not_ready_count === 0 && t.plan.blocked_count === 0
     && Object.values(t.social.by_channel).every((c) => c.drafts === 0) && t.approvals.length === 0 && t.alerts.length === 0;
 }
+
+// ── Run H fixes: tile names and small lines ─────────────────────────────────
+// Every tile's name says what is counted and whether it is leads or emails. Short, with numbers ("Email 1 sent").
+
+export type TodayTilesIn = {
+  replies_to_answer: number; emails_ready: number; emails_waiting_check: number;
+  email_followups_due: number; email_followups_late: number;
+  social_due: { total: number; facebook: number; instagram: number; linkedin: number };
+};
+export type Tile = { name: string; value: number; small: string | null; to?: string };
+
+/** The four Today tiles. "Late" shows only when something is late; LinkedIn shows only when it has some. */
+export function todayTiles(k: TodayTilesIn): Tile[] {
+  const s = k.social_due;
+  return [
+    { name: "Replies to answer", value: k.replies_to_answer, small: null, to: "/inbox" },
+    { name: "Emails ready to send", value: k.emails_ready, small: `${k.emails_waiting_check} waiting for your check` },
+    { name: "Email follow-ups due", value: k.email_followups_due, small: k.email_followups_late > 0 ? `${k.email_followups_late} late` : null, to: "/followups" },
+    { name: "Social messages due", value: s.total, small: `${s.facebook} Facebook · ${s.instagram} Instagram${s.linkedin > 0 ? ` · ${s.linkedin} LinkedIn` : ""}`, to: "/followups" },
+  ];
+}
+
+/** Bounced as a share of everything sent, to one decimal; nothing sent gives 0. */
+export function bouncePercent(bounced: number, sent: number): number {
+  return sent > 0 ? Math.round((bounced / sent) * 1000) / 10 : 0;
+}
+
+export type OutreachStatsIn = {
+  leads_found: number; leads_with_email: number; sent_by_step: Record<string, number>; sent_total: number; bounced: number; replies_received: number;
+};
+/** The eight Outreach tiles, in reading order (two rows of four). */
+export function outreachTiles(s: OutreachStatsIn): Tile[] {
+  const step = (n: number) => s.sent_by_step[String(n)] ?? 0;
+  return [
+    { name: "Leads found", value: s.leads_found, small: null },
+    { name: "Leads with email", value: s.leads_with_email, small: null },
+    { name: "Email 1 sent", value: step(1), small: null },
+    { name: "Email 2 sent", value: step(2), small: null },
+    { name: "Email 3 sent", value: step(3), small: null },
+    { name: "Email 4 sent", value: step(4), small: null },
+    { name: "Emails bounced", value: s.bounced, small: `${bouncePercent(s.bounced, s.sent_total)}% of sent` },
+    { name: "Replies received", value: s.replies_received, small: null },
+  ];
+}
+
+/** The banner text when a key is missing, naming exactly which; null when none is. */
+export function missingKeyText(missing: string[]): string | null {
+  if (missing.length === 0) return null;
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+  return `The ${list} ${missing.length === 1 ? "key is" : "keys are"} missing. Add ${missing.length === 1 ? "it" : "them"} in Settings.`;
+}
