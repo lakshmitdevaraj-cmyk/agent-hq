@@ -85,3 +85,7 @@
 - A new test that reads shared `dev` data must not assume its rows come first: the send plan has a daily room and the social list a cap, so old real drafts crowded out the fixture. Give fixtures an old `created_at` (plan order) or sort newest first, and compare against a before-count.
 - The Agent hook rewrites every call and wants it re-sent: put the full brief in a file under `p3-reports/runH-briefs/` and send a one-line prompt that points at it, so each retry is cheap.
 - Sub-agents say "tsc clean, build ok" but never see the screen: open every screen they built in the screen proof before accepting (this run found only a trailing comma, but the check is what makes it safe).
+
+## 4 Dec (P3 run H fixes)
+- Cutting a list after a capped query loses slots: filtering test leads out of `plan_send`'s result left the room short, and a before/after count on shared `dev` came out -1. Filter inside the SQL function (migration), and when a rule changes a function's behaviour, grep the older tests for the behaviour they pinned (send-sql test 5) before the full suite finds it.
+- Do not apply a migration while a full suite is running against the same `dev`: wait for it, or the suite tests a moving target.

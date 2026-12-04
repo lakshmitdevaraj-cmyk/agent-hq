@@ -383,3 +383,7 @@ Production-build timing: `npx vite build`, then `ALCANCE_KEY_FILE=... ALCANCE_ST
 Archiving keeps a campaign's drafts out of `plan_send` (migration 0024, applied on `dev`). Open: the R10 placeholder campaign is not created (set `archived_at` when it is). Old campaign-page head still uses the old look above the tabs.
 
 Next: run I (S4 Prospects, S5 Follow-ups, S0 search lists), in a new session.
+
+## Run H fixes (4 Dec 2026)
+
+Done at `5bed9f8` (pushed): archived campaigns refuse `outreach.emails.send` (409 `campaign_archived`); four Today tiles (`tiles` in `outreach.today`; "Emails ready to send" = `plan_send.eligible`); Outreach page: eight tiles from `outreach.stats` (read only), key banner names the missing key, old subtitle and Teach button removed; migration 0025 (`plan_send` skips test leads, adds `eligible`) applied on `dev`. Tests `runh-fixes.test.mjs` (db 13, ui 7). Full suite on InstaBox 587/587 before 0025, 587/588 after (send-sql test 5 expectation, fixed, file re-run 19/19; no third full run). Report `p3-reports/runH-fixes-report.md`, screens `runH-fixes-screens/`. Next: run I, in a new session. P5: apply 0025 to production.
