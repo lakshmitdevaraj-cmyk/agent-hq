@@ -95,3 +95,9 @@
 - A filter the database cannot compute (the app's own "not a fit" is code) is worked out once from a slim read and passed to the query as ids, cached a short time; tests run without the cache, or a fixture would be served stale.
 - The screen script's Escape key (to close a first-visit pop-up) also closes a side panel opened by address: skip it for `?lead=` paths.
 - Two Sonnet sub-agents (page, Follow-ups) built to a brief file in one go with `tsc` and `vite build` clean; the screens still needed two fixes (column widths hid the Gap column; the tab title). Open every screen before accepting.
+
+## 4 Dec (P3 run I fixes)
+- A number shown in three places (menu badge, Today tiles, Follow-ups tabs) must come from ONE reader: the badge counted Ready first social messages in SQL while the page listed only stored follow-up rows (105 vs 96). `socialDueRows` in `lib/sql/today.ts` now feeds all three; the test puts the three side by side on one fixture and on `dev` as it stands.
+- `social.mark_sent` / `verify` with a `part` only work on a run (type sequence); a whole first message is marked without a part. A row that is a whole message carries `whole: true` and the page sends no part (and hides Skip / Move date, which belong to runs).
+- `followups.list` rewrites `follow_ups`: in a test that compares it with the counts, call the list first, or a hand-inserted follow-up row is wiped between the two reads.
+- In a SQL UNION, `select distinct on (...) ... order by ...` needs its own parentheses, or the ORDER BY applies to the whole union ("missing FROM-clause entry").

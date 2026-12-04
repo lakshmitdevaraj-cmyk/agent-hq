@@ -397,3 +397,9 @@ Done at `30b1d40` (pushed): Prospects became **Lead tracker** (`/leads`; `/prosp
 Next: run J (S6 Inbox Replies with "Mark handled" as the four reply-status buttons, S6b Sent, S7 Analytics: split replies into interested / not now / do not contact), new session.
 
 **Run I full suite (InstaBox, at `30b1d40`):** 669/670 in 38 min 17 s. The 1 failure was a test pinned to the old social count (`today-sql` follow-ups due/overdue); the test now puts its social follow-up on a lead with no email left, 28/28.
+
+## Run I fixes (4 Dec 2026)
+
+Done at `7ca46de` and `1c108e2` (pushed): Follow-ups headings (Due now / Coming up, late line), the Social tab lists Ready first messages ("First message") so badge = Today tiles = tabs (`socialDueRows` in `lib/sql/today.ts`), Facebook filter as a choice (`facebook` request value), plain check-back date. No migration. Full suite on InstaBox 686/687 (the `social-equiv` test now allows the SQL-only First message rows; file re-run 3/3). Report `p3-reports/runI-fixes-report.md`, screens `runI-fixes-screens/`.
+
+Next: run J (S6 Inbox Replies, S6b Sent, S7 Analytics), new session.
