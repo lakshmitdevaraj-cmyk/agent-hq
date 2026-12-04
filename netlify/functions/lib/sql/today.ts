@@ -27,14 +27,61 @@ export async function runTodayAction(q: Q, action: TodayAction, params: Row, dep
   }
 }
 
+/**
+ * The follow-up numbers, in ONE place so the menu badge and Today always agree (run I): email follow-ups due (the stored email rows
+ * plus Check backs whose date has come), and social messages due (the stored social rows plus a Ready first message whose lead has no
+ * email left to go). The badge is email_due + social_due.total; the Today tiles show the same two numbers.
+ */
+async function followCounts(q: Q) {
+  const [[fu], [cb], [sd]] = await Promise.all([
+    q`select
+        count(*) filter (where f.channel = 'email' and f.due_date <= t.d)::int as email_due,
+        count(*) filter (where f.channel <> 'email' and f.due_date <= t.d)::int as social_due,
+        count(*) filter (where f.due_date < t.d)::int as overdue,
+        count(*) filter (where f.channel = 'email' and f.due_date < t.d)::int as email_late
+      from follow_ups f join leads l on l.id = f.lead_id, (select (now() at time zone settings_time_zone())::date as d) t
+      where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded`,
+    // "Not now" leads come back on their check-back date (they are stopped, so they have no follow_ups rows).
+    q`select count(*)::int as due, count(*) filter (where l.data->>'check_back_on' < t.d::text)::int as late
+      from leads l, (select (now() at time zone settings_time_zone())::date as d) t
+      where l.merged_into is null and not l.excluded and not l.do_not_contact and l.stop_state = 'replied'
+        and l.data->>'reply_status' = 'not_now' and l.data->>'check_back_on' <= t.d::text`,
+    // Social messages due: by the social follow-up dates (stored rows), plus a Ready first message whose lead has no email left
+    // to go (social comes after the emails). A lead still in its email sequence (an email drafted or sending, or another email
+    // step coming) is not counted on any channel. One lead and channel count once.
+    q`with t as (select (now() at time zone settings_time_zone())::date as d),
+      in_seq as (
+        select l.id from leads l
+        where l.stop_state = 'none' and (
+          exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
+          or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))
+      ),
+      due as (
+        select f.lead_id, f.channel from follow_ups f join leads l on l.id = f.lead_id, t
+        where f.channel <> 'email' and f.stopped_reason is null and f.due_date is not null and f.due_date <= t.d
+          and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+        union
+        select m.lead_id, m.channel from social_messages m join leads l on l.id = m.lead_id
+        where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
+          and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
+          and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
+      )
+      select count(*) filter (where channel = 'facebook')::int as facebook, count(*) filter (where channel = 'instagram')::int as instagram,
+             count(*) filter (where channel = 'linkedin')::int as linkedin
+      from due where lead_id not in (select id from in_seq)`,
+  ]);
+  const social_due = { total: (sd.facebook as number) + (sd.instagram as number) + (sd.linkedin as number), facebook: sd.facebook as number, instagram: sd.instagram as number, linkedin: sd.linkedin as number };
+  return {
+    email_due: (fu.email_due as number) + (cb.due as number), social_due,
+    overdue: (fu.overdue as number) + (cb.late as number), email_late: (fu.email_late as number) + (cb.late as number),
+  };
+}
+
 async function menuCounts(q: Q) {
-  const [r] = await q`select
-      (select count(*)::int from follow_ups f join leads l on l.id = f.lead_id
-        where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded
-          and f.due_date <= (now() at time zone settings_time_zone())::date) as followups_due,
-      (select count(*)::int from replies where not handled and kind = 'person' and not is_test and not opt_out) as replies_waiting,
-      (select count(*)::int from approvals where status = 'pending' and expires_at > now()) as approvals_pending`;
-  return { followups_due: r.followups_due as number, replies_waiting: r.replies_waiting as number, approvals_pending: r.approvals_pending as number };
+  const [fc, [r]] = await Promise.all([followCounts(q), q`select
+      (select count(*) from replies where not handled and kind = 'person' and not is_test and not opt_out)::int as replies_waiting,
+      (select count(*) from approvals where status = 'pending' and expires_at > now())::int as approvals_pending`]);
+  return { followups_due: fc.email_due + fc.social_due.total, replies_waiting: r.replies_waiting as number, approvals_pending: r.approvals_pending as number };
 }
 
 const STOP_TEXT: Record<string, string> = {
@@ -58,7 +105,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     ? await q`select e.id, l.name as business, l.is_test, c.name as campaign_name from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id where e.id = any(${planned.map((i) => String(i.email_id))})`
     : [];
   const nameOf = new Map((names as unknown as Row[]).map((r) => [String(r.id), r]));
-  // Test leads are never part of Today's plan (plan_send itself keeps them, for the connector's own tests).
+  // Test leads are never part of Today's plan (plan_send itself leaves them out since migration 0025; this is a second guard).
   const ready = planned.filter((i) => nameOf.get(String(i.email_id))?.is_test !== true).map((i) => ({ email_id: i.email_id, campaign_id: i.campaign_id, lead_id: i.lead_id, step: i.step, kind: i.kind,
     business: nameOf.get(String(i.email_id))?.business ?? null, campaign_name: nameOf.get(String(i.email_id))?.campaign_name ?? null }));
 
@@ -93,39 +140,8 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     from replies r left join leads l on l.id = r.lead_id
     where not r.handled and r.kind = 'person' and not r.is_test and not r.opt_out order by r.received_at desc nulls last, r.id limit 10`) as unknown as Row[];
 
-  const [fu] = await q`select
-      count(*) filter (where f.channel = 'email' and f.due_date <= t.d)::int as email_due,
-      count(*) filter (where f.channel <> 'email' and f.due_date <= t.d)::int as social_due,
-      count(*) filter (where f.due_date < t.d)::int as overdue,
-      count(*) filter (where f.channel = 'email' and f.due_date < t.d)::int as email_late
-    from follow_ups f join leads l on l.id = f.lead_id, (select (now() at time zone settings_time_zone())::date as d) t
-    where f.stopped_reason is null and f.due_date is not null and l.merged_into is null and not l.excluded`;
-
-  // Social messages due: by the social follow-up dates (stored rows), plus a Ready first message whose lead has no email left
-  // to go (social comes after the emails). A lead still in its email sequence (an email drafted or sending, or another email
-  // step coming) is not counted on any channel. One lead and channel count once.
-  const sd = (await q`
-    with t as (select (now() at time zone settings_time_zone())::date as d),
-    in_seq as (
-      select l.id from leads l
-      where l.stop_state = 'none' and (
-        exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
-        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))
-    ),
-    due as (
-      select f.lead_id, f.channel from follow_ups f join leads l on l.id = f.lead_id, t
-      where f.channel <> 'email' and f.stopped_reason is null and f.due_date is not null and f.due_date <= t.d
-        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
-      union
-      select m.lead_id, m.channel from social_messages m join leads l on l.id = m.lead_id
-      where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
-        and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
-        and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
-    )
-    select count(*) filter (where channel = 'facebook')::int as facebook, count(*) filter (where channel = 'instagram')::int as instagram,
-           count(*) filter (where channel = 'linkedin')::int as linkedin
-    from due where lead_id not in (select id from in_seq)`)[0];
-  const social_due = { total: (sd.facebook as number) + (sd.instagram as number) + (sd.linkedin as number), facebook: sd.facebook as number, instagram: sd.instagram as number, linkedin: sd.linkedin as number };
+  const fc = await followCounts(q);
+  const { social_due } = fc;
 
   const bySocial = (await q`select m.channel, count(distinct m.record_id)::int as drafts, count(distinct m.record_id) filter (where m.review_status = 'ready')::int as ready
     from social_messages m join leads l on l.id = m.lead_id
@@ -165,14 +181,14 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   return {
     day: forDay, time_zone: zone.tz as string,
     replies: { waiting: rep.n as number, items: replyRows.map((r) => ({ id: r.id, lead_id: r.lead_id, campaign_id: r.campaign_id, business: r.business ?? null, from: r.from_address, subject: r.subject, received_at: iso(r.received_at) })) },
-    followups: { email_due: fu.email_due as number, social_due: fu.social_due as number, overdue: fu.overdue as number },
+    followups: { email_due: fc.email_due, social_due: fc.social_due.total, overdue: fc.overdue },
     tiles: {
       replies_to_answer: rep.n as number,
       // Every Ready email that could go today (plan_send's `eligible`, since migration 0025), not only the ones that fit the daily room.
       emails_ready: typeof plan.eligible === "number" ? plan.eligible : ready.length,
       emails_waiting_check: total("not_ready"),
-      email_followups_due: fu.email_due as number,
-      email_followups_late: fu.email_late as number,
+      email_followups_due: fc.email_due,
+      email_followups_late: fc.email_late,
       social_due,
     },
     plan: {

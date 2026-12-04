@@ -13,7 +13,8 @@ import { refreshForLeads } from "./followups.ts";
 import type { Sql, Tx } from "../db/client.ts";
 import { CampaignError } from "./campaigns.ts";
 import { enqueue } from "./outbox.ts";
-import { isOptOutReply, isAutoReply, newPartOfReply, extractEmailAddress, emailKey, appendFooter, textToHtml } from "../outreach.ts";
+import { isDeclineReply } from "../replysort.ts";
+import { isAutoReply, newPartOfReply, extractEmailAddress, emailKey, appendFooter, textToHtml } from "../outreach.ts";
 import {
   buildReplyRecord, replyBodyText, replySubject, isInboundEvent, isSystemReply, isTestReply, isBounceReport, isListedInbound, listedToMessage,
   listMessagesQuery, flagFor, type InboundMessage, type ListedMessage, type ReplyRecord,
@@ -114,7 +115,8 @@ export async function ingest(q: Q, o: { eventType: string; message: InboundMessa
   const own = [...deps.ownAddresses, settings.reply_alert_email, settings.sending_inbox_id, match?.agentmail_inbox_id]
     .filter((x): x is string => typeof x === "string" && x.includes("@")).map((x) => x.trim().toLowerCase());
   const text = message.text ?? "";
-  const optOut = isOptOutReply(message.subject, text);
+  // P3 run I: a polite no ("no thank you", "we're all set", "please remove us") counts like an opt-out. Plain word rules, no AI.
+  const optOut = isDeclineReply(message.subject, text);
   const replyId = deps.newId();
   const reply = buildReplyRecord({
     id: replyId, eventType: o.eventType, message, own, optOut, source: o.source ?? "webhook",

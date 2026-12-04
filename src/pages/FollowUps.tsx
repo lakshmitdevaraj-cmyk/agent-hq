@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, RefreshCw, AlertCircle, CalendarClock } from "lucide-react";
-import PageHeader from "@/components/PageHeader";
-import GlassCard from "@/components/GlassCard";
+import { Button, Input, SearchBox, StatusChip, PageHeader, type Status } from "@/components/ui";
 import { call } from "@/lib/api";
 import { sendTodayText } from "@/lib/sendToday";
+import { matchesFollowUp, isCheckBack } from "@/lib/followups";
 
 // Follow-ups: what is due next for every lead, by channel. Nothing here sends by itself: emails go out only when you press Send and confirm,
 // and social messages are copied and sent by hand, then marked as sent.
@@ -13,34 +13,32 @@ export type FollowRow = {
   lead_id: string; campaign_id: string; campaign_name: string; name: string; channel: "email" | "facebook" | "instagram" | "linkedin";
   step_key: string; step_label: string; position: number; due_date: string | null; bucket: "overdue" | "today" | "week" | "later" | "waiting" | "stopped"; days_late: number;
   last_sent_at: string | null; text: string; review_status?: "ready" | "check" | "blocked" | null; email_id?: string; note?: string; moved: boolean;
-  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null;
+  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null; check_back?: boolean;
 };
 type Listing = { today: string; rows: FollowRow[]; counts: { email: number; social: number; total: number; week: number }; postal_address_set: boolean };
 
 const STOP_TEXT: Record<string, string> = { replied: "Stopped: replied", opt_out: "Stopped: asked us to stop", do_not_contact: "Stopped: do not contact" };
 const CH: Record<string, string> = { email: "Email", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" };
 const STATUS_TEXT: Record<string, string> = { ready: "Ready", check: "Check this", blocked: "Blocked" };
-const STATUS_CLASS: Record<string, string> = {
-  ready: "border-green-500/40 text-green-300 bg-green-500/10",
-  check: "border-amber-500/40 text-amber-300 bg-amber-500/10",
-  blocked: "border-red-500/40 text-red-300 bg-red-500/10",
-};
-const btn = "px-2 py-1 rounded-md bg-fg/[0.05] hover:bg-fg/[0.1] border border-line text-label text-fg2 disabled:opacity-50";
+const STATUS_TONE: Record<string, Status> = { ready: "ready", check: "attention", blocked: "blocked" };
+const card = "glass min-w-0 p-4";
+const dateField = "!h-9 !w-auto";
 const shortDate = (ymd: string | null) => (ymd ? new Date(`${ymd.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
 const rowKey = (r: FollowRow) => `${r.lead_id}/${r.channel}/${r.step_key}`;
 
 // Kept while you move between pages (the tab, the toggle, your ticks and how far you had scrolled).
-const kept: { tab: "email" | "social"; scope: "due" | "week"; ticked: Set<string>; scroll: number } = (() => {
-  try { const s = JSON.parse(sessionStorage.getItem("followups-state") ?? "null"); if (s) return { tab: s.tab === "social" ? "social" : "email", scope: s.scope === "week" ? "week" : "due", ticked: new Set<string>(s.ticked ?? []), scroll: Number(s.scroll) || 0 }; } catch { /* no saved state */ }
-  return { tab: "email", scope: "due", ticked: new Set<string>(), scroll: 0 };
+const kept: { tab: "email" | "social"; scope: "due" | "week"; ticked: Set<string>; scroll: number; search: string } = (() => {
+  try { const s = JSON.parse(sessionStorage.getItem("followups-state") ?? "null"); if (s) return { tab: s.tab === "social" ? "social" : "email", scope: s.scope === "week" ? "week" : "due", ticked: new Set<string>(s.ticked ?? []), scroll: Number(s.scroll) || 0, search: typeof s.search === "string" ? s.search : "" }; } catch { /* no saved state */ }
+  return { tab: "email", scope: "due", ticked: new Set<string>(), scroll: 0, search: "" };
 })();
-const persist = () => { try { sessionStorage.setItem("followups-state", JSON.stringify({ tab: kept.tab, scope: kept.scope, ticked: [...kept.ticked], scroll: kept.scroll })); } catch { /* fine without it */ } };
+const persist = () => { try { sessionStorage.setItem("followups-state", JSON.stringify({ tab: kept.tab, scope: kept.scope, ticked: [...kept.ticked], scroll: kept.scroll, search: kept.search })); } catch { /* fine without it */ } };
 
 export default function FollowUps() {
   const [data, setData] = useState<Listing | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tab, setTabS] = useState(kept.tab);
   const [scope, setScopeS] = useState(kept.scope);
+  const [search, setSearchS] = useState(kept.search);
   const [ticked, setTicked] = useState<Set<string>>(new Set(kept.ticked));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ key: string; text: string } | null>(null);
@@ -54,6 +52,7 @@ export default function FollowUps() {
 
   const setTab = (t: "email" | "social") => { kept.tab = t; persist(); setTabS(t); };
   const setScope = (s: "due" | "week") => { kept.scope = s; persist(); setScopeS(s); };
+  const setSearch = (q: string) => { kept.search = q; persist(); setSearchS(q); };
   const setTick = (next: Set<string>) => { kept.ticked = next; persist(); setTicked(next); };
 
   async function load() {
@@ -68,7 +67,8 @@ export default function FollowUps() {
   useEffect(() => { void load(); const onScroll = () => { kept.scroll = window.scrollY; }; window.addEventListener("scroll", onScroll); return () => { window.removeEventListener("scroll", onScroll); persist(); }; }, []);
 
   const rows = useMemo(() => {
-    const all = (data?.rows ?? []).filter((r) => (tab === "email" ? r.channel === "email" : r.channel !== "email"));
+    const inTab = (data?.rows ?? []).filter((r) => (tab === "email" ? r.channel === "email" : r.channel !== "email"));
+    const all = inTab.filter((r) => matchesFollowUp(r, search));
     const live = all.filter((r) => r.bucket !== "stopped" && r.bucket !== "waiting");
     return {
       shown: live.filter((r) => (scope === "due" ? r.bucket === "overdue" || r.bucket === "today" : r.bucket === "week")),
@@ -76,8 +76,10 @@ export default function FollowUps() {
       stopped: all.filter((r) => r.bucket === "stopped"),
       dueCount: live.filter((r) => r.bucket === "overdue" || r.bucket === "today").length,
       weekCount: live.filter((r) => r.bucket === "week").length,
+      matched: all.length,
     };
-  }, [data, tab, scope]);
+  }, [data, tab, scope, search]);
+  const searching = search.trim() !== "";
   const tabCounts = (t: "email" | "social") => {
     const mine = (data?.rows ?? []).filter((r) => (t === "email" ? r.channel === "email" : r.channel !== "email"));
     return { today: mine.filter((r) => r.bucket === "overdue" || r.bucket === "today").length, week: mine.filter((r) => r.bucket === "week").length };
@@ -85,7 +87,7 @@ export default function FollowUps() {
 
   const toggle = (k: string) => { const n = new Set(ticked); if (n.has(k)) n.delete(k); else n.add(k); setTick(n); };
   // Rows that can be ticked, on both Due and This week: Ready emails, and social messages that can be marked.
-  const tickable = (r: FollowRow) => (r.channel === "email" ? !!r.email_id && r.review_status === "ready" : r.can_mark);
+  const tickable = (r: FollowRow) => !isCheckBack(r) && (r.channel === "email" ? !!r.email_id && r.review_status === "ready" : r.can_mark);
   const bulkable = rows.shown.filter(tickable);
   const pickedRows = rows.shown.filter((r) => ticked.has(rowKey(r)) && tickable(r));
   const allBulkTicked = bulkable.length > 0 && bulkable.every((r) => ticked.has(rowKey(r)));
@@ -93,11 +95,11 @@ export default function FollowUps() {
   const clearTicks = () => { const n = new Set(ticked); for (const r of rows.shown) n.delete(rowKey(r)); setTick(n); };
   const selectControls = (
     <>
-      <label className="flex items-center gap-1.5 text-xs font-semibold text-fg2 cursor-pointer">
+      <label className="flex items-center gap-2 text-sm font-semibold text-fg2 cursor-pointer whitespace-nowrap">
         <input type="checkbox" checked={allBulkTicked} disabled={bulkable.length === 0} onChange={() => (allBulkTicked ? clearTicks() : selectAll())} aria-label="Select all that can be sent" />
         Select all ({bulkable.length})
       </label>
-      <button onClick={clearTicks} disabled={pickedRows.length === 0} className="px-2 py-1 rounded-lg border border-line text-xs font-semibold text-fg2 disabled:opacity-50">Clear</button>
+      <Button className="!h-9" onClick={clearTicks} disabled={pickedRows.length === 0}>Clear</Button>
     </>
   );
 
@@ -153,123 +155,140 @@ export default function FollowUps() {
   }
 
   const dueWord = (r: FollowRow) => (r.bucket === "overdue" ? `${r.step_label} was due ${shortDate(r.due_date)} (${r.days_late} day${r.days_late === 1 ? "" : "s"} late)` : r.bucket === "today" ? `${r.step_label} is due today` : `${r.step_label} is due ${shortDate(r.due_date)}`);
+  const tabName = (t: "email" | "social") => (t === "email" ? "Email" : "Social media");
 
   return (
     <>
       <PageHeader title="Follow-ups" subtitle="What is due next for each lead. Nothing is sent on its own: you send or mark each one." />
-      {err && <GlassCard className="mb-4 border-red-500/40 bg-red-500/10"><div className="flex items-center gap-3 text-red-200 text-sm"><AlertCircle size={16} />{err}</div></GlassCard>}
-      <div className="flex items-center gap-2 flex-wrap mb-3">
+      {err && <div className="glass mb-4 flex items-center gap-3 p-4 text-sm text-danger" role="alert"><AlertCircle size={16} className="shrink-0" /><span className="min-w-0">{err}</span></div>}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {(["email", "social"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-1.5 rounded-lg border text-sm font-semibold ${tab === t ? "bg-primary/20 border-primary/50 text-primary" : "bg-fg/[0.04] border-line text-fg2"}`}>
-            {t === "email" ? "Email" : "Social media"} ({tabCounts(t).today} today · {tabCounts(t).week} this week)
-          </button>
+          <Button key={t} variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)} aria-pressed={tab === t}>
+            {tabName(t)} ({tabCounts(t).today} today · {tabCounts(t).week} this week)
+          </Button>
         ))}
         <div className="flex-1" />
-        <div className="flex rounded-lg border border-line overflow-hidden text-xs font-semibold">
-          <button onClick={() => setScope("due")} className={`px-3 py-1.5 ${scope === "due" ? "bg-primary/20 text-primary" : "text-fg2"}`}>Due today and overdue ({rows.dueCount})</button>
-          <button onClick={() => setScope("week")} className={`px-3 py-1.5 border-l border-line ${scope === "week" ? "bg-primary/20 text-primary" : "text-fg2"}`}>This week ({rows.weekCount})</button>
-        </div>
-        <button onClick={() => void load()} className={btn} aria-label="Refresh"><RefreshCw size={12} className="inline mr-1" />Refresh</button>
+        <Button onClick={() => void load()} aria-label="Refresh"><RefreshCw size={14} />Refresh</Button>
       </div>
-      {msg && <p className="text-sm text-green-300 mb-2">{msg}</p>}
-      {undoSent && <p className="text-sm text-green-300 mb-2">{undoSent.label} <button className={btn} disabled={busy === "undo-sent"} onClick={undoMarked}>Undo</button> <button className={btn} onClick={() => setUndoSent(null)}>Dismiss</button></p>}
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <div className="min-w-[14rem] flex-1 sm:max-w-sm"><SearchBox value={search} onSearch={setSearch} placeholder="Search business, campaign or step" aria-label="Search follow-ups" /></div>
+        {searching && <span className="text-sm text-fg2" role="status">{rows.matched} shown</span>}
+        <div className="flex-1" />
+        <div className="flex flex-wrap gap-2">
+          <Button variant={scope === "due" ? "primary" : "secondary"} onClick={() => setScope("due")} aria-pressed={scope === "due"}>Due today and overdue ({rows.dueCount})</Button>
+          <Button variant={scope === "week" ? "primary" : "secondary"} onClick={() => setScope("week")} aria-pressed={scope === "week"}>This week ({rows.weekCount})</Button>
+        </div>
+      </div>
+      {msg && <p className="mb-2 text-sm text-success" role="status">{msg}</p>}
+      {undoSent && <p className="mb-2 flex flex-wrap items-center gap-2 text-sm text-success" role="status"><span className="min-w-0">{undoSent.label}</span><Button className="!h-9" disabled={busy === "undo-sent"} onClick={undoMarked}>Undo</Button><Button variant="quiet" className="!h-9" onClick={() => setUndoSent(null)}>Dismiss</Button></p>}
 
       {tab === "email" && rows.shown.length > 0 && (
-        <div className="flex items-center gap-2 mb-3 text-sm flex-wrap">
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
           {selectControls}
           {pickedRows.length > 0 && <>
             <span className="text-fg2">{pickedRows.length} selected</span>
-            <button onClick={() => void sendEmails()} disabled={busy === "send"} className="px-3 py-1.5 rounded-lg bg-primary/20 border border-primary/50 text-primary text-xs font-bold disabled:opacity-50">{busy === "send" ? "Sending…" : `Send ${pickedRows.length} selected email${pickedRows.length === 1 ? "" : "s"}`}</button>
+            <Button variant="primary" className="!h-9" onClick={() => void sendEmails()} loading={busy === "send"}>{busy === "send" ? "Sending..." : `Send ${pickedRows.length} selected email${pickedRows.length === 1 ? "" : "s"}`}</Button>
           </>}
-          {pickedRows.length === 0 && <span className="text-label text-amber-300">{bulkable.length === 0 ? "Nothing here is Ready to send. Open the campaign to fix Check this or Blocked emails." : "Tick the Ready emails you want to send."}</span>}
-          <span className="text-label text-muted">Only emails marked Ready can be ticked. Check this and Blocked ones are opened from their campaign.</span>
+          {pickedRows.length === 0 && <span className="text-label text-amber">{bulkable.length === 0 ? "Nothing here is Ready to send. Open the campaign to fix Check this or Blocked emails." : "Tick the Ready emails you want to send."}</span>}
+          <span className="min-w-0 text-label text-muted">Only emails marked Ready can be ticked. Check this and Blocked ones are opened from their campaign.</span>
         </div>
       )}
       {tab === "social" && (
-        <div className="flex items-center gap-2 mb-3 text-sm flex-wrap">
-          <label className="text-label text-muted">Date sent</label>
-          <input type="date" max={data?.today} value={sentOn} onChange={(e) => setSentOn(e.target.value)} className="bg-inset border border-line rounded-md px-1.5 py-1 text-label text-fg" />
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+          <Input label="Date sent" type="date" max={data?.today} value={sentOn} onChange={(e) => setSentOn(e.target.value)} className={dateField} />
           {rows.shown.length > 0 && selectControls}
-          {pickedRows.length > 0 && <button onClick={() => void markMany()} disabled={busy === "bulk"} className="px-3 py-1.5 rounded-lg bg-green-500/15 border border-green-500/40 text-green-200 text-xs font-bold disabled:opacity-50">Mark {pickedRows.length} ticked as sent</button>}
+          {pickedRows.length > 0 && <Button variant="primary" className="!h-9" onClick={() => void markMany()} loading={busy === "bulk"}>Mark {pickedRows.length} ticked as sent</Button>}
         </div>
       )}
 
-      {!data && !err && <div className="text-muted text-sm flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</div>}
+      {!data && !err && <div className="flex items-center gap-2 text-sm text-muted"><Loader2 size={14} className="animate-spin" /> Loading...</div>}
       {data && rows.shown.length === 0 && (
-        <GlassCard className="text-center py-10">
-          <CalendarClock size={26} className="mx-auto text-primary mb-2" />
-          <p className="text-sm text-fg2">{scope === "due" ? "Nothing is due today or overdue." : "Nothing is due in the next 7 days."}</p>
-        </GlassCard>
+        <div className="glass py-10 text-center">
+          <CalendarClock size={26} className="mx-auto mb-2 text-primary" />
+          <p className="text-sm text-fg2">{searching ? "No follow-ups match your search here." : scope === "due" ? "Nothing is due today or overdue." : "Nothing is due in the next 7 days."}</p>
+        </div>
       )}
 
-      <div className="space-y-3">
+      <div className="flex flex-col gap-3">
         {rows.shown.map((r) => {
           const k = rowKey(r);
+          const checkBack = isCheckBack(r);
           const full = open.has(k);
-          const preview = full || r.text.length <= 180 ? r.text : `${r.text.slice(0, 180).trim()}…`;
+          const preview = full || r.text.length <= 180 ? r.text : `${r.text.slice(0, 180).trim()}...`;
           return (
-            <GlassCard key={k} className="!p-4">
+            <section key={k} className={card} aria-label={`${r.name}, ${r.step_label}`}>
               <div className="flex items-start gap-3">
-                <input type="checkbox" checked={ticked.has(k)} disabled={!tickable(r)} title={tickable(r) ? undefined : r.channel === "email" ? "Only Ready emails can be sent from here. Open the campaign to fix this one." : "This message cannot be marked as sent yet."} onChange={() => toggle(k)} aria-label={`Tick ${r.name}`} className="mt-1 disabled:opacity-30" />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-fg">{r.name}</span>
-                    <span className="text-label text-muted">{CH[r.channel]}</span>
-                    <Link to={`/outreach/${r.campaign_id}`} className="text-label text-primary hover:underline">{r.campaign_name}</Link>
-                    {r.review_status && <span className={`px-1.5 py-0.5 rounded-md border text-label font-mono ${STATUS_CLASS[r.review_status]}`}>{STATUS_TEXT[r.review_status]}</span>}
+                <input type="checkbox" checked={ticked.has(k)} disabled={!tickable(r)} title={checkBack ? "A check back is decided by you, not sent from here." : tickable(r) ? undefined : r.channel === "email" ? "Only Ready emails can be sent from here. Open the campaign to fix this one." : "This message cannot be marked as sent yet."} onChange={() => toggle(k)} aria-label={`Tick ${r.name}`} className="mt-1 shrink-0 disabled:opacity-30" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="min-w-0 break-words font-semibold text-fg">{r.name}</span>
+                    <span className="text-label text-muted">{checkBack ? "Check back" : CH[r.channel]}</span>
+                    <Link to={`/outreach/${r.campaign_id}`} className="min-w-0 break-words text-label text-primary hover:underline">{r.campaign_name}</Link>
+                    {r.review_status && !checkBack && <StatusChip status={STATUS_TONE[r.review_status]}>{STATUS_TEXT[r.review_status]}</StatusChip>}
                     {r.moved && <span className="text-label text-muted">date moved</span>}
                   </div>
-                  <p className={`text-sm ${r.bucket === "overdue" ? "text-amber-300" : "text-fg2"}`}>{dueWord(r)}{r.last_sent_at ? `. Last message sent ${shortDate(r.last_sent_at)}.` : "."}</p>
-                  {r.note && <p className="text-label text-muted">Note: {r.note}</p>}
-                  {edit?.key === k ? (
-                    <div className="space-y-2">
-                      <textarea value={edit.text} onChange={(e) => setEdit({ key: k, text: e.target.value })} rows={7} className="w-full bg-inset border border-line rounded-md px-2 py-1.5 text-sm text-fg" />
-                      <div className="flex gap-2"><button className={btn} onClick={() => void saveEdit(r)}>Save</button><button className={btn} onClick={() => setEdit(null)}>Cancel</button></div>
-                    </div>
+                  <p className={`text-sm ${r.bucket === "overdue" ? "text-amber" : "text-fg2"}`}>{dueWord(r)}{r.last_sent_at ? `. Last message sent ${shortDate(r.last_sent_at)}.` : "."}</p>
+                  {r.note && <p className="break-words text-label text-muted">Note: {r.note}</p>}
+                  {checkBack ? (
+                    <>
+                      <p className="text-sm text-fg2">They said not now. Decide whether to write again.</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link to={`/leads?lead=${encodeURIComponent(r.lead_id)}`} className="text-sm font-semibold text-primary hover:underline">Open lead</Link>
+                      </div>
+                    </>
                   ) : (
-                    <p className="whitespace-pre-wrap text-sm text-fg2 leading-relaxed break-words">{preview}</p>
-                  )}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {r.text.length > 180 && <button className={btn} onClick={() => { const n = new Set(open); if (n.has(k)) n.delete(k); else n.add(k); setOpen(n); }}>{full ? "Show less" : "Show full"}</button>}
-                    {r.channel === "email" ? (
-                      <button className={btn} onClick={() => setEdit({ key: k, text: r.text })}>Edit</button>
-                    ) : (
-                      <>
-                        <button className={btn} onClick={() => copy(r)}>Copy</button>
-                        {r.page_url && <a className={btn} href={r.page_url} target="_blank" rel="noopener noreferrer">Open page</a>}
-                        <button className={btn} disabled={busy === `sent-${k}`} onClick={() => void markSent(r)}>Mark as sent</button>
-                      </>
-                    )}
-                    <button className={btn} onClick={() => setSkipFor({ key: k, note: "" })}>Skip</button>
-                    <button className={btn} onClick={() => setMoveFor({ key: k, date: r.due_date ?? data?.today ?? "" })}>Move date</button>
-                    <button className={btn} onClick={() => { if (confirm(`Mark ${r.name} as replied? Every later message to them, on every channel, stops.`)) void act("replied", () => call("followups.replied", { lead_id: r.lead_id })); }}>They replied</button>
-                  </div>
-                  {skipFor?.key === k && (
-                    <div className="flex gap-2 items-center flex-wrap"><input value={skipFor.note} onChange={(e) => setSkipFor({ key: k, note: e.target.value })} placeholder="Why skip it? (optional note)" className="bg-inset border border-line rounded-md px-2 py-1 text-label text-fg flex-1 min-w-[12rem]" /><button className={btn} onClick={() => void act("skip", async () => { if (skipFor.note.trim()) await update(r, "note", skipFor.note.trim()); await update(r, "skip"); setSkipFor(null); })}>Skip this step</button><button className={btn} onClick={() => setSkipFor(null)}>Cancel</button></div>
-                  )}
-                  {moveFor?.key === k && (
-                    <div className="flex gap-2 items-center"><input type="date" min={data?.today} value={moveFor.date} onChange={(e) => setMoveFor({ key: k, date: e.target.value })} className="bg-inset border border-line rounded-md px-1.5 py-1 text-label text-fg" /><button className={btn} onClick={() => void act("move", async () => { await update(r, "move", moveFor.date); setMoveFor(null); })}>Move to this date</button><button className={btn} onClick={() => setMoveFor(null)}>Cancel</button></div>
+                    <>
+                      {edit?.key === k ? (
+                        <div className="flex flex-col gap-2">
+                          <textarea value={edit.text} onChange={(e) => setEdit({ key: k, text: e.target.value })} rows={7} aria-label="Edit the email text" className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                          <div className="flex gap-2"><Button className="!h-9" onClick={() => void saveEdit(r)}>Save</Button><Button variant="quiet" className="!h-9" onClick={() => setEdit(null)}>Cancel</Button></div>
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg2">{preview}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {r.text.length > 180 && <Button className="!h-9" onClick={() => { const n = new Set(open); if (n.has(k)) n.delete(k); else n.add(k); setOpen(n); }}>{full ? "Show less" : "Show full"}</Button>}
+                        {r.channel === "email" ? (
+                          <Button className="!h-9" onClick={() => setEdit({ key: k, text: r.text })}>Edit</Button>
+                        ) : (
+                          <>
+                            <Button className="!h-9" onClick={() => void copy(r)}>Copy</Button>
+                            {r.page_url && <a className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg border border-line bg-card px-4 text-sm font-semibold text-fg hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" href={r.page_url} target="_blank" rel="noopener noreferrer">Open page</a>}
+                            <Button className="!h-9" loading={busy === `sent-${k}`} onClick={() => void markSent(r)}>Mark as sent</Button>
+                          </>
+                        )}
+                        <Button className="!h-9" onClick={() => setSkipFor({ key: k, note: "" })}>Skip</Button>
+                        <Button className="!h-9" onClick={() => setMoveFor({ key: k, date: r.due_date ?? data?.today ?? "" })}>Move date</Button>
+                        <Button className="!h-9" onClick={() => { if (confirm(`Mark ${r.name} as replied? Every later message to them, on every channel, stops.`)) void act("replied", () => call("followups.replied", { lead_id: r.lead_id })); }}>They replied</Button>
+                      </div>
+                      {skipFor?.key === k && (
+                        <div className="flex flex-wrap items-center gap-2"><div className="min-w-[12rem] flex-1"><Input value={skipFor.note} onChange={(e) => setSkipFor({ key: k, note: e.target.value })} placeholder="Why skip it? (optional note)" aria-label="Why skip it" className="!h-9" /></div><Button className="!h-9" onClick={() => void act("skip", async () => { if (skipFor.note.trim()) await update(r, "note", skipFor.note.trim()); await update(r, "skip"); setSkipFor(null); })}>Skip this step</Button><Button variant="quiet" className="!h-9" onClick={() => setSkipFor(null)}>Cancel</Button></div>
+                      )}
+                      {moveFor?.key === k && (
+                        <div className="flex flex-wrap items-center gap-2"><Input type="date" min={data?.today} value={moveFor.date} onChange={(e) => setMoveFor({ key: k, date: e.target.value })} aria-label="New date" className={dateField} /><Button className="!h-9" onClick={() => void act("move", async () => { const res = (await update(r, "move", moveFor.date)) as { warning?: string; next_working_day?: string } | undefined; setMoveFor(null); if (res?.warning === "not_working_day") setMsg(`That date is not a working day. ${r.name} will be treated as due on the next working day${res.next_working_day ? `, ${shortDate(res.next_working_day)}` : ""}.`); })}>Move to this date</Button><Button variant="quiet" className="!h-9" onClick={() => setMoveFor(null)}>Cancel</Button></div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
-            </GlassCard>
+            </section>
           );
         })}
       </div>
 
       {rows.waiting.length > 0 && (
         <div className="mt-6">
-          <h3 className="font-display text-sm font-semibold text-fg mb-2">LinkedIn invitations waiting</h3>
-          <div className="space-y-2">
+          <h3 className="mb-2 text-sm font-semibold text-fg">LinkedIn invitations waiting</h3>
+          <div className="flex flex-col gap-2">
             {rows.waiting.map((r) => (
-              <GlassCard key={rowKey(r)} className="!p-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-fg text-sm">{r.name}</span>
-                  <span className="text-label text-muted flex-1 min-w-[14rem]">{r.waiting_text}</span>
-                  <button className={btn} onClick={() => void act("acc", () => call("followups.linkedin", { lead_id: r.lead_id, op: "accepted" }))}>They accepted</button>
-                  {r.withdraw_prompt && <button className={btn} onClick={() => { if (confirm("Withdraw this LinkedIn invitation yourself on LinkedIn, then press OK here to stop waiting.")) void act("wd", () => call("followups.linkedin", { lead_id: r.lead_id, op: "withdrawn" })); }}>I withdrew it</button>}
+              <section key={rowKey(r)} className="glass min-w-0 p-3" aria-label={`${r.name}, invitation waiting`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-words text-sm font-semibold text-fg">{r.name}</span>
+                  <span className="min-w-[14rem] flex-1 text-label text-muted">{r.waiting_text}</span>
+                  <Button className="!h-9" onClick={() => void act("acc", () => call("followups.linkedin", { lead_id: r.lead_id, op: "accepted" }))}>They accepted</Button>
+                  {r.withdraw_prompt && <Button className="!h-9" onClick={() => { if (confirm("Withdraw this LinkedIn invitation yourself on LinkedIn, then press OK here to stop waiting.")) void act("wd", () => call("followups.linkedin", { lead_id: r.lead_id, op: "withdrawn" })); }}>I withdrew it</Button>}
                 </div>
-              </GlassCard>
+              </section>
             ))}
           </div>
         </div>
@@ -277,14 +296,14 @@ export default function FollowUps() {
 
       {rows.stopped.length > 0 && (
         <div className="mt-6">
-          <h3 className="font-display text-sm font-semibold text-fg mb-2">Stopped ({rows.stopped.length})</h3>
-          <div className="space-y-1">
+          <h3 className="mb-2 text-sm font-semibold text-fg">Stopped ({rows.stopped.length})</h3>
+          <div className="flex flex-col gap-2">
             {rows.stopped.map((r) => (
-              <div key={rowKey(r)} className="text-sm text-fg2 flex gap-2 flex-wrap items-center">
-                <span className="font-medium text-fg">{r.name}</span><span className="text-label text-muted">{CH[r.channel]}</span>
-                <Link to={`/outreach/${r.campaign_id}`} className="text-label text-primary hover:underline">{r.campaign_name}</Link>
-                <span className="text-amber-300">{STOP_TEXT[r.stopped_reason ?? "replied"]}</span>
-                {r.stopped_reason === "replied" && r.by_hand && <button className={btn} onClick={() => void act("undo", () => call("followups.replied", { lead_id: r.lead_id, undo: true }))}>Undo "replied"</button>}
+              <div key={rowKey(r)} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg2">
+                <span className="min-w-0 break-words font-medium text-fg">{r.name}</span><span className="text-label text-muted">{CH[r.channel]}</span>
+                <Link to={`/outreach/${r.campaign_id}`} className="min-w-0 break-words text-label text-primary hover:underline">{r.campaign_name}</Link>
+                <span className="text-amber">{STOP_TEXT[r.stopped_reason ?? "replied"]}</span>
+                {r.stopped_reason === "replied" && r.by_hand && <Button className="!h-9" onClick={() => void act("undo", () => call("followups.replied", { lead_id: r.lead_id, undo: true }))}>Undo "replied"</Button>}
               </div>
             ))}
           </div>

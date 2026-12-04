@@ -1850,6 +1850,17 @@ async function sqlTodayCase(action: import("./lib/sql/today.ts").TodayAction, pa
   }
 }
 
+// P3 run I: the Lead tracker's actions (SQL only): the list (read only), one lead for the side panel (read only) and the reply status.
+async function sqlTrackerCase(action: import("./lib/sql/tracker.ts").TrackerAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, tracker] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/tracker.ts")]);
+  try {
+    return ok(await withTx((tx) => tracker.runTrackerAction(tx, action, (params ?? {}) as Record<string, unknown>, { cache: true })));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
 // P2 chunk 3: the lead and Prospects actions on Postgres, the same way (only when DATA_BACKEND=sql).
 async function sqlLeadCase(action: import("./lib/sql/leads.ts").LeadAction, params: unknown) {
   const [{ withTx }, { CampaignError }, leads] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leads.ts")]);
@@ -5434,6 +5445,12 @@ export const handler: Handler = async (event) => {
       case "outreach.menu.counts":
       case "outreach.stats":
         if (sqlBackend()) return sqlTodayCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.tracker.list":
+      case "outreach.tracker.lead":
+      case "outreach.lead.reply_status":
+        // P3 run I: new actions, SQL only. On Blobs they answer exactly as the default case does today.
+        if (sqlBackend()) return sqlTrackerCase(action, params);
         return fail(400, `Unknown action: ${action}`);
       case "outreach.campaign.archive":
       case "outreach.campaign.unarchive":

@@ -125,10 +125,29 @@ export async function refreshForLeads(q: Q, o: { leadIds?: Array<string | null |
   return refreshFollowUps(q, [...ids], now);
 }
 
+/** A Not now lead's Check back row (Email tab): due on its check-back date, never counted as stopped. */
+async function checkBackRows(q: Q, today: string): Promise<Array<FollowRow & Row>> {
+  const found = await q`select l.id, l.campaign_id, l.name, l.data->>'check_back_on' as due, c.name as campaign_name
+    from leads l left join campaigns c on c.id = l.campaign_id
+    where l.merged_into is null and not l.excluded and not l.do_not_contact and l.stop_state = 'replied'
+      and l.data->>'reply_status' = 'not_now' and l.data->>'check_back_on' ~ '^\\d{4}-\\d{2}-\\d{2}$'`;
+  return found.map((l) => {
+    const due = String(l.due);
+    return {
+      lead_id: l.id as string, campaign_id: String(l.campaign_id ?? ""), name: String(l.name ?? l.id), channel: "email", step_key: "check_back", step_label: "Check back", position: 0,
+      due_date: due, bucket: bucketOf(due, today), days_late: Math.max(0, daysBetween(due, today)), last_sent_at: null, text: "", review_status: null, moved: false,
+      can_mark: false, check_back: true, by_hand: false, campaign_name: (l.campaign_name as string | null) ?? String(l.campaign_id ?? ""), page_url: null,
+    } as FollowRow & Row;
+  });
+}
+
 async function list(q: Q, now: Date): Promise<Row> {
   const t0 = Date.now();
-  const { today, rows, settings } = await workOut(q, now);
-  await refreshFollowUps(q, undefined, now, rows);
+  const { today, rows: worked, settings } = await workOut(q, now);
+  await refreshFollowUps(q, undefined, now, worked);
+  // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
+  // follow_ups; they are added here for the list and the counts only.
+  const rows = [...worked, ...(await checkBackRows(q, today))];
   const live = rows.filter((x) => x.bucket !== "stopped");
   live.sort((a, b) => (a.bucket === "waiting" ? 1 : 0) - (b.bucket === "waiting" ? 1 : 0) || String(a.due_date ?? "9999").localeCompare(String(b.due_date ?? "9999")));
   const out = [...live, ...rows.filter((x) => x.bucket === "stopped")];

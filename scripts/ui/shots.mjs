@@ -68,7 +68,8 @@ async function tab(debugPort, { key, theme = "light", width = 1280 }) {
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `if (!sessionStorage.getItem("shots")) { localStorage.clear(); sessionStorage.setItem("shots","1");
       ${key ? `localStorage.setItem("agent_hq_api_key", ${JSON.stringify(key)});` : ""}
-      localStorage.setItem("alcance_theme", ${JSON.stringify(theme)}); }`,
+      localStorage.setItem("alcance_theme", ${JSON.stringify(theme)});
+      for (const [k, v] of Object.entries(${process.env.SHOTS_STORE || "{}"})) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); }`,
   });
 
   /** Waits until no data call has been open for 1.5 s; returns ms from `since` to the last answer. */
@@ -160,8 +161,10 @@ try {
         const ms = await t.go(path);
         await sleep(500);
         // A first-visit pop-up (the key wizard) hides the screen: close it, as Esc does.
-        for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        if (!path.includes("lead=")) for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await sleep(400);
+        // SHOTS_CLICK="More filters": press the button with that text before the picture (a filter panel, say).
+        if (process.env.SHOTS_CLICK) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(process.env.SHOTS_CLICK)}))?.click()`); await sleep(600); }
         await t.shot(`${name}-${label}`);
         const overflow = await t.run(`document.documentElement.scrollWidth - window.innerWidth`);
         const failed = t.log.api.filter((a) => a.status >= 400).map((a) => `${a.action}:${a.status}`);

@@ -124,7 +124,7 @@ const group = <T extends Row>(rows: T[], key: (r: T) => unknown) => {
 };
 
 /** The Prospects rows for some leads, built exactly as outreach.prospects.list builds them today. */
-async function prospectRows(sql: Q, leadRows: Row[]): Promise<Row[]> {
+export async function prospectRows(sql: Q, leadRows: Row[]): Promise<Row[]> {
   if (!leadRows.length) return [];
   const leads = leadRows.map(leadRecord);
   const ids = leads.map((l) => l.id as string);

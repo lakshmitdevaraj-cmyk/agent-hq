@@ -101,7 +101,7 @@ export async function screenshot(sql: Q, params: Row): Promise<Row> {
 
 // ── One email edit (F16) ───────────────────────────────────────────────────
 
-type EmailResult = { email: string | null; email_source: "manual"; email_manual_at: string; drafts_updated: number; drafts_removed?: number; warning: string | null };
+type EmailResult = { email: string | null; email_source: "manual"; email_manual_at: string; drafts_updated: number; drafts_removed?: number; warning: string | null; bounce_cleared?: boolean };
 
 /** Checks an address the way lead.set_email does; "" means clear. Throws the same refusals. */
 function checkedEmail(email: unknown): string {
@@ -139,8 +139,19 @@ async function writeEmail(sql: Q, lead: Row, next: string, now: Date): Promise<E
       data = case when data->>'original_to_email' is not null then data else data || jsonb_build_object('original_to_email', to_email) end
     where lead_id = ${lead.id as string} and status = 'drafted' and to_email is distinct from ${next}
     returning 1`;
-  const block = contactBlock(await contactsFor(sql, [next]), next, lead.campaign_id as string, { isTest: lead.is_test === true });
-  return { email: next, email_source: "manual", email_manual_at: at, drafts_updated: moved.length, warning: block ? `${block.message.replace(/^Skipped: /, "")}: drafting and sending will skip this address.` : null };
+  const contacts = await contactsFor(sql, [next]);
+  const block = contactBlock(contacts, next, lead.campaign_id as string, { isTest: lead.is_test === true });
+  // P3 run I: a different address is a new start for a bounced lead. Bounced is cleared when the new address is not itself on the
+  // bounced list (the old address stays listed); an address that is listed puts the lead back to Bounced. Replied and do-not-contact stay.
+  let bounceCleared = false;
+  if (emailKey(prev) !== emailKey(next)) {
+    if (contacts.bounced.has(emailKey(next) as string)) {
+      await sql`update leads set stop_state = 'bounced', stop_reason = coalesce(nullif(stop_reason, ''), 'bounced address'), stopped_at = coalesce(stopped_at, ${now}) where id = ${lead.id as string} and stop_state = 'none'`;
+    } else {
+      bounceCleared = (await sql`update leads set stop_state = 'none', stop_reason = null, stopped_at = null where id = ${lead.id as string} and stop_state = 'bounced' returning 1`).length > 0;
+    }
+  }
+  return { email: next, email_source: "manual", email_manual_at: at, drafts_updated: moved.length, warning: block ? `${block.message.replace(/^Skipped: /, "")}: drafting and sending will skip this address.` : null, ...(bounceCleared ? { bounce_cleared: true } : {}) };
 }
 
 /** outreach.lead.set_email: the same path as `update` with `email` (F16). */

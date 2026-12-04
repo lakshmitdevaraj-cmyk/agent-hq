@@ -18,7 +18,7 @@ import { MENU } from "@/lib/nav";
 const ICONS: Record<(typeof MENU)[number]["to"], LucideIcon> = {
   "/": Sun,
   "/outreach": Send,
-  "/prospects": Contact,
+  "/leads": Contact,
   "/followups": CalendarClock,
   "/inbox": InboxIcon,
   "/analytics": BarChart3,

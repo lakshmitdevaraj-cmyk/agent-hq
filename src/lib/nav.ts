@@ -3,7 +3,7 @@
 export const MENU = [
   { to: "/", label: "Today" },
   { to: "/outreach", label: "Outreach" },
-  { to: "/prospects", label: "Prospects" },
+  { to: "/leads", label: "Lead tracker" },
   { to: "/followups", label: "Follow-ups" },
   { to: "/inbox", label: "Inbox" },
   { to: "/analytics", label: "Analytics" },
@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
 /** Screens that moved under Settings. Removed screens are not listed: their addresses fall through to Today. */
 export const REDIRECTS: Record<string, string> = {
   "/activity": "/settings/history",
+  "/prospects": "/leads", // renamed Lead tracker (run I)
   "/forms": "/settings/forms",
 };
 
@@ -32,7 +33,7 @@ export const searchable = (q: string) => q.trim().length >= 2;
 
 export function searchPath(hit: { kind: "lead" | "campaign"; id: string; campaign_id?: string | null }): string {
   const id = encodeURIComponent(hit.id);
-  return hit.kind === "lead" ? `/prospects?lead=${id}` : `/outreach/${id}`;
+  return hit.kind === "lead" ? `/leads?lead=${id}` : `/outreach/${id}`;
 }
 
 /** The second line of a lead hit: whatever tells two similar businesses apart. */

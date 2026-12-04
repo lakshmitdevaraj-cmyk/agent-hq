@@ -1,11 +1,11 @@
-// P3 run G: the 7-item menu (N1–N7), where the old addresses go, and what the header search opens.
+// P3 run G (run I: Prospects became Lead tracker at /leads): the 7-item menu (N1–N7), where the old addresses go, and what the header search opens.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MENU, REDIRECTS, SETTINGS_SECTIONS, redirectFor, searchPath, searchable, leadLine } from "../../../src/lib/nav.ts";
 
 test("the menu is the seven items, in order", () => {
-  assert.deepEqual(MENU.map((m) => m.label), ["Today", "Outreach", "Prospects", "Follow-ups", "Inbox", "Analytics", "Settings"]);
-  assert.deepEqual(MENU.map((m) => m.to), ["/", "/outreach", "/prospects", "/followups", "/inbox", "/analytics", "/settings"]);
+  assert.deepEqual(MENU.map((m) => m.label), ["Today", "Outreach", "Lead tracker", "Follow-ups", "Inbox", "Analytics", "Settings"]);
+  assert.deepEqual(MENU.map((m) => m.to), ["/", "/outreach", "/leads", "/followups", "/inbox", "/analytics", "/settings"]);
 });
 
 test("removed screens are not in the menu, the redirects or the Settings sections", () => {
@@ -29,7 +29,7 @@ test("search waits for two characters", () => {
 });
 
 test("a search hit opens the lead, a campaign hit opens the campaign; ids are encoded", () => {
-  assert.equal(searchPath({ kind: "lead", id: "l 1&x", campaign_id: "c1" }), "/prospects?lead=l%201%26x");
+  assert.equal(searchPath({ kind: "lead", id: "l 1&x", campaign_id: "c1" }), "/leads?lead=l%201%26x");
   assert.equal(searchPath({ kind: "campaign", id: "c/1" }), "/outreach/c%2F1");
 });
 

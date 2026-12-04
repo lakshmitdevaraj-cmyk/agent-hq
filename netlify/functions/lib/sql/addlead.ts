@@ -169,15 +169,18 @@ export async function findDuplicates(sql: Q, rows: Row[]): Promise<Array<DupMatc
 
 // ── Adding ─────────────────────────────────────────────────────────────────
 
-export const ADD_FORMATS = ["single", "paste", "csv"] as const;
+// Run I: "rows" = rows the page already split and mapped (the CSV column mapping); `dry_run: true` checks everything and adds nothing (the preview).
+export const ADD_FORMATS = ["single", "paste", "csv", "rows"] as const;
 const MAX_ROWS = 500;
 
 /** outreach.leads.add (A1). The caller passes a transaction: every row of one request is added together or not at all. */
-export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }): Promise<{ added: Row[]; duplicates: Row[]; refused: Row[] }> {
+export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }): Promise<{ added: Row[]; duplicates: Row[]; refused: Row[]; dry_run?: boolean }> {
   const { campaign_id, format } = params;
   if (typeof campaign_id !== "string" || !campaign_id) fail(400, "campaign_id required");
   if (!(ADD_FORMATS as readonly unknown[]).includes(format)) fail(400, `format must be one of: ${ADD_FORMATS.join(", ")}`);
-  const raw: Row[] = format === "single" ? (params.lead && typeof params.lead === "object" ? [params.lead as Row] : []) : format === "paste" ? parsePaste(String(params.text ?? "")) : parseCsv(String(params.text ?? ""));
+  const raw: Row[] = format === "single" ? (params.lead && typeof params.lead === "object" ? [params.lead as Row] : [])
+    : format === "rows" ? (Array.isArray(params.rows) ? (params.rows as unknown[]).filter((r): r is Row => !!r && typeof r === "object" && !Array.isArray(r)) : [])
+    : format === "paste" ? parsePaste(String(params.text ?? "")) : parseCsv(String(params.text ?? ""));
   if (!raw.length) fail(400, "nothing to add");
   if (raw.length > MAX_ROWS) fail(400, `at most ${MAX_ROWS} leads at a time`);
   const [camp] = await sql`select id from campaigns where id = ${campaign_id as string}`;
@@ -212,6 +215,7 @@ export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }
     toAdd.push({ i, row, keys });
   });
 
+  if (params.dry_run === true) return { added: toAdd.map(({ i, row }) => ({ row: i, name: row.name, email: row.email, phone: row.phone, website: row.website })), duplicates, refused, dry_run: true } as never;
   const added: Row[] = [];
   const now = new Date();
   for (const { row, keys } of toAdd) {

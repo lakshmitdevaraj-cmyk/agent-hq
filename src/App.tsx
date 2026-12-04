@@ -32,8 +32,9 @@ export default function App() {
 
 /** Old addresses of screens that moved go to their new place; anything else unknown goes to Today. */
 function Elsewhere() {
-  const { pathname } = useLocation();
-  return <Navigate to={redirectFor(pathname) ?? "/"} replace />;
+  const { pathname, search } = useLocation();
+  const to = redirectFor(pathname);
+  return <Navigate to={to ? `${to}${search}` : "/"} replace />; // the query goes along: /prospects?lead=<id> still opens the lead
 }
 
 function Shell() {
@@ -51,7 +52,7 @@ function Shell() {
               <Route path="/" element={<Today />} />
               <Route path="/outreach" element={<Outreach />} />
               <Route path="/outreach/:id" element={<CampaignDetail />} />
-              <Route path="/prospects" element={<Prospects />} />
+              <Route path="/leads" element={<Prospects />} />
               <Route path="/followups" element={<FollowUps />} />
               <Route path="/inbox" element={<Inbox />} />
               <Route path="/analytics" element={<Analytics />} />
