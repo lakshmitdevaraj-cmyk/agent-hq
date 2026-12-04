@@ -395,3 +395,5 @@ Done at `30b1d40` (pushed): Prospects became **Lead tracker** (`/leads`; `/prosp
 `scripts/ui/shots.mjs` now takes `SHOTS_STORE` (JSON of localStorage values) and `SHOTS_CLICK` (button text to press), and keeps a side panel open for `?lead=` paths.
 
 Next: run J (S6 Inbox Replies with "Mark handled" as the four reply-status buttons, S6b Sent, S7 Analytics: split replies into interested / not now / do not contact), new session.
+
+**Run I full suite (InstaBox, at `30b1d40`):** 669/670 in 38 min 17 s. The 1 failure was a test pinned to the old social count (`today-sql` follow-ups due/overdue); the test now puts its social follow-up on a lead with no email left, 28/28.

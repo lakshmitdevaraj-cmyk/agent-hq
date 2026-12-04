@@ -155,9 +155,11 @@ describe("outreach.today (S1)", () => {
   test("follow-ups: due and overdue are counted apart", () => inTx(async (tx) => {
     const camp = await fixture(tx);
     const base = await t.runTodayAction(tx, "outreach.today", { day: DAY }, deps);
+    // The social follow-up goes on a lead with no email left to go: a lead still in its email sequence is not counted on social.
+    await tx`insert into leads (id, campaign_id, name, email, email_key, created_at) values ('h-l-social', ${camp.id}, 'Sample Social Plumbing', null, null, now())`;
     await tx`insert into follow_ups (lead_id, channel, campaign_id, step_key, position, due_date) values
       ('h-l-ready', 'email', ${camp.id}, 'follow_up', 2, current_date - 5),
-      ('h-l-check', 'facebook', ${camp.id}, 'follow_up', 2, (now() at time zone settings_time_zone())::date)`;
+      ('h-l-social', 'facebook', ${camp.id}, 'follow_up', 2, (now() at time zone settings_time_zone())::date)`;
     const r = await t.runTodayAction(tx, "outreach.today", { day: DAY }, deps);
     assert.equal(r.followups.email_due - base.followups.email_due, 1);
     assert.equal(r.followups.social_due - base.followups.social_due, 1);
