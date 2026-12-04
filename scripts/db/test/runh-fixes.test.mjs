@@ -156,9 +156,8 @@ describe("2. Today tiles", () => {
       assert.ok(!ids(g).includes("rf-pe-test") && !ids(g).includes("rf-pe-test2"), "test leads are in none of the groups");
       assert.ok(!ids(g).includes("rf-pe-arch"), "archived campaigns are in none of the groups");
     }
-    // No before/after count for Ready: the plan has a daily room, so on shared dev the real drafts and this fixture compete for it.
+    assert.equal(r.tiles.emails_ready - base.tiles.emails_ready, 1, "one Ready email, whatever the daily room (the count is not cut to the room)");
     assert.equal(r.tiles.emails_waiting_check - base.tiles.emails_waiting_check, 2, "the check one and the unchecked one");
-    assert.equal(r.tiles.emails_ready, r.plan.ready_count, "the tile is the plan's ready count");
     assert.equal(r.tiles.emails_waiting_check, r.plan.not_ready_count);
   }));
 
@@ -212,6 +211,23 @@ describe("2. Today tiles", () => {
     const r = await tiles(tx);
     for (const k of ["email_due", "social_due", "overdue"]) assert.ok(k in r.followups, k);
     assert.ok(r.social.by_channel.facebook);
+  }));
+});
+
+describe("2b. migration 0025: plan_send itself skips test leads and counts every eligible email", () => {
+  test("plan_send leaves out a test lead's Ready email, and `eligible` is not cut to the daily room", () => inTx(async (tx) => {
+    const cp = await camp(tx);
+    await tx`insert into outreach_settings (key, data) values ('settings', ${tx.json({ daily_send_limit: 1, time_zone: "America/Chicago" })})
+             on conflict (key) do update set data = outreach_settings.data || excluded.data`;
+    const run = async () => (await tx`select plan_send(${DAY}::date, '{}'::text[], ${cp.id}) as p`)[0].p;
+    assert.equal((await run()).eligible, 0, "an empty campaign: none");
+    for (const i of [1, 2, 3]) { await lead(tx, `rf-q-${i}`, cp.id); await email(tx, `rf-qe-${i}`, `rf-q-${i}`, cp.id, 1, "drafted", { review: "ready" }); }
+    await lead(tx, "rf-q-t", cp.id, { is_test: true }); await email(tx, "rf-qe-t", "rf-q-t", cp.id, 1, "drafted", { review: "ready" });
+    const p = await run();
+    assert.equal(p.room, 1);
+    assert.equal(p.items.length, 1, "the list is still cut to the room");
+    assert.equal(p.eligible, 3, "all three real Ready emails count, not the test lead's, not only the one that fits today");
+    assert.ok(!p.items.some((i) => i.email_id === "rf-qe-t"));
   }));
 });
 

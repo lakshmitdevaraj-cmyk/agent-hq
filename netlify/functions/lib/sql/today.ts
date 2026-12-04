@@ -52,7 +52,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
 
   // The plan, by the same function planSend uses.
   const [{ pl }] = await q`select plan_send(${forDay}::date, ${deps.ownAddresses}::text[], null) as pl`;
-  const plan = pl as Row & { items: Array<Row> };
+  const plan = pl as Row & { items: Array<Row>; eligible?: number };
   const planned = plan.items ?? [];
   const names = planned.length
     ? await q`select e.id, l.name as business, l.is_test, c.name as campaign_name from emails e join leads l on l.id = e.lead_id left join campaigns c on c.id = e.campaign_id where e.id = any(${planned.map((i) => String(i.email_id))})`
@@ -168,7 +168,8 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     followups: { email_due: fu.email_due as number, social_due: fu.social_due as number, overdue: fu.overdue as number },
     tiles: {
       replies_to_answer: rep.n as number,
-      emails_ready: ready.length,
+      // Every Ready email that could go today (plan_send's `eligible`, since migration 0025), not only the ones that fit the daily room.
+      emails_ready: typeof plan.eligible === "number" ? plan.eligible : ready.length,
       emails_waiting_check: total("not_ready"),
       email_followups_due: fu.email_due as number,
       email_followups_late: fu.email_late as number,
