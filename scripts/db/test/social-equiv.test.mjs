@@ -71,7 +71,8 @@ describe("chunk 8 follow-ups, social and touches: old vs new", { skip }, () => {
       for (const h of r.known) tally(why, h.why);
       if (!r.same) bad.push(`${key(o)}: ${describeDiff(r)}`);
     }
-    for (const k of newBy.keys()) {
+    for (const [k, row] of newBy) {
+      if (row.whole === true && row.step_label === "First message") { tally(why, "run I fixes: a Ready first social message is listed as due (the badge already counted it)"); continue; }
       const lead = leads.get(k.split("/")[0]);
       if (lead?.stop_state !== "none") tally(why, "F8: a stopped row the old rules did not see"); else bad.push(`${k} only on SQL`);
     }
