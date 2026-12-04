@@ -387,3 +387,11 @@ Next: run I (S4 Prospects, S5 Follow-ups, S0 search lists), in a new session.
 ## Run H fixes (4 Dec 2026)
 
 Done at `5bed9f8` (pushed): archived campaigns refuse `outreach.emails.send` (409 `campaign_archived`); four Today tiles (`tiles` in `outreach.today`; "Emails ready to send" = `plan_send.eligible`); Outreach page: eight tiles from `outreach.stats` (read only), key banner names the missing key, old subtitle and Teach button removed; migration 0025 (`plan_send` skips test leads, adds `eligible`) applied on `dev`. Tests `runh-fixes.test.mjs` (db 13, ui 7). Full suite on InstaBox 587/587 before 0025, 587/588 after (send-sql test 5 expectation, fixed, file re-run 19/19; no third full run). Report `p3-reports/runH-fixes-report.md`, screens `runH-fixes-screens/`. Next: run I, in a new session. P5: apply 0025 to production.
+
+## Run I: Lead tracker, reply sorting, Follow-ups (4 Dec 2026)
+
+Done at `30b1d40` (pushed): Prospects became **Lead tracker** (`/leads`; `/prospects` redirects). `outreach.tracker.list` / `outreach.tracker.lead` (read only) and `outreach.lead.reply_status` (drafts scope) in `lib/sql/tracker.ts`: database filtering, one status per lead, offset paging, ids and all (export). Reply status in `leads.data` (`reply_status`, `check_back_on`) plus the existing stop columns; polite no's are opt-outs (`lib/replysort.ts`, used in `lib/sql/replies.ts`); changing a bounced lead's email to an unlisted address clears Bounced (`lib/sql/leads.ts`); `followCounts` in `lib/sql/today.ts` feeds the menu badge and Today; Check back rows on Follow-ups; `outreach.leads.add` takes `rows` and `dry_run` (Add lead preview). No migration. Baseline full suite 588/588 (36 min); final full suite result in `p3-reports/runI-report.md`. Report `p3-reports/runI-report.md`, screens `runI-screens/`.
+
+`scripts/ui/shots.mjs` now takes `SHOTS_STORE` (JSON of localStorage values) and `SHOTS_CLICK` (button text to press), and keeps a side panel open for `?lead=` paths.
+
+Next: run J (S6 Inbox Replies with "Mark handled" as the four reply-status buttons, S6b Sent, S7 Analytics: split replies into interested / not now / do not contact), new session.

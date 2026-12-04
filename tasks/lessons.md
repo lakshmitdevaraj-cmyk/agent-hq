@@ -89,3 +89,9 @@
 ## 4 Dec (P3 run H fixes)
 - Cutting a list after a capped query loses slots: filtering test leads out of `plan_send`'s result left the room short, and a before/after count on shared `dev` came out -1. Filter inside the SQL function (migration), and when a rule changes a function's behaviour, grep the older tests for the behaviour they pinned (send-sql test 5) before the full suite finds it.
 - Do not apply a migration while a full suite is running against the same `dev`: wait for it, or the suite tests a moving target.
+
+## 4 Dec (P3 run I)
+- A test that searches shared `dev` data by a short text ("ri-c") also matches real leads: search for a text only the fixture can contain ("sample ri-c"), and filter by the fixture's campaign.
+- A filter the database cannot compute (the app's own "not a fit" is code) is worked out once from a slim read and passed to the query as ids, cached a short time; tests run without the cache, or a fixture would be served stale.
+- The screen script's Escape key (to close a first-visit pop-up) also closes a side panel opened by address: skip it for `?lead=` paths.
+- Two Sonnet sub-agents (page, Follow-ups) built to a brief file in one go with `tsc` and `vite build` clean; the screens still needed two fixes (column widths hid the Gap column; the tab title). Open every screen before accepting.
