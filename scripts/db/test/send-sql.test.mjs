@@ -186,14 +186,14 @@ describe("outreach.send.plan", () => {
     assert.equal((await tx`select count(*)::int as c from social_messages where lead_id = 's6-l-bou' and status = 'drafted'`)[0].c, 1);
   }));
 
-  test("5. an address already sent to from another campaign is not a new email 1; a test lead is exempt", () => withFx(async (tx) => {
+  test("5. an address already sent to from another campaign is not a new email 1; a test lead is left out of the plan (migration 0025)", () => withFx(async (tx) => {
     await em(tx, { id: "s6-o1", campaign_id: CID2, to_email: "shared@madeup-test.com", status: "sent", sent_at: "2027-03-01T12:00:00Z", msg: "msg-o1" });
     await em(tx, { id: "s6-o2", campaign_id: CID2, to_email: "shared-test@madeup-test.com", status: "sent", sent_at: "2027-03-01T12:00:00Z", msg: "msg-o2" });
     await em(tx, { id: "s6-dupaddr", to_email: "shared@madeup-test.com" });
-    const tst = await em(tx, { id: "s6-tst", to_email: "shared-test@madeup-test.com", lead: { is_test: true } });
+    await em(tx, { id: "s6-tst", to_email: "shared-test@madeup-test.com", lead: { is_test: true } });
     const fresh = await em(tx, { id: "s6-fresh" });
     const p = await plan(tx);
-    assert.deepEqual(ids(p).sort(), [fresh, tst].sort());
+    assert.deepEqual(ids(p).sort(), [fresh], "since 0025 plan_send leaves test leads out altogether (they used to be exempt from the already-sent rule)");
   }));
 
   test("6. R9: a US campaign with no postal address has no items and postal_address_missing is true", () => withFx(async (tx) => {
