@@ -120,3 +120,5 @@
 
 - 5 Dec (P3 run K, Neon limit): tests ran against the live project and used 4.05 of 5 GB in 4 days → tests never run against the live project (guard + DB_PROJECT marker); every run prints its bytes; a read of a whole table in a test is a bug (empty the tables inside the rolled-back transaction or read counts/ids).
 - 5 Dec (P3 run K): a helper that deletes rows inside a rolled-back transaction takes row locks and deadlocked with files running beside it → such files run alone in the last phase.
+
+- 5 Dec (P4 runner check): a GitHub token that adds a file under `.github/workflows/` needs the separate **Workflows: Read and write** permission (Contents write gives a 403); dispatching a workflow only needs Actions write. InstaBox keys are per workspace, not per machine; limit them by permission (Machines Write, no Delete).

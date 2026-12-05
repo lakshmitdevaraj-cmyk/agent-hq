@@ -441,3 +441,6 @@ The 23 files in `runK-removal-list.md` are deleted (git history keeps them). `ts
 
 ## Later list
 - **Stop tests writing the shared settings row** (the settings lane of 22 files is the suite's long pole, about 18 min; this is what would get the full suite under 15 min). Alternative: one free Neon project per lane. Not now, Lakshmi's call, 5 Dec 2026.
+
+# P4: runners, backup writer, last fixes (from 5 Dec 2026, branch `rebuild/p3-screens`)
+Prompt `~/Documents/ShiftForge HQ/p4-reports/p4.md`; runner facts `runner-check-report.md`; plan `p4-plan.md` (written 5 Dec, **waiting for Lakshmi's go and her answers to its §6**). Nothing built, no migration, no outside call yet. Deadline: built and proven by 11 Dec; checkpoint 12 Dec. Order: A runner core, B wake chain (prove GitHub early, token expires ~12 Dec), C jobs, D Gemini writer, E no idle refreshing, F small fixes, G proof and report. Migrations proposed: 0027 `runner_jobs`, 0028 change number (sequence), 0029 `usage_daily`, 0030 `lead_screenshots`.
