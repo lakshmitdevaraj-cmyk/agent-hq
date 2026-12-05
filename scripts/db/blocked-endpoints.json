@@ -1,0 +1,6 @@
+{
+  "why": "SHA-256 of the endpoint id of every connection string of the old alcance project (dev, perf). Run K: no test or script may use that project.",
+  "hashes": [
+    "cfae2d62bac89ae0a5022989228f69c618b104f8bf3bbce88192677bbfc148c7"
+  ]
+}

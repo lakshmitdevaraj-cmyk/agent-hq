@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import dns from "node:dns";
 import tls from "node:tls";
 import postgres from "postgres";
+import { checkNotBlocked, checkMarker } from "./guard.mjs";
 
 // Workaround for one network: the home router's DNS refuses Neon database host names (as in the spike scripts).
 // Inside these scripts only, ask 1.1.1.1 (then 8.8.8.8) for *.neon.tech. No Mac setting changes. TLS still gets the real
@@ -32,16 +33,20 @@ function readEnv() {
 }
 
 /** One value from db/local/.env, for scripts that need something other than a connection string. Never print it. */
-export const localVar = (name) => readEnv()[name] ?? "";
+export const localVar = (name) => {
+  const env = readEnv(), v = env[name] ?? "";
+  if (/_URL$/.test(name) && v) { checkNotBlocked(v); checkMarker(env); } // run K: never the old project
+  return v;
+};
 
 /** The connection string for a branch ("dev" or "perf"). direct = no pooler (used for migrations and imports). */
 function urlFor(branch, direct) {
   const name = `${branch.toUpperCase()}_${direct ? "DIRECT" : "DATABASE"}_URL`;
-  const url = readEnv()[name];
+  const env = readEnv(), url = env[name];
   if (!url) throw new Error(`${name} is empty in db/local/.env`);
   // A bad value must not be echoed back, so it is checked here instead of by the driver.
   if (!/^postgres(ql)?:\/\//.test(url) || !URL.canParse(url)) throw new Error(`${name} does not look like a postgres:// connection string`);
-  return url;
+  checkMarker(env); return checkNotBlocked(url); // run K: never the old project
 }
 
 /** Host-derived facts that are safe to print. */
