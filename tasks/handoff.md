@@ -435,3 +435,9 @@ Next: one-file and one-lane runs with the byte counter, cut the heavy readers, t
 
 ## Run K finished (5 Dec 2026)
 Report `p3-reports/runK-report.md`. Suite on alcance-test: 825/825, 76.3 MB, 29 min 52 s (target 15 min not met: lock waits in the settings lane); run 1 had 2 deadlocks from my empty-world helper, fixed by running those two files alone. Screens done (72). Waiting on Lakshmi: yes/no to delete the files in `runK-removal-list.md`; whether to attack the suite time (second free Neon project per lane, or stop writing the shared settings row in tests). No more full suite runs without asking (data allowance of alcance-test is 5 GB a month too).
+
+## Run K: removals done (5 Dec 2026)
+The 23 files in `runK-removal-list.md` are deleted (git history keeps them). `tsc -b` clean, `vite build` clean, UI tests 101/101. No full suite run for this change.
+
+## Later list
+- **Stop tests writing the shared settings row** (the settings lane of 22 files is the suite's long pole, about 18 min; this is what would get the full suite under 15 min). Alternative: one free Neon project per lane. Not now, Lakshmi's call, 5 Dec 2026.
