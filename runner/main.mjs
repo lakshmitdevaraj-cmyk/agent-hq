@@ -2,6 +2,7 @@
 //   node runner/main.mjs --by instabox|github|mac [--until-empty]
 // Needs DATABASE_URL in the environment (never printed). Takes one job and stops, or with --until-empty keeps going until
 // none are queued. Prints only job ids, kinds, counts, timings and error codes (runner/log.ts).
+import { checkNotBlocked } from "../scripts/db/guard.mjs";
 import { db, closeDb } from "../netlify/functions/lib/db/client.ts";
 import { runOnce, runUntilEmpty } from "./run.ts";
 import { handlers } from "./kinds.ts";
@@ -10,6 +11,7 @@ const args = process.argv.slice(2);
 const by = args[args.indexOf("--by") + 1];
 if (!["instabox", "github", "mac"].includes(by)) { process.stderr.write("usage: node runner/main.mjs --by instabox|github|mac [--until-empty]\n"); process.exit(2); }
 try {
+  checkNotBlocked(process.env.DATABASE_URL ?? ""); // never the old "alcance" project, on any runner
   const o = { by, handlers };
   if (args.includes("--until-empty")) await runUntilEmpty(db(), o); else await runOnce(db(), o);
 } catch (e) {
