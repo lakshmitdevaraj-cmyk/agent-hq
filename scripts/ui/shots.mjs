@@ -156,7 +156,7 @@ try {
   } else {
     for (const spec of rest) {
       const [name, path] = [spec.slice(0, spec.indexOf("=")), spec.slice(spec.indexOf("=") + 1)];
-      for (const [label, theme, width] of [["light", "light", 1280], ["dark", "dark", 1280], ["768", "light", 768]]) {
+      for (const [label, theme, width] of [["light", "light", 1280], ["dark", "dark", 1280], ["768", "light", 768], ["768-dark", "dark", 768]]) {
         const t = await tab(debugPort, { key, theme, width });
         const ms = await t.go(path);
         await sleep(500);
@@ -179,8 +179,9 @@ try {
         await t.shot(`${name}-${label}`);
         if (process.env.SHOTS_CALLS) console.log("  calls (ms from start): " + t.log.api.map((a) => `${a.action} ${a.end ? a.end - a.start : "?"}`).join(", "));
         const overflow = await t.run(`document.documentElement.scrollWidth - window.innerWidth`);
+        const demo = await t.run(`/\\bdemo\\b/i.test(document.body.innerText)`); // run K: no "demo" text left
         const failed = t.log.api.filter((a) => a.status >= 400).map((a) => `${a.action}:${a.status}`);
-        console.log(`${name} ${label}: data ${ms} ms, ${t.log.api.length} call(s)${failed.length ? ` FAILED [${failed.join(", ")}]` : ""}, sideways overflow ${overflow}px, exceptions ${t.log.errors}; title font [${await t.drawnWith("h1")}], menu font [${await t.drawnWith("nav a span")}], fonts requested [${families(t.log.fonts).join(", ")}], tab title "${await t.run("document.title")}"`);
+        console.log(`${name} ${label}: data ${ms} ms, ${t.log.api.length} call(s)${failed.length ? ` FAILED [${failed.join(", ")}]` : ""}, sideways overflow ${overflow}px, demo text ${demo}, exceptions ${t.log.errors}; title font [${await t.drawnWith("h1")}], menu font [${await t.drawnWith("nav a span")}], fonts requested [${families(t.log.fonts).join(", ")}], tab title "${await t.run("document.title")}"`);
         t.close();
       }
     }

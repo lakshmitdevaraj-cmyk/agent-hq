@@ -117,3 +117,6 @@
 - macOS `sed -i` needs an empty suffix and chokes on `\n`: edit with the Edit tool or Python, never `sed -i`.
 - Sub-agents built Settings sections (briefs in `p3-reports/runK-briefs/`); they reported the real field names of the server (`name`, `type`, `utm`) over the brief's guesses. Still open every screen before accepting.
 - The Agent hook rewrites each call: the first send is refused, re-send the hook's exact text once.
+
+- 5 Dec (P3 run K, Neon limit): tests ran against the live project and used 4.05 of 5 GB in 4 days → tests never run against the live project (guard + DB_PROJECT marker); every run prints its bytes; a read of a whole table in a test is a bug (empty the tables inside the rolled-back transaction or read counts/ids).
+- 5 Dec (P3 run K): a helper that deletes rows inside a rolled-back transaction takes row locks and deadlocked with files running beside it → such files run alone in the last phase.
