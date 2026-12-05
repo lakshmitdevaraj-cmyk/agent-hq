@@ -74,6 +74,16 @@ export async function progress(q: Q, id: string, p: { done: number; total: numbe
   await q`update runner_jobs set progress_done = ${done}, progress_total = ${total}, progress_note = ${note}, heartbeat_at = now(), updated_at = now() where id = ${id}`;
 }
 
+/**
+ * A heartbeat with no other change. True while this runner still owns the job (same attempt, still running); false when another
+ * runner took it over, so the caller stops. A job must be touched at least every 3 minutes (STALE_MINUTES is 10): a runner that
+ * went quiet inside a long Apify or website call would otherwise be replaced, and the work (and Apify credit) done twice.
+ */
+export async function touch(q: Q, id: string, attempts: number): Promise<boolean> {
+  const r = await q`update runner_jobs set heartbeat_at = now() where id = ${id} and status = 'running' and attempts = ${attempts} returning id`;
+  return r.length === 1;
+}
+
 export async function finish(q: Q, id: string): Promise<void> {
   await q`update runner_jobs set status = 'done', finished_at = now(), updated_at = now(), error = null where id = ${id}`;
 }

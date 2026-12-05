@@ -226,7 +226,7 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
   }
   if (changed) {
     const at = (head.db_now instanceof Date ? head.db_now : new Date(String(head.db_now))).toISOString();
-    await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp, contacts: contactsSig })}) on conflict (key) do update set data = excluded.data`;
+    await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp, contacts: contactsSig })}) on conflict (key) do update set data = excluded.data where outreach_settings.data is distinct from excluded.data`;
   }
   // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
   // follow_ups; they are added here for the list and the counts only.

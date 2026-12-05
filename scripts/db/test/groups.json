@@ -6,6 +6,7 @@
     "scripts/db/test/clicks-sql.test.mjs",
     "scripts/db/test/data-sql.test.mjs",
     "scripts/db/test/forms-sql.test.mjs",
+    "scripts/db/test/p4-change-number.test.mjs",
     "scripts/db/test/p4-runner-race.test.mjs",
     "scripts/db/test/prompt-names.test.mjs",
     "scripts/db/test/removals.test.mjs",

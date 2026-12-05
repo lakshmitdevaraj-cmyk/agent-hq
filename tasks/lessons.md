@@ -122,3 +122,6 @@
 - 5 Dec (P3 run K): a helper that deletes rows inside a rolled-back transaction takes row locks and deadlocked with files running beside it → such files run alone in the last phase.
 
 - 5 Dec (P4 runner check): a GitHub token that adds a file under `.github/workflows/` needs the separate **Workflows: Read and write** permission (Contents write gives a 403); dispatching a workflow only needs Actions write. InstaBox keys are per workspace, not per machine; limit them by permission (Machines Write, no Delete).
+
+- 5 Dec (P4): the change number is ONE global sequence, so a test that asserts "unchanged" must run alone (it is in `groups.json` serial); files running beside it bump it with their own (rolled-back) writes. Inside one test transaction `now()` is frozen: use `now() - make_interval(...)` to age a row and compare against `now()` in the same transaction; on this link each query takes ~0.5 s, so a timer-driven write in a test queues behind the test's own queries.
+- 5 Dec (P4, Lakshmi): a job must write its heartbeat at least every 3 minutes even inside one long Apify/website call (the runner's own timer does it while a handler runs; never when idle), or another runner takes it over after 10 minutes and the work and Apify credit are doubled.

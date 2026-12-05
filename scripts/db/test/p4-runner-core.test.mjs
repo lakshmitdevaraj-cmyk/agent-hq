@@ -217,6 +217,41 @@ describe("runner loop", () => {
   });
 });
 
+describe("heartbeat", () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  test("a handler stuck in one long call with no progress still keeps its heartbeat fresh", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      const j = await rj.enqueue(tx, { kind: K, payload: {} });
+      let fresh, txNow;
+      const res = await rn.runOnce(tx, { by: "mac", kinds: [K], out: () => {}, heartbeatMs: 300, handlers: { [K]: async (ctx) => {
+        await tx`update runner_jobs set heartbeat_at = now() - make_interval(mins => 9) where id = ${ctx.job.id}`;   // looks dead
+        await sleep(3000);                                  // one long outside call, no progress written
+        [{ h: fresh, n: txNow }] = await tx`select heartbeat_at as h, now() as n from runner_jobs where id = ${j.id}`;
+      } } });
+      assert.equal(res.status, "done");
+      assert.ok(txNow.getTime() - fresh.getTime() < 60_000, "heartbeat was written again while the handler was only waiting");
+      assert.equal(await rj.claim(tx, { by: "github", kinds: [K] }), null);
+    });
+  });
+
+  test("the default beat is well inside the 10-minute limit (3 minutes at most)", () => { need(); assert.ok(rn.HEARTBEAT_MS <= 3 * 60_000 && rn.HEARTBEAT_MS > 0); assert.ok(rj.STALE_MINUTES >= 10); });
+
+  test("if another runner took the job over, this one stops writing to it and does not finish it", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      const j = await rj.enqueue(tx, { kind: K, payload: {} });
+      const res = await rn.runOnce(tx, { by: "mac", kinds: [K], out: () => {}, heartbeatMs: 40, handlers: { [K]: async (ctx) => {
+        await tx`update runner_jobs set attempts = attempts + 1, taken_by = 'github' where id = ${ctx.job.id}`;   // a takeover
+        await sleep(300);
+      } } });
+      assert.equal(res.status, "lost");
+      const r = await row(tx, j.id);
+      assert.equal(r.status, "running"); assert.equal(r.taken_by, "github");
+    });
+  });
+});
+
 describe("log safety rule", () => {
   test("the scanner catches each kind of leak (the bad case is refused)", () => {
     need();
