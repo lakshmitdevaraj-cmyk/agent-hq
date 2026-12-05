@@ -16,6 +16,8 @@ export type WakeDeps = { fetch?: typeof fetch; env?: WakeEnv };
 export const IBX_BASE = "https://api.instabox.sh";
 /** A job still queued after this long gets the GitHub backup. */
 export const BACKUP_AFTER_MINUTES = 2;
+/** At most this many GitHub dispatches in any hour, whatever is queued: Actions minutes cannot be burnt by a loop. */
+export const MAX_DISPATCH_PER_HOUR = 10;
 const WORKFLOW = "runner.yml";
 const SAFE_DIR = /^[~/A-Za-z0-9._-]{1,80}$/;
 
@@ -57,10 +59,12 @@ async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | 
 async function dispatchGithub(q: Q, id: string, d: WakeDeps, afterMinutes: number): Promise<"dispatched" | "not_configured" | "skipped"> {
   const env = envOf(d), token = env.GITHUB_DISPATCH_TOKEN, repo = env.GITHUB_REPO;
   if (!token || !repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return "not_configured";
-  // One update decides who dispatches: only a job still queued, with no dispatch yet (or a failed one older than 2 minutes).
+  // One update decides who dispatches. Only a job still queued, ONCE per job (a failed dispatch is not repeated: it may have gone
+  // through), and no more than MAX_DISPATCH_PER_HOUR in the last hour across all jobs.
   const got = await q`update runner_jobs set wake_state = wake_state || ${q.json({ github: { ok: null, at: new Date().toISOString() } } as never)}, updated_at = now()
     where id = ${id} and status = 'queued' and created_at <= now() - make_interval(mins => ${afterMinutes})
-      and (wake_state->'github' is null or ((wake_state->'github'->>'ok') = 'false' and (wake_state->'github'->>'at')::timestamptz <= now() - make_interval(mins => ${BACKUP_AFTER_MINUTES})))
+      and wake_state->'github' is null
+      and (select count(*) from runner_jobs where (wake_state->'github'->>'at')::timestamptz > now() - interval '1 hour') < ${MAX_DISPATCH_PER_HOUR}
     returning id`;
   if (got.length === 0) return "skipped";
   let status = 0;

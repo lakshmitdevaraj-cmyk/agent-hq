@@ -2007,6 +2007,17 @@ async function sqlFormCase(action: string, params: unknown) {
   }
 }
 
+// P4 part B: the runner job actions (enqueue, jobs, resume), SQL only. The handler's key check and scope check have already run.
+async function sqlRunnerCase(action: import("./lib/sql/runneractions.ts").RunnerAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, ra] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/runneractions.ts")]);
+  try {
+    return ok(await withTx((tx) => ra.runRunnerAction(tx, action, (params ?? {}) as Record<string, unknown>)));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+
 // P2 chunk 11: activity, paused jobs, analytics, data moves and Lakshmi's approvals on Postgres (only when DATA_BACKEND=sql).
 // approval.create is master only (lib/sql/access.ts): the Alcance client's send and markReady need one.
 async function sqlRestCase(action: string, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
@@ -3884,6 +3895,13 @@ export const handler: Handler = async (event) => {
         if (!campaign_id || !lead_id || !channel) return fail(400, "campaign_id, lead_id and channel required");
         await store(OUTREACH_SOCIAL).delete(socialKey(campaign_id, lead_id, channel));
         return ok({ deleted: true });
+      }
+
+      case "outreach.runner.enqueue":
+      case "outreach.runner.jobs":
+      case "outreach.runner.resume": {
+        if (!sqlBackend()) return fail(501, "Runner jobs need the database backend.");
+        return sqlRunnerCase(action as import("./lib/sql/runneractions.ts").RunnerAction, params); // P4 part B
       }
 
       case "outreach.job.resume": {

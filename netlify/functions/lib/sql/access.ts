@@ -41,6 +41,7 @@ const READ = new Set([
 const SEND = new Set([
   "outreach.emails.send", "outreach.reply.send", "outreach.webhook.test", "outreach.campaign.run", "outreach.campaign.sync",
   "outreach.leads.enrich_one", "outreach.leads.check_site", "outreach.browsercheck.start",
+  "outreach.runner.enqueue", // P4: adding a job wakes a runner and can spend (Apify, Gemini): a key that can send, not a drafts key
 ]);
 /** Keys, Settings, data moves, webhooks' secrets and deleting whole campaigns or leads: the master key only. */
 const MASTER = new Set([

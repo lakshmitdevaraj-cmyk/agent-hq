@@ -113,7 +113,7 @@ describe("wake chain, app side", () => {
     });
   });
 
-  test("a failed dispatch is recorded and tried again only after another 2 minutes; the answer carries no key", async () => {
+  test("a failed dispatch is recorded and never repeated (it may have gone through); the answer carries no key", async () => {
     need();
     await n.callWrite(async (tx) => {
       const j = await job(tx);
@@ -123,9 +123,8 @@ describe("wake chain, app side", () => {
       const ws = (await wake(tx, j.id)).wake_state;
       assert.equal(ws.github.ok, false); assert.equal(ws.github.status, 422);
       assert.equal(JSON.stringify(ws).includes(GH_TOKEN), false);
-      assert.deepEqual(await w.watchJobs(tx, [j.id], { fetch: f.fetch, env: ENV }), { dispatched: 0 }, "not again at once");
-      await tx`update runner_jobs set wake_state = jsonb_set(wake_state, '{github,at}', to_jsonb(now() - interval '3 minutes')) where id = ${j.id}`;
-      assert.deepEqual(await w.watchJobs(tx, [j.id], { fetch: f.fetch, env: ENV }), { dispatched: 1 });
+      await tx`update runner_jobs set wake_state = jsonb_set(wake_state, '{github,at}', to_jsonb(now() - interval '3 hours')) where id = ${j.id}`;
+      assert.deepEqual(await w.watchJobs(tx, [j.id], { fetch: f.fetch, env: ENV }), { dispatched: 0 }, "once per job, however long ago");
     });
   });
 
