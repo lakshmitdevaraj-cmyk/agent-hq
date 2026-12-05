@@ -20,10 +20,18 @@ mkdirSync(out, { recursive: true });
 
 const all = ["scripts/db/test", "scripts/ui/test"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => `${d}/${f}`));
 const files = args.length ? args.map((a) => a.replace(/^\.\//, "")) : all;
-const serialSet = new Set(JSON.parse(readFileSync(join(root, "scripts/db/test/groups.json"), "utf8")).serial);
+const cfg = JSON.parse(readFileSync(join(root, "scripts/db/test/groups.json"), "utf8"));
+const serialSet = new Set(cfg.serial);
+const laneOf = new Map(Object.entries(cfg.lanes ?? {}).flatMap(([n, fs]) => fs.map((f) => [f, n])));
 const groups = sequential
   ? [{ name: "sequential", files, concurrency: 1 }]
-  : [{ name: "parallel", files: files.filter((f) => !serialSet.has(f)), concurrency: width }, { name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }];
+  : [
+    // phase 1 (at the same time): the free files wide, and one serial lane per hot shared row
+    [{ name: "parallel", files: files.filter((f) => !serialSet.has(f) && !laneOf.has(f)), concurrency: width },
+      ...Object.keys(cfg.lanes ?? {}).map((n) => ({ name: `lane-${n}`, files: files.filter((f) => laneOf.get(f) === n), concurrency: 1 }))],
+    // phase 2: files that commit rows
+    [{ name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }],
+  ];
 
 const preload = join(root, "scripts/db/test/quiet.mjs");
 const run = (g) => new Promise((done) => {
@@ -46,7 +54,7 @@ const run = (g) => new Promise((done) => {
 
 const t0 = Date.now();
 const results = [];
-for (const g of groups) results.push(await run(g)); // one phase after the other
+for (const phase of sequential ? groups.map((g) => [g]) : groups) results.push(...await Promise.all(phase.map(run))); // phases one after the other, a phase's groups together
 const mins = (ms) => `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
 const failed = results.flatMap((r) => r.failed);

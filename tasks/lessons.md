@@ -109,3 +109,11 @@
 - A rolled-back test run never leaves the `follow_ups_refresh` marker: time the "nothing changed" list as a second list in the same transaction.
 - Native `window.confirm` cannot be screenshotted over CDP: show the confirm's text in the report instead (`confirmText` in `src/lib/inbox.ts`).
 - The ~17 s lead panel is not the panel's SQL (2 statements, 1.6 s here): the page fires 5 calls at once and each opens its own database connection (see the run J report).
+
+## 5 Dec (P3 run K)
+- **Testing while building:** run only the area's files (`node --test scripts/db/test/<file>`), never the whole suite. The whole suite runs once, at the end, on InstaBox: `node scripts/db/run-suite.mjs --parallel 6 --stats --out ~/kN` (two phases: rolled-back files side by side, then the files that commit rows one by one; log a few hundred KB). Expected time is in the run K report. Do not run dev tests on the Mac while a suite runs on InstaBox (shared `dev`).
+- **Where suite time goes:** no single slow test (the slowest is 2%); about 750 tests each wait on many Neon round trips in a row, and files ran one after another. The 612 MB log was stack traces carrying a whole bundle as a `data:` URL from expected network refusals: `scripts/db/test/quiet.mjs` caps every console line and drops those frames.
+- Files run side by side can deadlock on the same real rows (rolled-back transactions locking in opposite order): the harness now re-runs a call killed with 40P01 (up to 3 times). Tests that COMMIT rows are listed in `scripts/db/test/groups.json` and run alone, after the others.
+- macOS `sed -i` needs an empty suffix and chokes on `\n`: edit with the Edit tool or Python, never `sed -i`.
+- Sub-agents built Settings sections (briefs in `p3-reports/runK-briefs/`); they reported the real field names of the server (`name`, `type`, `utm`) over the brief's guesses. Still open every screen before accepting.
+- The Agent hook rewrites each call: the first send is refused, re-send the hook's exact text once.
