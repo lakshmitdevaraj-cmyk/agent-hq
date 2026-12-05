@@ -85,10 +85,10 @@ describe("F32 / F33 lead flags", () => {
 
   test("on dev: how many live leads each flag catches (for the report)", async () => {
     const { leadRecord } = await import("../../../netlify/functions/lib/sql/leads.ts");
-    const rows = await n.call((tx) => tx`select * from leads where merged_into is null and not is_test`);
+    const rows = await n.call((tx) => tx`select * from leads where merged_into is null and not is_test order by id limit 150`); // run K data budget: a sample of 150, not all live leads (the report line below says so)
     const counts = {};
     for (const r of rows) for (const f of ff.leadFlags(leadRecord(r))) counts[f.code] = (counts[f.code] ?? 0) + 1;
-    console.log(`flags on ${rows.length} live leads: ${JSON.stringify(counts)}`);
+    console.log(`flags on a sample of ${rows.length} live leads: ${JSON.stringify(counts)}`);
     assert.ok(rows.length > 0);
   });
 });
