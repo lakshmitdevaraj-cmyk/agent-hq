@@ -13,13 +13,17 @@ test("removed screens are not in the menu, the redirects or the Settings section
   for (const gone of ["tasks", "voice", "pages", "agents", "webhooks", "integrations", "office"]) {
     assert.ok(!all.some((p) => p.includes(gone)), `${gone} is still reachable`);
   }
+  for (const gone of ["office", "tasks", "voice", "pages"]) assert.equal(redirectFor(`/${gone}`), null, `/${gone} falls through to Today`);
 });
 
 test("Activity and Forms moved under Settings, and old addresses still land there", () => {
   assert.equal(redirectFor("/activity"), "/settings/history");
   assert.equal(redirectFor("/forms"), "/settings/forms");
   assert.equal(redirectFor("/forms/sample-form"), "/settings/forms/sample-form");
-  assert.equal(redirectFor("/webhooks"), null, "a removed screen has no page of its own: it falls through to Today");
+  assert.equal(redirectFor("/webhooks"), "/settings/connections", "the webhooks page became Connections");
+  assert.equal(redirectFor("/agents"), "/settings/connections", "the agents page became Access keys in Connections");
+  assert.equal(redirectFor("/integrations"), "/settings/keys");
+  assert.equal(redirectFor("/settings/move"), null);
 });
 
 test("search waits for two characters", () => {
@@ -36,4 +40,10 @@ test("a search hit opens the lead, a campaign hit opens the campaign; ids are en
 test("a lead hit shows what identifies it", () => {
   assert.equal(leadLine({ campaign_name: "Sample niche", email: "owner@sample.test", phone: "555-0100" }), "Sample niche · owner@sample.test · 555-0100");
   assert.equal(leadLine({ campaign_name: null, email: null, phone: "" }), "");
+});
+
+test("Settings has the ten sections of S8 in order, /settings opens the first, every path is unique", () => {
+  assert.deepEqual(SETTINGS_SECTIONS.map((s) => s.label), ["Sending", "Email footer", "Country profiles", "Writing", "Forms", "AI models", "API keys", "Connections", "History", "Appearance"]);
+  assert.equal(new Set(SETTINGS_SECTIONS.map((s) => s.path)).size, 10);
+  assert.ok(SETTINGS_SECTIONS.every((s) => s.path));
 });

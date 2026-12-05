@@ -119,10 +119,16 @@ export async function runFormAction(q: Q, action: FormAction, p: Row, deps: Form
       if (!slug) fail(400, "slug required");
       const limit = Math.min(Math.max(Number(p.limit) || 200, 1), 1000);
       const spam = p.include_spam === true;
+      // P3 run K (Settings > Forms): `search` looks in what the person wrote, `offset` pages, `with_total` answers { rows, total } (the old answer is the plain list).
+      const search = typeof p.search === "string" && p.search.trim() ? `%${p.search.trim().replace(/[\\%_]/g, "\\$&")}%` : null;
+      const offset = Math.max(Math.floor(Number(p.offset) || 0), 0);
       const rows = await q`
-        select id, form_slug, lead_id, data, spam, received_at from form_submissions where form_slug = ${slug} and (${spam} or not spam)
-        order by received_at desc, id limit ${limit}`;
-      return rows.map((r) => ({ id: r.id, form_slug: r.form_slug, lead_id: r.lead_id ?? null, data: r.data, spam: r.spam, received_at: iso(r.received_at) }));
+        select id, form_slug, lead_id, data, spam, received_at from form_submissions where form_slug = ${slug} and (${spam} or not spam) and (${search}::text is null or data::text ilike ${search}::text)
+        order by received_at desc, id limit ${limit} offset ${offset}`;
+      const list = rows.map((r) => ({ id: r.id, form_slug: r.form_slug, lead_id: r.lead_id ?? null, data: r.data, spam: r.spam, received_at: iso(r.received_at) }));
+      if (p.with_total !== true) return list;
+      const [t] = await q`select count(*)::int as n from form_submissions where form_slug = ${slug} and (${spam} or not spam) and (${search}::text is null or data::text ilike ${search}::text)`;
+      return { rows: list, total: Number(t.n) };
     }
   }
   return fail(400, `Unknown action: ${action}`);

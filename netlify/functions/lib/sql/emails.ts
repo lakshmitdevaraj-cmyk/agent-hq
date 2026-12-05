@@ -363,14 +363,18 @@ export async function remove(sql: Q, params: Row): Promise<Row> {
 /** outreach.footer.preview: exactly what send will append (same function as the sender), plus the postal-address warning. */
 export async function footerPreview(sql: Q, params: Row): Promise<Row> {
   const { campaign_id, email_id } = params as Record<string, string>;
-  if (!campaign_id || !email_id) fail(400, "campaign_id and email_id required");
-  const [row] = await sql`select body_text, sender_name from emails where id = ${email_id} and campaign_id = ${campaign_id}`;
-  if (!row) fail(404, "email not found");
-  const campaign = await campaignOf(sql, campaign_id);
+  // P3 run K (Settings > Email footer): `sample: true` shows the footer on a sample message, so it can be checked before any email exists.
+  // `campaign_id` is optional then (its country and sender name are used); the answer is the same shape. Without `sample` nothing changes.
+  const sample = params.sample === true;
+  if (!sample && (!campaign_id || !email_id)) fail(400, "campaign_id and email_id required");
+  const [found] = sample ? [] : await sql`select body_text, sender_name from emails where id = ${email_id} and campaign_id = ${campaign_id}`;
+  if (!sample && !found) fail(404, "email not found");
+  const row = found ?? { body_text: "Hi there,\n\n(Your message goes here.)", sender_name: "" };
+  const campaign = campaign_id ? await campaignOf(sql, campaign_id) : null;
   const settings = await readSettings(sql);
   const postal = typeof settings.postal_address === "string" ? settings.postal_address : "";
   const body = (row.body_text as string | null) ?? "";
-  const full = appendFooter(body, "", postal, (row.sender_name as string | null) || (campaign?.default_sender_name as string | undefined) || "");
+  const full = appendFooter(body, "", postal, (row.sender_name as string | null) || (campaign?.default_sender_name as string | undefined) || (sample ? String(settings.default_sender_name ?? "") || "Sample Sender" : ""));
   const out: Row = { footer_text: full.text.slice(body.trimEnd().length).trim() };
   // R9: where the country needs a postal address in the footer and none is saved, say so (a campaign with no country counts as US).
   const [profile] = await sql`select postal_address_required from country_profiles where code = ${(campaign?.country as string | null) ?? "US"}`;

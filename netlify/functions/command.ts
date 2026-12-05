@@ -2021,6 +2021,8 @@ async function sqlRestCase(action: string, params: unknown, identity: Awaited<Re
       if ((analytics.ANALYTICS_ACTIONS as string[]).includes(action)) return analytics.runAnalyticsAction(tx, action as never, p);
       if ((data.DATA_ACTIONS as string[]).includes(action)) return data.runDataAction(tx, action as import("./lib/sql/data.ts").DataAction, p);
       if (action === "approval.create") return approvals.createApproval(tx, p, { newId: () => nanoid(12), approvedBy: identity?.kind === "master" ? "lakshmi" : String(agentId) });
+      if (action.startsWith("outreach.country.")) return (await import("./lib/sql/country.ts")).runCountryAction(tx, action as import("./lib/sql/country.ts").CountryAction, p); // P3 run K (V1, V3)
+      if (action === "outreach.cleanup.last") return (await import("./lib/sql/cleanup.ts")).runCleanupAction(tx, "outreach.cleanup.last"); // P3 run K (V9)
       if (action === "connector.sessions.list") return { sessions: await (await import("./lib/connector/oauth.ts")).listSessions(tx) };
       if (action === "connector.sessions.revoke") return (await import("./lib/connector/oauth.ts")).revokeSessions(tx, p);
       throw new CampaignError(400, `Unknown action: ${action}`);
@@ -5933,6 +5935,16 @@ export const handler: Handler = async (event) => {
       case "links.build":
         // P2 chunk 10: new actions (A2 forms, A3 links library), SQL only. On Blobs they answer as the default case does today.
         if (sqlBackend()) return sqlFormCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "outreach.country.list": // P3 run K (Settings V1, V3, V9): country profiles and the last cleanup, SQL only
+      case "outreach.country.update":
+      case "outreach.country.blackout.add":
+      case "outreach.country.blackout.remove":
+      case "outreach.country.holiday.add":
+      case "outreach.country.holiday.remove":
+      case "outreach.cleanup.last":
+        if (sqlBackend()) return sqlRestCase(action, params, identity);
         return fail(400, `Unknown action: ${action}`);
 
       case "approval.create":

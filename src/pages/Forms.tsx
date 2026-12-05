@@ -7,22 +7,11 @@ import NewFormModal from "@/components/NewFormModal";
 import SkillViewerModal from "@/components/SkillViewerModal";
 import { call } from "@/lib/api";
 import { copyToClipboard } from "@/lib/utils";
-import type { FormConfig, Page } from "@/lib/types";
+import type { FormConfig } from "@/lib/types";
 import formsSkillMd from "../../skills/mission-control-forms.md?raw";
-
-function pagesLinkedToForm(formSlug: string, allPages: Page[]): Page[] {
-  const marker = new RegExp(
-    `\\{\\{form:${formSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\}\\}`,
-    "i",
-  );
-  return allPages.filter(
-    (p) => p.linked_form_slug === formSlug || marker.test(p.html_body || ""),
-  );
-}
 
 export default function Forms() {
   const [forms, setForms] = useState<FormConfig[]>([]);
-  const [pages, setPages] = useState<Page[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
@@ -32,23 +21,14 @@ export default function Forms() {
   }, []);
 
   async function refresh() {
-    const [formsRes, pagesRes] = await Promise.allSettled([
-      call<FormConfig[]>("form.list"),
-      call<Page[]>("page.list"),
-    ]);
+    // Run K: the Pages screens are gone (page.list answers 410), so the form list is all this page asks for.
+    const [formsRes] = await Promise.allSettled([call<FormConfig[]>("form.list")]);
     if (formsRes.status === "fulfilled") setForms(formsRes.value);
-    if (pagesRes.status === "fulfilled") setPages(pagesRes.value);
     setLoaded(true);
   }
 
   const showEmpty = loaded && forms.length === 0;
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
-
-  const linkedPagesByForm = useMemo(() => {
-    const map: Record<string, Page[]> = {};
-    for (const f of forms) map[f.slug] = pagesLinkedToForm(f.slug, pages);
-    return map;
-  }, [forms, pages]);
 
   return (
     <>
@@ -92,11 +72,10 @@ export default function Forms() {
         <div className="grid grid-cols-2 gap-5">
           {forms.map((f) => {
             const publicUrl = `${baseUrl}/form/${f.slug}`;
-            const linkedPages = linkedPagesByForm[f.slug] ?? [];
             return (
               <Link
                 key={f.slug}
-                to={`/forms/${f.slug}`}
+                to={`/settings/forms/${f.slug}`}
                 className="glass glass-hover p-6 flex flex-col gap-4 cursor-pointer group"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -110,28 +89,6 @@ export default function Forms() {
                   />
                 </div>
 
-                {linkedPages.length > 0 && (
-                  <div className="flex items-start gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 text-label text-accent font-display font-medium shrink-0 mt-1">
-                      <LayoutTemplate size={11} strokeWidth={2.5} />
-                      Embedded on
-                    </div>
-                    {linkedPages.map((p) => (
-                      <a
-                        key={p.slug}
-                        href={`${baseUrl}/p/${p.slug}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-accent/15 border border-accent/40 text-accent text-xs font-mono font-semibold hover:bg-accent/25 transition"
-                        title={p.title}
-                      >
-                        /p/{p.slug}
-                        <ExternalLink size={10} strokeWidth={2.5} />
-                      </a>
-                    ))}
-                  </div>
-                )}
 
                 <div
                   className="flex items-center gap-2 font-mono text-xs text-fg bg-inset border border-line rounded-lg px-3 py-2 overflow-hidden"

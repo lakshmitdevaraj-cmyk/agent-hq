@@ -35,6 +35,7 @@ const READ = new Set([
   "outreach.today", "outreach.menu.counts", "outreach.stats", // P3 run H: the Today screen and the menu badge only look
   "outreach.tracker.list", "outreach.tracker.lead", // P3 run I: the Lead tracker only looks
   "outreach.inbox.list", "outreach.analytics.overview", // P3 run J: the Inbox list and the Analytics screen only look
+  "outreach.country.list", "outreach.cleanup.last", // P3 run K: Settings only looks
 ]);
 /** Sends email or spends money (lead finding, site and browser checks). */
 const SEND = new Set([
@@ -49,6 +50,7 @@ const MASTER = new Set([
   "form.delete", // chunk 10: a form and its personal links go
   "approval.create", // chunk 11: only her own key can approve a send plan or mark drafts ready
   "connector.sessions.list", "connector.sessions.revoke", // P2b (V8): the connector's sign-ins
+  "outreach.country.update", "outreach.country.blackout.add", "outreach.country.blackout.remove", "outreach.country.holiday.add", "outreach.country.holiday.remove", // P3 run K (V1, V3): the rules every plan uses
 ]);
 
 export function actionClass(action: string): ActionClass {

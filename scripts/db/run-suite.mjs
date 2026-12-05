@@ -1,4 +1,5 @@
-// Runs the whole test suite in two groups at once (run K): the serial group one file after another, every other file side by side.
+// Runs the whole test suite in two phases (run K): first every file that only uses rolled-back transactions, side by side; then the files
+// that commit rows on dev (groups.json "serial"), one after another, so nothing counts shared rows while those are in flight.
 //   node scripts/db/run-suite.mjs [--out DIR] [--parallel N] [--sequential] [--stats] [file ...]
 // With file names it runs only those (same grouping). --sequential is the old way (everything one after another).
 // Each group's TAP goes to DIR/<group>.log (capped by test/quiet.mjs); this prints one summary and exits 1 on any failure.
@@ -12,7 +13,7 @@ const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : dflt; };
 const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
 const out = resolve(opt("--out", join(process.env.TMPDIR || "/tmp", `suite-${Date.now()}`)));
-const width = Number(opt("--parallel", 4));
+const width = Number(opt("--parallel", 6));
 const sequential = flag("--sequential");
 const stats = flag("--stats");
 mkdirSync(out, { recursive: true });
@@ -22,7 +23,7 @@ const files = args.length ? args.map((a) => a.replace(/^\.\//, "")) : all;
 const serialSet = new Set(JSON.parse(readFileSync(join(root, "scripts/db/test/groups.json"), "utf8")).serial);
 const groups = sequential
   ? [{ name: "sequential", files, concurrency: 1 }]
-  : [{ name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }, { name: "parallel", files: files.filter((f) => !serialSet.has(f)), concurrency: width }];
+  : [{ name: "parallel", files: files.filter((f) => !serialSet.has(f)), concurrency: width }, { name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }];
 
 const preload = join(root, "scripts/db/test/quiet.mjs");
 const run = (g) => new Promise((done) => {
@@ -44,7 +45,8 @@ const run = (g) => new Promise((done) => {
 });
 
 const t0 = Date.now();
-const results = await Promise.all(groups.map(run));
+const results = [];
+for (const g of groups) results.push(await run(g)); // one phase after the other
 const mins = (ms) => `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
 const failed = results.flatMap((r) => r.failed);

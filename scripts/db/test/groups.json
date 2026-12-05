@@ -1,29 +1,14 @@
 {
-  "why": "serial = files that commit rows, write shared settings or keys, rewrite follow_ups, or count shared rows: they run one after another. Every other test file runs side by side. Run K, 5 Dec 2026.",
+  "why": "serial = files that COMMIT rows on dev (real-handler tests with their own cleanup): they run one after another, after the parallel group has finished, so nobody counts shared rows while they are in flight. Every other file only uses rolled-back transactions and runs side by side. Run K, 5 Dec 2026.",
   "serial": [
     "scripts/db/test/access-sql.test.mjs",
     "scripts/db/test/backend-switch.test.mjs",
     "scripts/db/test/clicks-sql.test.mjs",
     "scripts/db/test/data-sql.test.mjs",
-    "scripts/db/test/emails-sql.test.mjs",
-    "scripts/db/test/followups-refresh.test.mjs",
-    "scripts/db/test/followups-sql.test.mjs",
     "scripts/db/test/forms-sql.test.mjs",
     "scripts/db/test/prompt-names.test.mjs",
     "scripts/db/test/removals.test.mjs",
     "scripts/db/test/replies-equiv.test.mjs",
-    "scripts/db/test/runh-fixes.test.mjs",
-    "scripts/db/test/runi-fixes.test.mjs",
-    "scripts/db/test/runj-followups-speed.test.mjs",
-    "scripts/db/test/runj-inbox-sql.test.mjs",
-    "scripts/db/test/send-sql.test.mjs",
-    "scripts/db/test/settings-sql.test.mjs",
-    "scripts/db/test/social-equiv.test.mjs",
-    "scripts/db/test/social-sql.test.mjs",
-    "scripts/db/test/today-sql.test.mjs",
-    "scripts/db/test/tracker-sql.test.mjs",
-    "scripts/db/test/webhooks-sql.test.mjs",
-    "scripts/ui/test/api-keyrace.test.mjs",
-    "scripts/ui/test/followups-lock.test.mjs"
+    "scripts/db/test/social-sql.test.mjs"
   ]
 }

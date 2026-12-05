@@ -10,11 +10,18 @@ export const MENU = [
   { to: "/settings", label: "Settings" },
 ] as const;
 
-/** Settings' side menu. Run K turns these into the sections V1–V10. `path` is under /settings. */
+/** Settings' side menu (S8, V1–V10). `path` is under /settings; /settings itself opens the first. */
 export const SETTINGS_SECTIONS = [
-  { path: "", label: "General" },
+  { path: "sending", label: "Sending" },
+  { path: "footer", label: "Email footer" },
+  { path: "countries", label: "Country profiles" },
+  { path: "writing", label: "Writing" },
   { path: "forms", label: "Forms" },
+  { path: "ai", label: "AI models" },
+  { path: "keys", label: "API keys" },
+  { path: "connections", label: "Connections" },
   { path: "history", label: "History" },
+  { path: "appearance", label: "Appearance" },
 ] as const;
 
 /** Screens that moved under Settings. Removed screens are not listed: their addresses fall through to Today. */
@@ -22,6 +29,9 @@ export const REDIRECTS: Record<string, string> = {
   "/activity": "/settings/history",
   "/prospects": "/leads", // renamed Lead tracker (run I)
   "/forms": "/settings/forms",
+  "/webhooks": "/settings/connections", // the Webhooks and Agents pages became Connections (run K)
+  "/agents": "/settings/connections",
+  "/integrations": "/settings/keys",
 };
 
 export function redirectFor(pathname: string): string | null {

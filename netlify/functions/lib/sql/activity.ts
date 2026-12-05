@@ -49,9 +49,20 @@ export async function runActivityAction(q: Q, action: ActivityAction, p: Record<
       }
       if (p.campaign_id !== undefined && p.campaign_id !== null && (typeof p.campaign_id !== "string" || !p.campaign_id)) return fail(400, "campaign_id must be text");
       const campaignId = typeof p.campaign_id === "string" ? p.campaign_id : null;
+      // P3 run K (Settings > History): a search in the summary, and a date range ("from" is the start of that day, "to" the end of it, UTC).
+      const search = typeof p.search === "string" && p.search.trim() ? `%${p.search.trim().replace(/[\\%_]/g, "\\$&")}%` : null;
+      const dayEdge = (v: unknown, what: string, end: boolean): string | null => {
+        if (v === undefined || v === null || v === "") return null;
+        if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) return fail(400, `${what} must be a date like 2026-12-05`);
+        return new Date(Date.parse(`${v}T00:00:00Z`) + (end ? 86400000 : 0)).toISOString();
+      };
+      const from = dayEdge(p.from, "from", false), to = dayEdge(p.to, "to", true);
       const rows = await q`select id, created_at, agent_id, category, summary, details from activity
         where (${category}::text is null or category = ${category}::text)
           and (${campaignId}::text is null or details->>'campaign_id' = ${campaignId}::text)
+          and (${search}::text is null or summary ilike ${search}::text)
+          and (${from}::timestamptz is null or created_at >= ${from}::timestamptz)
+          and (${to}::timestamptz is null or created_at < ${to}::timestamptz)
           and (${before}::timestamptz is null or created_at < ${before}::timestamptz)
         order by created_at desc, id desc
         limit ${limit}`;

@@ -10,7 +10,7 @@ const ROLLBACK = Symbol("rollback");
 /** Statements sent and distinct connections used by the harness pool in this process (printed once at exit when TEST_STATS=1). */
 export const STATS = { statements: 0, connections: new Set(), calls: 0 };
 if (process.env.TEST_STATS) {
-  process.on("exit", () => process.stderr.write(`stats ${process.argv[1]?.split("/").pop()}: statements ${STATS.statements}, connections ${STATS.connections.size}, calls ${STATS.calls}\n`));
+  process.on("exit", () => process.stderr.write(`stats ${process.argv[1]?.split("/").pop()}: statements ${STATS.statements}, connections ${STATS.connections.size}, calls ${STATS.calls}, deadlock retries ${STATS.deadlocks ?? 0}\n`));
 }
 
 /**
@@ -29,10 +29,18 @@ export function openNew(branch = "dev", { max = Number(process.env.EQUIV_POOL) |
   async function run(version, params, readOnly) {
     let result;
     STATS.calls++;
-    try {
-      await db().begin(async (tx) => { if (readOnly) await tx`set transaction read only`; result = await version(tx, params); throw ROLLBACK; });
-    } catch (e) { if (e !== ROLLBACK) throw e; }
-    return result;
+    // Run K: files now run side by side, so two rolled-back transactions can lock the same rows in opposite order. Postgres kills one with
+    // "deadlock detected" (40P01); it is nothing the test did, so the whole call (its own rolled-back transaction) is simply run again.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await db().begin(async (tx) => { if (readOnly) await tx`set transaction read only`; result = await version(tx, params); throw ROLLBACK; });
+        return result;
+      } catch (e) {
+        if (e === ROLLBACK) return result;
+        if (e?.code === "40P01" && attempt < 4) { STATS.deadlocks = (STATS.deadlocks ?? 0) + 1; await new Promise((r) => setTimeout(r, 200 * attempt)); continue; }
+        throw e;
+      }
+    }
   }
   return {
     /** Runs `version(tx, params)` in a read-only transaction that is rolled back, and returns what it returned. */

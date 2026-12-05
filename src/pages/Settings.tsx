@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2, RefreshCw, Trash2, Key, Sparkles, AlertCircle, ExternalLink } from "lucide-react";
-import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import OnboardingWizard from "@/components/OnboardingWizard";
-import ThemeSwitch from "@/components/ThemeSwitch";
 import { call } from "@/lib/api";
 
 type ServiceKey = "gemini" | "apify" | "agentmail";
@@ -49,7 +47,7 @@ const SERVICE_META: Record<ServiceKey, { title: string; summary: string; url: st
 
 // Optional postal address appended to the footer of every outreach email.
 // Blank by default (CAN-SPAM asks for one on commercial email to US recipients).
-function FooterSettings() {
+export function FooterSettings() {
   const [address, setAddress] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,7 +113,8 @@ function FooterSettings() {
 // What the message writers use (batch 8c): the free things offered, the one honest proof line, a booking link and time zone for the reply helper, and the follow-up gaps.
 type InputsView = { free_asset_1: string; free_asset_2: string; proof_line: string; named_sources: string; booking_link: string; time_zone: string; daily_send_limit: number; follow_up_gaps_email: number[]; follow_up_gaps_social: number[]; postal_address: string; default_free_asset_1: string; default_free_asset_2: string; default_proof_line: string };
 
-function MessageInputs() {
+/** `part`: "sending" = daily limit and follow-up days (Sending); "writing" = free assets, proof line, booking link, time zone (Writing). */
+export function MessageInputs({ part }: { part: "sending" | "writing" }) {
   const [v, setV] = useState<InputsView | null>(null);
   const [saved, setSaved] = useState<string>("");
   const [gE, setGE] = useState("");
@@ -139,7 +138,7 @@ function MessageInputs() {
     if (!v) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await call<InputsView>("outreach.settings.set", { free_asset_1: v.free_asset_1, free_asset_2: v.free_asset_2, proof_line: v.proof_line, named_sources: v.named_sources, booking_link: v.booking_link, time_zone: v.time_zone, daily_send_limit: v.daily_send_limit, follow_up_gaps_email: gE, follow_up_gaps_social: gS });
+      const r = await call<InputsView>("outreach.settings.set", part === "sending" ? { daily_send_limit: v.daily_send_limit, follow_up_gaps_email: gE, follow_up_gaps_social: gS } : { free_asset_1: v.free_asset_1, free_asset_2: v.free_asset_2, proof_line: v.proof_line, named_sources: v.named_sources, booking_link: v.booking_link, time_zone: v.time_zone });
       setV(r);
       const ge = r.follow_up_gaps_email.join(", "), gs = r.follow_up_gaps_social.join(", ");
       setGE(ge); setGS(gs);
@@ -153,19 +152,19 @@ function MessageInputs() {
   const lab = "text-xs font-medium text-muted";
   return (
     <GlassCard className="mt-6">
-      <h3 className="font-display text-lg font-bold text-fg mb-1">Message inputs</h3>
+      <h3 className="font-display text-lg font-bold text-fg mb-1">{part === "sending" ? "Limits and follow-up days" : "Message inputs"}</h3>
       <p className="text-sm text-fg2 mb-3">Used by the email and social writers. A message only ever offers to send these (never a link or number before a reply); you send them by hand after a "yes". Leave a field empty and the writer will refuse and say so rather than invent one.</p>
       <div className="grid gap-3">
-        <div><label htmlFor="asset1" className={lab}>Free asset 1 (offered in email 1 and in the social follow-up)</label><textarea id="asset1" rows={2} value={v.free_asset_1} onChange={(e) => set("free_asset_1", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_1", v.default_free_asset_1)}>Use the default</button></div>
-        <div><label htmlFor="asset2" className={lab}>Free asset 2 (offered in email 2)</label><textarea id="asset2" rows={2} value={v.free_asset_2} onChange={(e) => set("free_asset_2", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_2", v.default_free_asset_2)}>Use the default</button></div>
-        <div><label htmlFor="proof" className={lab}>Proof line (honest, never an invented client; no web address)</label><textarea id="proof" rows={2} value={v.proof_line} onChange={(e) => set("proof_line", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("proof_line", v.default_proof_line)}>Use the default</button></div>
-        <div><label htmlFor="sources" className={lab}>Named source for any demo or statistic figure (leave empty: those figures are never quoted)</label><input id="sources" value={v.named_sources} onChange={(e) => set("named_sources", e.target.value)} className={box} /></div>
+        {part === "writing" && <div><label htmlFor="asset1" className={lab}>Free asset 1 (offered in email 1 and in the social follow-up)</label><textarea id="asset1" rows={2} value={v.free_asset_1} onChange={(e) => set("free_asset_1", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_1", v.default_free_asset_1)}>Use the default</button></div>}
+        {part === "writing" && <div><label htmlFor="asset2" className={lab}>Free asset 2 (offered in email 2)</label><textarea id="asset2" rows={2} value={v.free_asset_2} onChange={(e) => set("free_asset_2", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_2", v.default_free_asset_2)}>Use the default</button></div>}
+        {part === "writing" && <div><label htmlFor="proof" className={lab}>Proof line (honest, never an invented client; no web address)</label><textarea id="proof" rows={2} value={v.proof_line} onChange={(e) => set("proof_line", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("proof_line", v.default_proof_line)}>Use the default</button></div>}
+        {part === "writing" && <div><label htmlFor="sources" className={lab}>Named source for any demo or statistic figure (leave empty: those figures are never quoted)</label><input id="sources" value={v.named_sources} onChange={(e) => set("named_sources", e.target.value)} className={box} /></div>}
         <div className="grid sm:grid-cols-2 gap-3">
-          <div><label htmlFor="booking" className={lab}>Booking link (reply helper)</label><input id="booking" value={v.booking_link} onChange={(e) => set("booking_link", e.target.value)} placeholder="https://" className={box} /></div>
-          <div><label htmlFor="tz" className={lab}>Your time zone (reply helper), e.g. America/Chicago</label><input id="tz" value={v.time_zone} onChange={(e) => set("time_zone", e.target.value)} className={box} /></div>
-          <div><label htmlFor="dlimit" className={lab}>Daily send limit (a warning in the send box, never a block)</label><input id="dlimit" type="number" min={1} value={v.daily_send_limit} onChange={(e) => set("daily_send_limit", Number(e.target.value) as never)} className={box} /></div>
-          <div><label htmlFor="gapE" className={lab}>Email follow-up days after the first email (3 follow-ups: 3, 8, 15)</label><input id="gapE" value={gE} onChange={(e) => setGE(e.target.value)} className={box} /></div>
-          <div><label htmlFor="gapS" className={lab}>Social follow-up days after the first message (Facebook and Instagram use the first two; LinkedIn counts from the connection note and uses the last two)</label><input id="gapS" value={gS} onChange={(e) => setGS(e.target.value)} className={box} /></div>
+          {part === "writing" && <div><label htmlFor="booking" className={lab}>Booking link (reply helper)</label><input id="booking" value={v.booking_link} onChange={(e) => set("booking_link", e.target.value)} placeholder="https://" className={box} /></div>}
+          {part === "writing" && <div><label htmlFor="tz" className={lab}>Your time zone (reply helper), e.g. America/Chicago</label><input id="tz" value={v.time_zone} onChange={(e) => set("time_zone", e.target.value)} className={box} /></div>}
+          {part === "sending" && <div><label htmlFor="dlimit" className={lab}>Daily send limit (a warning in the send box, never a block)</label><input id="dlimit" type="number" min={1} value={v.daily_send_limit} onChange={(e) => set("daily_send_limit", Number(e.target.value) as never)} className={box} /></div>}
+          {part === "sending" && <div><label htmlFor="gapE" className={lab}>Email follow-up days after the first email (3 follow-ups: 3, 8, 15)</label><input id="gapE" value={gE} onChange={(e) => setGE(e.target.value)} className={box} /></div>}
+          {part === "sending" && <div><label htmlFor="gapS" className={lab}>Social follow-up days after the first message (Facebook and Instagram use the first two; LinkedIn counts from the connection note and uses the last two)</label><input id="gapS" value={gS} onChange={(e) => setGS(e.target.value)} className={box} /></div>}
         </div>
       </div>
       <div className="flex items-center gap-3 mt-3">
@@ -179,7 +178,7 @@ function MessageInputs() {
 // Which AgentMail inbox new emails are sent from, and where to be told about replies.
 type InboxInfo = { inboxes: Array<{ inbox_id: string; email: string; display_name: string }>; selected: string; webhooks: Array<{ url: string; enabled: boolean; events: string[]; inbox_ids: string[] | null }> | null };
 
-function SendingSettings() {
+export function SendingSettings() {
   const [info, setInfo] = useState<InboxInfo | null>(null);
   const [inbox, setInbox] = useState("");
   const [alertTo, setAlertTo] = useState("");
@@ -298,7 +297,8 @@ type OutreachDefaults = {
   default_sender_offer: string;
 };
 
-function OutreachDefaultsSettings() {
+/** `part`: "ai" = models and the browser check limit (AI models); "writing" = sender name, company and offer (Writing). */
+export function OutreachDefaultsSettings({ part }: { part: "ai" | "writing" }) {
   const [form, setForm] = useState<OutreachDefaults | null>(null);
   const [saved, setSaved] = useState<OutreachDefaults | null>(null);
   const [busy, setBusy] = useState(false);
@@ -349,13 +349,13 @@ function OutreachDefaultsSettings() {
 
   return (
     <GlassCard className="mt-6">
-      <h3 className="font-display text-lg font-bold text-fg mb-1">Drafting defaults</h3>
+      <h3 className="font-display text-lg font-bold text-fg mb-1">{part === "ai" ? "Models" : "Sender details"}</h3>
       <p className="text-sm text-fg2 mb-3">
         These prefill the "Generate emails" form for every campaign (a campaign's own saved sender details win).
         Changing a model runs a real test call first, so a wrong name fails here, not mid-campaign.
       </p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        {ROLES.map((r) => {
+        {part === "ai" && ROLES.map((r) => {
           const mk = `${r.key}_model` as keyof OutreachDefaults;
           const pk = `${r.key}_provider` as keyof OutreachDefaults;
           const dk = `default_${r.key}_model` as keyof OutreachDefaults;
@@ -374,12 +374,12 @@ function OutreachDefaultsSettings() {
             </div>
           );
         })}
-        <div>
+        {part === "ai" && <div>
           <label htmlFor="b-cap" className={label}>Browser check limit per campaign</label>
           <input id="b-cap" type="number" min={0} max={200} value={form.browser_check_cap} onChange={(e) => set("browser_check_cap", e.target.value === "" ? 0 : Number(e.target.value))} className={`${input} !w-32`} />
           <div className="text-label text-muted mt-1">Most leads each campaign can be re-checked in a real browser (Apify credits). Each check is about half a cent per page; you see the estimate before it starts.</div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        </div>}
+        {part === "writing" && <><div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label htmlFor="s-name" className={label}>Your name</label>
             <input id="s-name" value={form.default_sender_name} onChange={(e) => set("default_sender_name", e.target.value)} className={input} />
@@ -392,7 +392,7 @@ function OutreachDefaultsSettings() {
         <div>
           <label htmlFor="s-offer" className={label}>What you offer (one sentence)</label>
           <textarea id="s-offer" rows={2} value={form.default_sender_offer} onChange={(e) => set("default_sender_offer", e.target.value)} className={input} />
-        </div>
+        </div></>}
       </div>
       <div className="flex items-center gap-3 mt-3">
         <button
@@ -408,7 +408,7 @@ function OutreachDefaultsSettings() {
   );
 }
 
-function SecondProviderSettings() {
+export function SecondProviderSettings() {
   const [form, setForm] = useState<{ base: string; model: string; configured: boolean; masked: string | null } | null>(null);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -489,122 +489,8 @@ function SecondProviderSettings() {
   );
 }
 
-type MoveRecord = { key: string; value: string };
-type MoveFile = { format: "shiftforge-hq-export"; version: 1; exported_at: string; stores: Record<string, MoveRecord[]> };
-
-function MoveSiteSettings() {
-  const [busy, setBusy] = useState(false);
-  const [log, setLog] = useState<string[]>([]);
-  const [ok, setOk] = useState(true);
-  const add = (t: string) => setLog((l) => [...l, t]);
-
-  async function listStores(): Promise<Record<string, number>> {
-    return (await call<{ counts: Record<string, number> }>("data.counts")).counts;
-  }
-
-  async function run(fn: () => Promise<void>) {
-    setBusy(true);
-    setLog([]);
-    setOk(true);
-    try {
-      await fn();
-    } catch (e) {
-      setOk(false);
-      add(e instanceof Error ? e.message : "Failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const exportAll = () =>
-    run(async () => {
-      const names = Object.keys(await listStores());
-      const file: MoveFile = { format: "shiftforge-hq-export", version: 1, exported_at: new Date().toISOString(), stores: {} };
-      for (const name of names) {
-        const rows: MoveRecord[] = [];
-        let cursor: string | null = null;
-        do {
-          const r: { records: MoveRecord[]; next_cursor: string | null } = await call("data.export", { store: name, cursor });
-          rows.push(...r.records);
-          cursor = r.next_cursor;
-        } while (cursor);
-        file.stores[name] = rows;
-        add(`${name.replace("agent-hq-", "")}: ${rows.length}`);
-      }
-      const blob = new Blob([JSON.stringify(file)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `shiftforge-hq-export-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      add("Downloaded. Keep this file private: it contains your leads and emails.");
-    });
-
-  const importFile = (f: File) =>
-    run(async () => {
-      const file = JSON.parse(await f.text()) as MoveFile;
-      if (file.format !== "shiftforge-hq-export" || !file.stores) throw new Error("This is not an Alcance export file");
-      for (const [name, rows] of Object.entries(file.stores)) {
-        let written = 0;
-        let skipped = 0;
-        let i = 0;
-        while (i < rows.length) {
-          const chunk: MoveRecord[] = [];
-          let bytes = 0;
-          while (i < rows.length && chunk.length < 100 && bytes < 1_500_000) {
-            bytes += rows[i].value.length + rows[i].key.length;
-            chunk.push(rows[i++]);
-          }
-          const r = await call<{ written: number; skipped: number }>("data.import", { store: name, records: chunk });
-          written += r.written;
-          skipped += r.skipped;
-        }
-        add(`${name.replace("agent-hq-", "")}: ${written} added, ${skipped} already there`);
-      }
-      add("Done. Press Compare counts to check against the old site.");
-    });
-
-  const compare = () =>
-    run(async () => {
-      const c = await listStores();
-      Object.entries(c).forEach(([k, v]) => add(`${k.replace("agent-hq-", "")}: ${v}`));
-    });
-
-  const btn = "flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary/20 hover:bg-primary/30 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-40";
-  return (
-    <GlassCard className="mt-6">
-      <h3 className="font-display text-lg font-bold text-fg mb-1">Move to another site</h3>
-      <p className="text-sm text-fg2 mb-3">
-        Export everything (campaigns, leads, drafts, sent emails, replies, settings) to one file, then import it on the new site.
-        Your API keys (AgentMail, Gemini, Apify) are never included; enter them again on the new site.
-        Wait a minute after your last change before exporting.
-      </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <button onClick={exportAll} disabled={busy} className={btn}>
-          {busy && <Loader2 size={12} className="animate-spin" />} Export everything
-        </button>
-        <label className={`${btn} cursor-pointer ${busy ? "opacity-40 pointer-events-none" : ""}`}>
-          Import a file
-          <input
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) importFile(f);
-            }}
-          />
-        </label>
-        <button onClick={compare} disabled={busy} className={btn}>Compare counts</button>
-      </div>
-      {log.length > 0 && (
-        <pre className={`mt-3 text-xs whitespace-pre-wrap ${ok ? "text-fg2" : "text-red-300"}`}>{log.join("\n")}</pre>
-      )}
-    </GlassCard>
-  );
-}
-
-export default function Settings() {
+/** The three service key cards (Settings > API keys and AI models) and the setup wizard. */
+export function ServiceKeys() {
   const [status, setStatus] = useState<ConfigStatus | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [busy, setBusy] = useState<ServiceKey | null>(null);
@@ -653,28 +539,14 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        subtitle="Your third-party API keys. All stored in your own Netlify Blobs — never leave your deployment."
-        right={
-          <button
-            onClick={() => setWizardOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
-          >
-            <Sparkles size={16} /> {missing.length > 0 ? `Complete setup (${missing.length} left)` : "Re-run onboarding"}
-          </button>
-        }
-      />
-
-      <GlassCard className="mb-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="font-display text-lg text-fg font-bold">Theme</div>
-            <p className="text-label text-fg2 font-medium">Auto follows your Mac's light or dark setting.</p>
-          </div>
-          <ThemeSwitch />
-        </div>
-      </GlassCard>
+      <div className="mb-4 flex justify-end">
+        <button
+          onClick={() => setWizardOpen(true)}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
+        >
+          <Sparkles size={16} /> {missing.length > 0 ? `Complete setup (${missing.length} left)` : "Re-run onboarding"}
+        </button>
+      </div>
 
       {err && (
         <GlassCard className="mb-5 border-red-500/40 bg-red-500/10">
@@ -772,13 +644,6 @@ export default function Settings() {
           );
         })}
       </div>
-
-      <OutreachDefaultsSettings />
-      <SecondProviderSettings />
-      <SendingSettings />
-      <MoveSiteSettings />
-      <FooterSettings />
-      <MessageInputs />
 
       <OnboardingWizard
         open={wizardOpen}

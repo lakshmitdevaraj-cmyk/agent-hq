@@ -175,7 +175,8 @@ async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & R
 //   - everything, when there is no marker, the day or those Settings changed, a stored row has no `row` yet (written before migration
 //     0026), or `full: true` is asked for;
 //   - otherwise only the leads whose lead, emails, social messages, follow-up notes, social links or campaign changed since the marker
-//     (updated_at, with a minute of overlap for transactions still open then). The write paths refresh their own leads as before.
+//     (updated_at, with a minute of overlap for transactions still open then), or a reply came in for it or its address, or the address
+//     records (bounced, do not contact) changed. The write paths refresh their own leads as before.
 // Then it reads the stored rows (kept whole in follow_ups.row). A day change rebuilds everything once because the buckets and the
 // "days late" depend on today. A deleted row leaves no trace, so a path that deletes emails or messages must refresh its lead.
 const MARKER = "follow_ups_refresh";
@@ -189,7 +190,8 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
   // One round trip for what decides the work, and the other reads that do not depend on it, side by side.
   const [[head], stored, found, due] = await Promise.all([
     q`select (select data from outreach_settings where key = 'settings') as settings, (select data from outreach_settings where key = ${MARKER}) as marker,
-             clock_timestamp() as db_now, (select count(*)::int from follow_ups where row is null) as unstored`,
+             clock_timestamp() as db_now, (select count(*)::int from follow_ups where row is null) as unstored,
+             (select count(*)::text || ':' || coalesce(md5(string_agg(blob_key || coalesce(value, ''), ',' order by blob_key)), '') from contacts where kind in ('bounced', 'do_not_contact')) as contacts_sig`,
     storedRows(q), checkBackFound(q), socialDueRows(q),
   ]);
   const settings = (head.settings as Row) ?? {};
@@ -197,8 +199,9 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
   const stamp = JSON.stringify([settings.time_zone ?? "", settings.follow_up_gaps_email ?? null, settings.follow_up_gaps_social ?? null]);
   const marker = (head.marker as Row | null) ?? {};
   const everything = full || !marker.at || marker.day !== today || marker.stamp !== stamp || Number(head.unstored) > 0;
+  const contactsSig = String(head.contacts_sig ?? "");
   let rows = stored;
-  let changed = everything;
+  let changed = everything || marker.contacts !== contactsSig; // run K: a changed address list is a change too, even when no lead is recalculated
   if (everything) {
     rows = (await workOut(q, now)).rows;
     await refreshFollowUps(q, undefined, now, rows);
@@ -209,7 +212,12 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
       union select lead_id from social_messages where coalesce(updated_at, created_at) > ${since}::timestamptz
       union select lead_id from follow_up_state where updated_at > ${since}::timestamptz
       union select lead_id from lead_social_links where updated_at > ${since}::timestamptz
-      union select l.id from leads l join campaigns c on c.id = l.campaign_id where coalesce(c.updated_at, c.created_at) > ${since}::timestamptz`).map((r) => r.id).filter((x): x is string => typeof x === "string");
+      union select l.id from leads l join campaigns c on c.id = l.campaign_id where coalesce(c.updated_at, c.created_at) > ${since}::timestamptz
+      -- run K: replies and the address records (bounced, do not contact). A reply is found by its lead and by its sender's address (a lead
+      -- on the same address in another campaign); the address records carry no date, so a changed list (count and content) refreshes every lead on one.
+      union select lead_id from replies where received_at > ${since}::timestamptz
+      union select l.id from leads l join replies r on r.from_key = l.email_key where l.email_key <> '' and r.received_at > ${since}::timestamptz
+      union select l.id from leads l where ${marker.contacts !== contactsSig} and l.email_key in (select email from contacts where kind in ('bounced', 'do_not_contact') and email <> '')`).map((r) => r.id).filter((x): x is string => typeof x === "string");
     if (ids.length) {
       await refreshFollowUps(q, ids, now);
       rows = await storedRows(q);
@@ -218,7 +226,7 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
   }
   if (changed) {
     const at = (head.db_now instanceof Date ? head.db_now : new Date(String(head.db_now))).toISOString();
-    await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp })}) on conflict (key) do update set data = excluded.data`;
+    await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp, contacts: contactsSig })}) on conflict (key) do update set data = excluded.data`;
   }
   // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
   // follow_ups; they are added here for the list and the counts only.

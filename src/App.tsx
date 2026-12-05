@@ -4,11 +4,13 @@ import Sidebar from "@/components/Sidebar";
 import GlobalSearch from "@/components/GlobalSearch";
 import SignInGate from "@/components/SignInGate";
 import Today from "@/pages/Today";
-import Activity from "@/pages/Activity";
 import Forms from "@/pages/Forms";
 import FormSubmissions from "@/pages/FormSubmissions";
 import PublicForm from "@/pages/PublicForm";
-import Settings from "@/pages/Settings";
+import { SendingSection, FooterSection, WritingSection, AiSection, KeysSection, AppearanceSection } from "@/pages/settings/Sections";
+import CountryProfiles from "@/pages/settings/CountryProfiles";
+import Connections from "@/pages/settings/Connections";
+import History from "@/pages/settings/History";
 import SettingsLayout from "@/pages/SettingsLayout";
 import Outreach from "@/pages/Outreach";
 import CampaignDetail from "@/pages/CampaignDetail";
@@ -57,10 +59,18 @@ function Shell() {
               <Route path="/inbox" element={<Inbox />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/settings" element={<SettingsLayout />}>
-                <Route index element={<Settings />} />
+                <Route index element={<Navigate to="sending" replace />} />
+                <Route path="sending" element={<SendingSection />} />
+                <Route path="footer" element={<FooterSection />} />
+                <Route path="countries" element={<CountryProfiles />} />
+                <Route path="writing" element={<WritingSection />} />
                 <Route path="forms" element={<Forms />} />
                 <Route path="forms/:slug" element={<FormSubmissions />} />
-                <Route path="history" element={<Activity />} />
+                <Route path="ai" element={<AiSection />} />
+                <Route path="keys" element={<KeysSection />} />
+                <Route path="connections" element={<Connections />} />
+                <Route path="history" element={<History />} />
+                <Route path="appearance" element={<AppearanceSection />} />
               </Route>
               <Route path="*" element={<Elsewhere />} />
             </Routes>
