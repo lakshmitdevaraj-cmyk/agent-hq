@@ -6,12 +6,13 @@
 //   5. polite no's on the SQL reply path (a near miss is not caught)
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { emptyWorld } from "./empty-world.mjs";
 
 const ROLLBACK = Symbol("rollback");
 let tr, c, ld, send, rules, fu, td, rp, sql, closeDb, realFetch;
 async function inTx(fn) {
   let out;
-  try { await sql.begin(async (tx) => { out = await fn(tx); throw ROLLBACK; }); } catch (e) { if (e !== ROLLBACK) throw e; }
+  try { await sql.begin(async (tx) => { await emptyWorld(tx); out = await fn(tx); throw ROLLBACK; }); } catch (e) { if (e !== ROLLBACK) throw e; }
   return out;
 }
 const ctx = { newId: () => "ri-" + Math.random().toString(36).slice(2, 9), createdBy: null };

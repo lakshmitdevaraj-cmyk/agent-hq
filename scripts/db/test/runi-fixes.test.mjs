@@ -3,12 +3,13 @@
 //   3. Lead tracker, More filters: Facebook as a choice (Any / Has a page, not checked yet / Real page / Page gone / Not a fit)
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { emptyWorld } from "./empty-world.mjs";
 
 const ROLLBACK = Symbol("rollback");
 let tr, c, fu, td, sql, closeDb, realFetch;
 async function inTx(fn) {
   let out;
-  try { await sql.begin(async (tx) => { out = await fn(tx); throw ROLLBACK; }); } catch (e) { if (e !== ROLLBACK) throw e; }
+  try { await sql.begin(async (tx) => { await emptyWorld(tx); out = await fn(tx); throw ROLLBACK; }); } catch (e) { if (e !== ROLLBACK) throw e; }
   return out;
 }
 const ctx = { newId: () => "rx-" + Math.random().toString(36).slice(2, 9), createdBy: null };
