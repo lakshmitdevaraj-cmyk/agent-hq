@@ -3,6 +3,7 @@
 // traces whose file name was a whole bundle as a data: URL (the harness refuses network on purpose and the app logs the
 // refusal with its stack). A failing check still prints its first lines; counts and ids are never cut.
 import { format } from "node:util";
+import "./bytes.mjs"; // run K: bytes received per process
 
 const LINE = Number(process.env.TEST_LINE_CAP) || 600;
 const TOTAL = Number(process.env.TEST_TOTAL_CAP) || 400_000;

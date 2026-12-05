@@ -425,3 +425,7 @@ Next: P3 runs left in `p3-runs-prompt.md`, then P5 (apply 0026 to production, im
 
 **Not done:** Part 7 (screens light/dark at 1280 and 768 need the dev DB; two full suite runs; before/after table), `runK-report.md`, the deletion itself.
 **Next:** wait for Lakshmi; consider a test-only cut in transfer (fewer round trips per test) or a separate Neon branch before any more full runs.
+
+## Run K, continued: tests move to "alcance-test" (5 Dec 2026)
+Brief: `p3-reports/runK-move-tests.md`. Done (no Neon used): guard `scripts/db/guard.mjs` (hash list of the old project's endpoint in `blocked-endpoints.json`, plus `db/local/.env` must say `DB_PROJECT=alcance-test`), wired into `env.mjs` (`localVar`, `urlFor`); test `runk-guard.test.mjs` (failing run `runK-failing-run-guard.txt`) and refusal shown on `check.mjs dev` against the old strings. Byte counter `scripts/db/test/bytes.mjs` (TLS bytes read per process, test `runk-bytes.test.mjs`), added up by `run-suite.mjs` (per file, 15 largest, total vs 150 MB budget).
+**Waiting on Lakshmi:** type the alcance-test strings into `db/local/.env` (same variable names; `DEV_*` now means alcance-test) and add the line `DB_PROJECT=alcance-test`; same for the copy on InstaBox `shiftforge`. Then: migrations 0001–0026, import of the 26 Nov export, `backfill-bounces.mjs`, row counts; then budget cuts (one file, one lane at a time).

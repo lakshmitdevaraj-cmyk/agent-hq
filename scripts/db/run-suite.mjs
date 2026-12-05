@@ -38,26 +38,31 @@ const run = (g) => new Promise((done) => {
   if (!g.files.length) return done({ ...g, code: 0, ms: 0, tests: 0, pass: 0, fail: 0, failed: [] });
   const log = createWriteStream(join(out, `${g.name}.log`));
   const t0 = Date.now();
-  const child = spawn(process.execPath, ["--import", preload, "--test", `--test-concurrency=${g.concurrency}`, ...g.files], {
+  const child = spawn(process.execPath, ["--import", preload, "--test", "--test-reporter=tap", `--test-concurrency=${g.concurrency}`, ...g.files], {
     cwd: root, env: { ...process.env, ...(stats ? { TEST_STATS: "1" } : {}) }, stdio: ["ignore", "pipe", "pipe"],
   });
-  let text = "";
+  let text = "", err = "";
   child.stdout.on("data", (d) => { log.write(d); text += d; });
-  child.stderr.on("data", (d) => { log.write(d); });
+  child.stderr.on("data", (d) => { log.write(d); err += d; });
   child.on("close", (code) => {
     log.end();
     const n = (k) => Number(new RegExp(`^# ${k} (\\d+)`, "m").exec(text)?.[1] ?? 0);
     const failed = [...text.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1].slice(0, 90));
-    done({ ...g, code, ms: Date.now() - t0, tests: n("tests"), pass: n("pass"), fail: n("fail"), failed });
+    const perFile = [...(err + text).matchAll(/^\s*(?:# )?bytes (\S+): (\d+)$/gm)].map((m) => [m[1], Number(m[2])]);
+    done({ ...g, perFile, bytes: perFile.reduce((s, [, b]) => s + b, 0), code, ms: Date.now() - t0, tests: n("tests"), pass: n("pass"), fail: n("fail"), failed });
   });
 });
 
 const t0 = Date.now();
 const results = [];
 for (const phase of sequential ? groups.map((g) => [g]) : groups) results.push(...await Promise.all(phase.map(run))); // phases one after the other, a phase's groups together
+const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
 const mins = (ms) => `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
-for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
+for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  received ${mb(r.bytes ?? 0)}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
 const failed = results.flatMap((r) => r.failed);
 if (failed.length) console.log(`not ok:\n${[...new Set(failed)].map((f) => `  - ${f}`).join("\n")}`);
+const top = results.flatMap((r) => r.perFile ?? []).sort((a, b) => b[1] - a[1]).slice(0, 15);
+console.log(`data received from the database, by file (15 largest):\n${top.map(([f, b]) => `  ${mb(b).padStart(10)}  ${f}`).join("\n")}`);
+console.log(`received ${mb(results.reduce((s, r) => s + (r.bytes ?? 0), 0))} in all (budget 150 MB)`);
 console.log(`total ${mins(Date.now() - t0)}, tests ${results.reduce((s, r) => s + r.tests, 0)}, pass ${results.reduce((s, r) => s + r.pass, 0)}, fail ${results.reduce((s, r) => s + r.fail, 0)}; logs in ${out}`);
 process.exit(results.some((r) => r.code !== 0 || r.fail) ? 1 : 0);
