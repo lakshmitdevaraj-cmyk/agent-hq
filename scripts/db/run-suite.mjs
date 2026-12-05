@@ -1,0 +1,53 @@
+// Runs the whole test suite in two groups at once (run K): the serial group one file after another, every other file side by side.
+//   node scripts/db/run-suite.mjs [--out DIR] [--parallel N] [--sequential] [--stats] [file ...]
+// With file names it runs only those (same grouping). --sequential is the old way (everything one after another).
+// Each group's TAP goes to DIR/<group>.log (capped by test/quiet.mjs); this prints one summary and exits 1 on any failure.
+import { spawn } from "node:child_process";
+import { readFileSync, readdirSync, mkdirSync, createWriteStream, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const args = process.argv.slice(2);
+const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : dflt; };
+const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
+const out = resolve(opt("--out", join(process.env.TMPDIR || "/tmp", `suite-${Date.now()}`)));
+const width = Number(opt("--parallel", 4));
+const sequential = flag("--sequential");
+const stats = flag("--stats");
+mkdirSync(out, { recursive: true });
+
+const all = ["scripts/db/test", "scripts/ui/test"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => `${d}/${f}`));
+const files = args.length ? args.map((a) => a.replace(/^\.\//, "")) : all;
+const serialSet = new Set(JSON.parse(readFileSync(join(root, "scripts/db/test/groups.json"), "utf8")).serial);
+const groups = sequential
+  ? [{ name: "sequential", files, concurrency: 1 }]
+  : [{ name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }, { name: "parallel", files: files.filter((f) => !serialSet.has(f)), concurrency: width }];
+
+const preload = join(root, "scripts/db/test/quiet.mjs");
+const run = (g) => new Promise((done) => {
+  if (!g.files.length) return done({ ...g, code: 0, ms: 0, tests: 0, pass: 0, fail: 0, failed: [] });
+  const log = createWriteStream(join(out, `${g.name}.log`));
+  const t0 = Date.now();
+  const child = spawn(process.execPath, ["--import", preload, "--test", `--test-concurrency=${g.concurrency}`, ...g.files], {
+    cwd: root, env: { ...process.env, ...(stats ? { TEST_STATS: "1" } : {}) }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let text = "";
+  child.stdout.on("data", (d) => { log.write(d); text += d; });
+  child.stderr.on("data", (d) => { log.write(d); });
+  child.on("close", (code) => {
+    log.end();
+    const n = (k) => Number(new RegExp(`^# ${k} (\\d+)`, "m").exec(text)?.[1] ?? 0);
+    const failed = [...text.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1].slice(0, 90));
+    done({ ...g, code, ms: Date.now() - t0, tests: n("tests"), pass: n("pass"), fail: n("fail"), failed });
+  });
+});
+
+const t0 = Date.now();
+const results = await Promise.all(groups.map(run));
+const mins = (ms) => `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
+for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
+const failed = results.flatMap((r) => r.failed);
+if (failed.length) console.log(`not ok:\n${[...new Set(failed)].map((f) => `  - ${f}`).join("\n")}`);
+console.log(`total ${mins(Date.now() - t0)}, tests ${results.reduce((s, r) => s + r.tests, 0)}, pass ${results.reduce((s, r) => s + r.pass, 0)}, fail ${results.reduce((s, r) => s + r.fail, 0)}; logs in ${out}`);
+process.exit(results.some((r) => r.code !== 0 || r.fail) ? 1 : 0);

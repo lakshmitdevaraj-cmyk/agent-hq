@@ -9,6 +9,7 @@
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 import { leadStatusSql } from "./replywaiting.ts";
+import { groupNicheArea } from "../nicheArea.ts";
 import { bounceReason, REASON_LABEL, REASON_ORDER, type ReasonKey } from "../bounce.ts";
 
 type Row = Record<string, unknown>;
@@ -68,7 +69,7 @@ export async function analyticsSummary(q: Q): Promise<Row> {
 //   - By step: an email counts as answered by the old rule (status "replied", unless every reply to it is a test).
 //   - Social: sent = social messages with a sent date; "replied" = leads marked replied by hand that had a message sent on that channel
 //     (the app records no inbound social replies).
-//   - Niche and area are the campaign's own niche and area. Weeks start on Monday (UTC); the last 12 are listed, oldest first.
+//   - Niche is the trade and area the place, worked out from the campaign name and its stored search sentence (lib/nicheArea.ts; "Other" when unknown). Weeks start on Monday (UTC); the last 12 are listed, oldest first.
 //   - Clicks: every tracked click (cold emails carry no links, so these are the links she puts in replies).
 
 const rate = (n: number, d: number): number | null => (d > 0 ? n / d : null);
@@ -91,7 +92,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
     rep_by as (select campaign_id, count(*)::int as replied from rep group by campaign_id),
     ld_by as (select campaign_id, count(*)::int as leads from leads where merged_into is null group by campaign_id),
     camp as (
-      select coalesce(nullif(btrim(c.niche), ''), '(none)') as niche, coalesce(nullif(btrim(c.area), ''), '(none)') as area,
+      select c.name, c.niche, c.area,
              coalesce(ld_by.leads, 0) as leads, coalesce(e_by.sent, 0) as sent, coalesce(rep_by.replied, 0) as replied, coalesce(e_by.bounced, 0) as bounced
       from campaigns c left join e_by on e_by.campaign_id = c.id left join rep_by on rep_by.campaign_id = c.id left join ld_by on ld_by.campaign_id = c.id
     ),
@@ -112,8 +113,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
       (select coalesce(json_agg(x), '[]') from (select m.channel, count(distinct m.lead_id)::int as replied from social_messages m
          join follow_up_state f on f.lead_id = m.lead_id and f.channel = 'all' and f.replied_by_hand is not null
          where m.sent_at is not null and not m.is_duplicate group by m.channel) x) as social_replied,
-      (select coalesce(json_agg(x order by x.sent desc, x.name), '[]') from (select niche as name, sum(leads)::int as leads, sum(sent)::int as sent, sum(replied)::int as replied, sum(bounced)::int as bounced from camp group by niche) x) as by_niche,
-      (select coalesce(json_agg(x order by x.sent desc, x.name), '[]') from (select area as name, sum(leads)::int as leads, sum(sent)::int as sent, sum(replied)::int as replied, sum(bounced)::int as bounced from camp group by area) x) as by_area,
+      (select coalesce(json_agg(camp), '[]') from camp) as by_campaign,
       (select coalesce(json_agg(x order by x.week_start), '[]') from (select coalesce(wk.w, wr.w)::text as week_start, coalesce(wk.sent, 0) as sent, coalesce(wr.replies, 0) as replies, coalesce(wk.bounced, 0) as bounced
          from wk full join wr on wr.w = wk.w) x) as by_week,
       (select coalesce(json_object_agg(st, n), '{}') from (select st, count(*)::int as n from rep group by st) x) as reply_status,
@@ -128,7 +128,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
     { channel: "email", sent: emailSent, replied: emailReplied },
     ...(["facebook", "instagram", "linkedin"] as const).map((c) => ({ channel: c, sent: sSent.get(c) ?? 0, replied: sRep.get(c) ?? 0 })),
   ];
-  const named = (rows: unknown) => (rows as Row[]).map((x) => ({ name: String(x.name), leads: num(x.leads), sent: num(x.sent), replied: num(x.replied), bounced: num(x.bounced), rate: rate(num(x.replied), num(x.sent)) }));
+  const { by_niche, by_area } = groupNicheArea((r.by_campaign as Row[]).map((x) => ({ name: x.name, niche: x.niche, area: x.area, leads: num(x.leads), sent: num(x.sent), replied: num(x.replied), bounced: num(x.bounced) })));
   const status = (r.reply_status ?? {}) as Record<string, number>;
   const replies_split = { interested: num(status.interested), not_now: num(status.not_now), do_not_contact: num(status.do_not_contact), replied: num(status.not_sorted) };
   const byReason = new Map<ReasonKey, number>();
@@ -141,7 +141,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
   return {
     totals: t,
     rates: { delivery: rate(t.delivered, t.sent), reply: rate(t.replies, t.sent), bounce: rate(t.bounced, t.sent), click: rate(t.clicks, t.sent) },
-    by_step: stepRows, by_channel, by_niche: named(r.by_niche), by_area: named(r.by_area), by_week: r.by_week,
+    by_step: stepRows, by_channel, by_niche, by_area, by_week: r.by_week,
     replies_split, bounce_split, clicks_in_replies: t.clicks, calls_booked: null, // "Calls booked / sent to CRM": after P6
     campaigns: (summary as { campaigns: Row[] }).campaigns,
   };

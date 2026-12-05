@@ -4,7 +4,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-const CID = "rja-camp", NICHE = "rja-niche", AREA = "Rjaville, ZZ";
+const CID = "rja-camp", NICHE = "Rjaplumbing", AREA = "Rjaville, ZZ"; // the campaign name is "<niche> – <area>", its stored niche is the search sentence (run K)
 let n, an;
 before(async () => {
   n = (await import("../equiv/new-path.mjs")).openNew("dev");
@@ -24,7 +24,7 @@ const reason = (o, k) => o.bounce_split.find((x) => x.key === k)?.count ?? 0;
  */
 async function seed(tx) {
   await tx`insert into campaigns (id, blob_key, name, niche, area, country, time_zone, any_trade, created_at, updated_at, data)
-           values (${CID}, ${CID}, 'Made-up Campaign rja', ${NICHE}, ${AREA}, 'US', 'America/Chicago', true, now(), now(), '{}')`;
+           values (${CID}, ${CID}, ${`${NICHE} – ${AREA}`}, ${`${NICHE} companies in ${AREA}`}, ${AREA}, 'US', 'America/Chicago', true, now(), now(), '{}')`;
   const L = { a: ["replied", { reply_status: "interested" }], b: ["bounced", {}], c: ["bounced", {}], d: ["replied", {}], e: ["do_not_contact", {}], f: ["replied", { reply_status: "not_now", check_back_on: "2027-02-01" }], g: ["bounced", {}] };
   for (const [k, [stop, data]] of Object.entries(L)) {
     await tx`insert into leads (id, campaign_id, blob_key, name, email, email_key, category, stop_state, do_not_contact, created_at, data)
@@ -116,6 +116,18 @@ describe("by channel, niche, area, week", () => {
         assert.equal(row.rate, 4 / 9);
       }
     });
+  });
+  test("run K: on dev as it stands, a niche is a trade and an area is a place, never a whole search sentence", async () => {
+    const a = await n.call((tx) => overview(tx));
+    assert.ok(a.by_niche.length > 0 && a.by_area.length > 0);
+    const sentences = a.by_niche.filter((x) => / (in|with|contractors|companies) /i.test(x.name) || x.name.length > 40).length;
+    const longPlaces = a.by_area.filter((x) => /\bUSA\b|Texas|\d/.test(x.name) || x.name.length > 40).length;
+    assert.equal(sentences, 0, "niches that look like a search sentence");
+    assert.equal(longPlaces, 0, "areas written out with the country or the state's full name");
+    // Emails whose campaign is gone (R10 orphans: 6 on dev) belong to no campaign, so they are in neither table.
+    const inNiches = a.by_niche.reduce((s, x) => s + x.sent, 0), inAreas = a.by_area.reduce((s, x) => s + x.sent, 0);
+    assert.equal(inNiches, inAreas, "the two tables count the same emails");
+    assert.ok(inNiches <= a.totals.sent && a.totals.sent - inNiches < 20, "every campaign email is in exactly one niche and one area");
   });
   test("week by week: the fixture's sends land in the right week (Monday 2 Nov and 9 Nov 2026)", async () => {
     await n.callWrite(async (tx) => {

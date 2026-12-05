@@ -7,6 +7,12 @@ import { clientOptions, closeDb } from "../../../netlify/functions/lib/db/client
 
 const ROLLBACK = Symbol("rollback");
 
+/** Statements sent and distinct connections used by the harness pool in this process (printed once at exit when TEST_STATS=1). */
+export const STATS = { statements: 0, connections: new Set(), calls: 0 };
+if (process.env.TEST_STATS) {
+  process.on("exit", () => process.stderr.write(`stats ${process.argv[1]?.split("/").pop()}: statements ${STATS.statements}, connections ${STATS.connections.size}, calls ${STATS.calls}\n`));
+}
+
 /**
  * The harness has its own pool (the app's options, certificate checking on), 8 connections by default instead of the app's
  * 2, so a test can run independent calls side by side (`pmap`); each call is still its own rolled-back transaction.
@@ -16,9 +22,13 @@ export function openNew(branch = "dev", { max = Number(process.env.EQUIV_POOL) |
   process.env.DATABASE_URL = localVar("DEV_DATABASE_URL");
   let pool = null;
   // connect_timeout 30 s: several connections opened at once from India can take longer than the app's 5 s (the app opens one or two).
-  const db = () => (pool ??= postgres(process.env.DATABASE_URL, { ...clientOptions(), max, connect_timeout: 30 }));
+  const db = () => (pool ??= postgres(process.env.DATABASE_URL, {
+    ...clientOptions(), max, connect_timeout: 30,
+    debug: (connection) => { STATS.statements++; STATS.connections.add(connection); }, // run K: counts per test process
+  }));
   async function run(version, params, readOnly) {
     let result;
+    STATS.calls++;
     try {
       await db().begin(async (tx) => { if (readOnly) await tx`set transaction read only`; result = await version(tx, params); throw ROLLBACK; });
     } catch (e) { if (e !== ROLLBACK) throw e; }
