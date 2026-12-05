@@ -28,7 +28,7 @@ const groups = sequential
   : [
     // phase 1 (at the same time): the free files wide, and one serial lane per hot shared row
     [{ name: "parallel", files: files.filter((f) => !serialSet.has(f) && !laneOf.has(f)), concurrency: width },
-      ...Object.keys(cfg.lanes ?? {}).map((n) => ({ name: `lane-${n}`, files: files.filter((f) => laneOf.get(f) === n), concurrency: 1 }))],
+      ...Object.keys(cfg.lanes ?? {}).map((n) => ({ name: `lane-${n}`, files: files.filter((f) => laneOf.get(f) === n), concurrency: cfg.laneConcurrency?.[n] ?? 1 }))],
     // phase 2: files that commit rows
     [{ name: "serial", files: files.filter((f) => serialSet.has(f)), concurrency: 1 }],
   ];

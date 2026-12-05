@@ -41,5 +41,9 @@
       "scripts/db/test/campaigns-equiv.test.mjs",
       "scripts/db/test/social-equiv.test.mjs"
     ]
+  },
+  "laneConcurrency": {
+    "settings": 4,
+    "followups": 1
   }
 }
