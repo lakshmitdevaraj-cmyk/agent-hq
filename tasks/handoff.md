@@ -414,3 +414,14 @@ Timings and the cause of the slow panel: `p3-reports/runJ-report.md`. Screens: `
 
 Next: P3 runs left in `p3-runs-prompt.md`, then P5 (apply 0026 to production, import, panel speed).
 
+
+## Run K (5 Dec 2026): STOPPED part-way, Neon transfer limit
+
+**Stop reason:** the Neon project "alcance" had used 4.05 of 5 GB monthly network transfer (resets 1 Jan); at 5 GB the whole project, including `production`, is suspended. **No tests, scripts or screens against Neon until Lakshmi says so.**
+
+**Done and pushed (branch `rebuild/p3-screens`):** Part 1 partly (output cap, phased runner with lanes, deadlock retry, stats counter); Part 2 (niche/area, refresh notices replies and contacts, read-only key check); Part 3 (Settings V1–V10); Part 4 (daily cleanup function); Part 6 (lost-master-key guide); Part 5 list written (`p3-reports/runK-removal-list.md`, nothing deleted, waiting for her yes). `tsc -b` and `vite build` clean.
+
+**Suite timing so far:** k3 26 min (818/819, seed-perf failed under load); k4 35 min 35 s, 819/819 (settings lane serial 28 min was the bottleneck); target 15 min NOT met. Run k5 (settings lane 4 wide) was started on InstaBox before the stop and was in its first phase (rolled-back files only) when the stop came. I tried to stop it and the permission was denied, so it may still be running on InstaBox `shiftforge` (`~/k5`, `~/k5.out`). It needs stopping by Lakshmi's say-so (`pkill -f run-suite.mjs` on the box); first-phase files only roll back, but if it reached the serial phase, stopping part-way can leave committed rows.
+
+**Not done:** Part 7 (screens light/dark at 1280 and 768 need the dev DB; two full suite runs; before/after table), `runK-report.md`, the deletion itself.
+**Next:** wait for Lakshmi; consider a test-only cut in transfer (fewer round trips per test) or a separate Neon branch before any more full runs.
