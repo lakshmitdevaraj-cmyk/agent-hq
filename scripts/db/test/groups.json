@@ -1,5 +1,5 @@
 {
-  "why": "serial = files that COMMIT rows on dev (real-handler tests with their own cleanup): they run one after another, after the parallel group has finished, so nobody counts shared rows while they are in flight. Every other file only uses rolled-back transactions and runs side by side. Run K, 5 Dec 2026. lanes = rolled-back files that write the hot shared rows (settings, follow-ups marker): each lane runs its files one after another, the lanes and the free files run at the same time.",
+  "why": "serial = files that COMMIT rows on dev (real-handler tests with their own cleanup): they run one after another, after the parallel group has finished, so nobody counts shared rows while they are in flight. Every other file only uses rolled-back transactions and runs side by side. Run K, 5 Dec 2026. lanes = rolled-back files that write the hot shared rows (settings, follow-ups marker): each lane runs its files one after another, the lanes and the free files run at the same time. tracker-sql and runi-fixes empty the data tables inside their rolled-back transaction (data budget), so they run alone in the last phase: their row locks deadlocked with the other files in run 1.",
   "serial": [
     "scripts/db/test/access-sql.test.mjs",
     "scripts/db/test/backend-switch.test.mjs",
@@ -9,8 +9,10 @@
     "scripts/db/test/prompt-names.test.mjs",
     "scripts/db/test/removals.test.mjs",
     "scripts/db/test/replies-equiv.test.mjs",
+    "scripts/db/test/runi-fixes.test.mjs",
     "scripts/db/test/seed-perf.test.mjs",
-    "scripts/db/test/social-sql.test.mjs"
+    "scripts/db/test/social-sql.test.mjs",
+    "scripts/db/test/tracker-sql.test.mjs"
   ],
   "lanes": {
     "settings": [
