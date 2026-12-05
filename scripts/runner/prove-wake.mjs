@@ -7,7 +7,7 @@ import { localVar } from "../db/env.mjs";
 const which = process.argv[2];
 if (!["instabox", "github"].includes(which)) { console.error("usage: prove-wake.mjs instabox|github"); process.exit(2); }
 process.env.DATABASE_URL = localVar("DEV_DATABASE_URL");
-const env = { INSTABOX_API_KEY: which === "instabox" ? localVar("INSTABOX_API_KEY") : "", GITHUB_DISPATCH_TOKEN: localVar("GITHUB_DISPATCH_TOKEN"), GITHUB_REPO: localVar("GITHUB_REPO") };
+const env = { INSTABOX_API_KEY: which === "instabox" ? localVar("INSTABOX_API_KEY") : "", GITHUB_DISPATCH_TOKEN: localVar("GITHUB_DISPATCH_TOKEN"), GITHUB_REPO: localVar("GITHUB_REPO"), GITHUB_WORKFLOW_FILE: localVar("GITHUB_WORKFLOW_FILE") };
 const { db, closeDb } = await import("../../netlify/functions/lib/db/client.ts");
 const { enqueue, list } = await import("../../netlify/functions/lib/sql/runnerjobs.ts");
 const { startRunner } = await import("../../netlify/functions/lib/runnerwake.ts");

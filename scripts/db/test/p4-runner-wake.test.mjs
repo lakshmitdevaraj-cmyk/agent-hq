@@ -113,6 +113,18 @@ describe("wake chain, app side", () => {
     });
   });
 
+  test("the workflow file name can be set (the test repo's file has another name than runner.yml); a bad name is ignored", async () => {
+    need();
+    for (const [file, expected] of [["runner-check.yml", "runner-check.yml"], ["../x/evil.yml", "runner.yml"], ["runner.sh", "runner.yml"]]) {
+      await n.callWrite(async (tx) => {
+        const j = await job(tx);
+        const f = net((c) => c.url.endsWith("/exec") ? res(500) : goodIbx(c));
+        await w.startRunner(tx, j.id, { fetch: f.fetch, env: { ...ENV, GITHUB_WORKFLOW_FILE: file } });
+        assert.ok(f.calls.find((c) => c.url.includes("/dispatches")).url.endsWith(`/workflows/${expected}/dispatches`), file);
+      });
+    }
+  });
+
   test("a failed dispatch is recorded and never repeated (it may have gone through); the answer carries no key", async () => {
     need();
     await n.callWrite(async (tx) => {

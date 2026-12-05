@@ -19,6 +19,7 @@ export const BACKUP_AFTER_MINUTES = 2;
 /** At most this many GitHub dispatches in any hour, whatever is queued: Actions minutes cannot be burnt by a loop. */
 export const MAX_DISPATCH_PER_HOUR = 10;
 const WORKFLOW = "runner.yml";
+const WORKFLOW_FILE = /^[A-Za-z0-9_.-]{1,60}\.ya?ml$/;
 const SAFE_DIR = /^[~/A-Za-z0-9._-]{1,80}$/;
 
 const envOf = (d: WakeDeps): WakeEnv => d.env ?? (process.env as WakeEnv);
@@ -69,7 +70,7 @@ async function dispatchGithub(q: Q, id: string, d: WakeDeps, afterMinutes: numbe
   if (got.length === 0) return "skipped";
   let status = 0;
   try {
-    const r = await doFetch(d)(`https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/dispatches`, {
+    const r = await doFetch(d)(`https://api.github.com/repos/${repo}/actions/workflows/${env.GITHUB_WORKFLOW_FILE && WORKFLOW_FILE.test(env.GITHUB_WORKFLOW_FILE) ? env.GITHUB_WORKFLOW_FILE : WORKFLOW}/dispatches`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "alcance-runner", "Content-Type": "application/json" },
       body: JSON.stringify({ ref: env.GITHUB_WORKFLOW_REF || "main", inputs: { by: "github" } }),
