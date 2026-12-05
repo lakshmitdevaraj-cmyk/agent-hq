@@ -48,7 +48,7 @@ const run = (g) => new Promise((done) => {
     log.end();
     const n = (k) => Number(new RegExp(`^# ${k} (\\d+)`, "m").exec(text)?.[1] ?? 0);
     const failed = [...text.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1].slice(0, 90));
-    const perFile = [...(err + text).matchAll(/^\s*(?:# )?bytes (\S+): (\d+)$/gm)].map((m) => [m[1], Number(m[2])]);
+    const perFile = [...(err + text).matchAll(/^\s*(?:# )?bytes (\S+): (\d+)(?: CAP HIT)?/gm)].map((m) => [m[1], Number(m[2])]);
     done({ ...g, perFile, bytes: perFile.reduce((s, [, b]) => s + b, 0), code, ms: Date.now() - t0, tests: n("tests"), pass: n("pass"), fail: n("fail"), failed });
   });
 });
