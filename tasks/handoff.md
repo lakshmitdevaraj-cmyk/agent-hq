@@ -496,3 +496,8 @@ All writer tests 31/31 together plus `social-sql` pass; `tsc -b` clean. Real Gem
 - `codeCheckDraft` (lib/sql/emailchecks.ts) now also runs `offerHits` and `referBackHits` for four-step drafts, whoever wrote them. Flag is SOFT ("Check this"), not Blocked, because Settings can change the offer wording. RULES_VERSION 5 -> 6, so stale drafts are re-checked once.
 - Test: scripts/db/test/p4-offer-check.test.mjs (email 2 offering a recording flagged, correct email 2 passes, no look-back flagged); failing run saved as p4-reports/p4-failing-run-offer.txt. Related files (emails-sql, emails-equiv, p4-recheck-job, p4-writer-*) 91/91 after one declared known difference in emails-equiv (rules_version number only).
 - Old `follow_up_channel` records: re-check only, no rewrite. No new social re-check job: old unsent social drafts are checked by hand after go-live.
+
+## P4 part D real proof (7 Dec): done
+- One made-up lead on alcance-test, InstaBox, real Gemini (gemini-2.5-flash): write_email x4 steps + write_social (facebook follow_up_email), all "Check this", no retries. 5 Gemini calls total (4 emails + 1 social). Drafts + checks in p4-reports/partD-gemini-proof.md (address masked). Test lead deleted (0 rows left). InstaBox log scan clean. Script: scripts/runner/prove-writer.mjs (address from PROOF_EMAIL at run time).
+- Social records now keep `gemini_calls`.
+- NEXT: part E (screens, no idle refreshing).
