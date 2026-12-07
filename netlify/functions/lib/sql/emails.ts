@@ -125,10 +125,10 @@ async function insertEmail(sql: Q, e: NewEmail): Promise<string | null> {
 }
 
 /** The review fields a fresh or re-checked draft gets from its code check: a hard hit is Blocked by "code checks", else "check", not reviewed yet. */
-const reviewFields = (ck: CheckResult, at: string) =>
+const reviewFields = (ck: CheckResult, at: string, backup = false) =>
   ck.status === "blocked"
     ? { review_status: "blocked", review_reasons: ck.reasons, reviewed_by: "code checks" as string | null, reviewed_at: at as string | null }
-    : { review_status: "check", review_reasons: ["Not reviewed yet"], reviewed_by: null, reviewed_at: null };
+    : { review_status: "check", review_reasons: [backup ? "Written by the backup writer (Gemini). Read it before approving; it is never marked Ready on its own." : "Not reviewed yet"], reviewed_by: null, reviewed_at: null };
 
 /** Saves a patch of old-record fields onto one stored email (only the given columns; `data` merged with ||). */
 async function savePatch(sql: Q, id: string, patch: Row): Promise<void> {
@@ -464,7 +464,7 @@ export async function generateOne(sql: Q, params: Row, deps: EmailDeps, ctx: Ema
     const ck = await codeCheckDraft(sql, { id, campaign_id: cid, lead_id: lid, to_name: lead.name, framework: fw, sequence_position: it.step, subject, body_text: it.body_text });
     const made = await insertEmail(sql, {
       id, campaign_id: cid, lead_id: lid, to_email: lead.email as string, to_name: (lead.name as string | null) ?? null, subject, body_text: it.body_text, body_html: html,
-      sender_name: senderName, step: it.step, sequence_total: totalNum, framework: fw, ...reviewFields(ck, at), written_by: "gemini", written_model: written.model ?? null,
+      sender_name: senderName, step: it.step, sequence_total: totalNum, framework: fw, ...reviewFields(ck, at, meta.backup_writer === true), written_by: "gemini", written_model: written.model ?? null,
       source: null, created_at: new Date(now.getTime() + it.step), data: meta,
     });
     if (made && (it.step === stepNum || !rec)) rec = await emailById(sql, made);
