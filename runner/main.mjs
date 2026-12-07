@@ -2,10 +2,11 @@
 //   node runner/main.mjs --by instabox|github|mac [--until-empty]
 // Needs DATABASE_URL in the environment (never printed). Takes one job and stops, or with --until-empty keeps going until
 // none are queued. Prints only job ids, kinds, counts, timings and error codes (runner/log.ts).
+import "./ts-ext.mjs"; // must finish before the lib/ files are loaded (they import each other without ".ts")
 import { checkNotBlocked } from "../scripts/db/guard.mjs";
-import { db, closeDb } from "../netlify/functions/lib/db/client.ts";
-import { runOnce, runUntilEmpty } from "./run.ts";
-import { handlers } from "./kinds.ts";
+const { db, closeDb } = await import("../netlify/functions/lib/db/client.ts");
+const { runOnce, runUntilEmpty } = await import("./run.ts");
+const { handlers } = await import("./kinds.ts");
 
 const args = process.argv.slice(2);
 const by = args[args.indexOf("--by") + 1];
