@@ -13,13 +13,17 @@ const EXPORT = join(homedir(), "agent-hq-backups", "p1-2026-11-26");
 const skip = !existsSync(join(EXPORT, "manifest.json")) && "P1 export folder not found";
 import https from "node:https";
 import { EventEmitter } from "node:events";
+import { execFileSync } from "node:child_process";
 import { LEADS, routes } from "./p4-sites.mjs";
+// The reference is command.ts as it was BEFORE P4 merged the copy into lib/sitecheckrun.ts (its own private functions).
+const REFERENCE = "5e0fadf";
+const referenceText = () => execFileSync("git", ["show", `${REFERENCE}:netlify/functions/command.ts`], { encoding: "utf8", maxBuffer: 20_000_000 });
 
 describe("runner site check vs command.ts, same fixtures", { skip }, () => {
   let priv, mine, loadError;
   before(async () => {
     const { openPrivates } = await import("../equiv/old-path.mjs");
-    priv = await openPrivates(["checkLeadSite", "noWebsiteFields", "pickBestEmail"], { exportDir: EXPORT, fetchRoutes: routes });
+    priv = await openPrivates(["checkLeadSite", "noWebsiteFields", "pickBestEmail"], { exportDir: EXPORT, fetchRoutes: routes, sourceText: referenceText() });
 
 
     try { mine = await import("../../../netlify/functions/lib/sitecheckrun.ts"); } catch (e) { loadError = e; }
@@ -49,7 +53,7 @@ describe("runner site check vs command.ts, same fixtures", { skip }, () => {
   }
   test("the branch for a site that does not load, and the certificate probe, are the same source text as in command.ts", async () => {
     const { readFileSync } = await import("node:fs");
-    const a = readFileSync(new URL("../../../netlify/functions/command.ts", import.meta.url), "utf8");
+    const a = referenceText();
     const b = readFileSync(new URL("../../../netlify/functions/lib/sitecheckrun.ts", import.meta.url), "utf8");
     const grab = (src, from, to) => { const i = src.indexOf(from); assert.ok(i >= 0, from); return src.slice(i, src.indexOf(to, i)).replace(/\s+/g, " ").replace(/ export $/, "").trim(); };
     assert.equal(grab(b, "function tlsProblem", "async function checkLeadSite"), grab(a, "function tlsProblem", "async function checkLeadSite"));
@@ -60,5 +64,28 @@ describe("runner site check vs command.ts, same fixtures", { skip }, () => {
     need();
     same("no website", priv.noWebsiteFields(LEADS[3], "2031-01-01T00:00:00.000Z"), mine.noWebsiteFields(LEADS[3], "2031-01-01T00:00:00.000Z"));
     for (const list of [[], ["a@x.test"], ["z@x.test", "info@x.test"], ["sales@x.test", "hello@x.test"]]) assert.equal(mine.pickBestEmail(list), priv.pickBestEmail(list));
+  });
+});
+
+// After the merge, enrich_one (command.ts's checkLeadSite, now a thin wrapper over lib/sitecheckrun.ts) produces the F32 facts too.
+describe("enrich_one produces the F32 facts (command.ts now uses the shared site check)", { skip }, () => {
+  test("a made-up site with 7 locations, a live answering service and an agency footer gets the three facts and the flags", async () => {
+    const { openPrivates } = await import("../equiv/old-path.mjs");
+    const facts = async (url) => {
+      const u = new URL(url);
+      return u.hostname === "facts.alcance-test.invalid"
+        ? new Response(`<html><head><title>Made-up Facts Plumbing</title></head><body><p>Visit any of our 7 locations. Our live answering service picks up every call.</p><footer>Website powered by Scorpion</footer></body></html>`, { status: 200, headers: { "content-type": "text/html" } })
+        : undefined;
+    };
+    const cur = await openPrivates(["checkLeadSite"], { exportDir: EXPORT, fetchRoutes: facts });
+    const lead = { id: "lf", name: "Made-up Facts Plumbing", website: "https://facts.alcance-test.invalid", category: "Plumber", address: "1 Main St, Madeupville, TX 75001", reviews_count: 20 };
+    const r = await cur.checkLeadSite(lead);
+    const sc = r.fields.site_check;
+    assert.equal(sc.locations_count, 7);
+    assert.match(sc.answering_service, /answering/);
+    assert.equal(sc.template_builder, "Scorpion");
+    const { leadFlags } = await import("../../../netlify/functions/lib/sql/fitflags.ts");
+    const codes = leadFlags({ ...lead, site_check: sc }).map((f) => f.code);
+    assert.ok(codes.includes("too_big") && codes.includes("template_site"), codes.join());
   });
 });

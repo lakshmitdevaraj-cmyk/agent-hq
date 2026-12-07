@@ -237,17 +237,34 @@ describe("heartbeat", () => {
 
   test("the default beat is well inside the 10-minute limit (3 minutes at most)", () => { need(); assert.ok(rn.HEARTBEAT_MS <= 3 * 60_000 && rn.HEARTBEAT_MS > 0); assert.ok(rj.STALE_MINUTES >= 10); });
 
-  test("if another runner took the job over, this one stops writing to it and does not finish it", async () => {
+  test("if another runner took the job over, this one stops writing to it and does not finish it (no real timing: the beat is fired by hand)", async () => {
     need();
     await n.callWrite(async (tx) => {
       const j = await rj.enqueue(tx, { kind: K, payload: {} });
-      const res = await rn.runOnce(tx, { by: "mac", kinds: [K], out: () => {}, heartbeatMs: 40, handlers: { [K]: async (ctx) => {
+      let fire = null, stopped = false;
+      const res = await rn.runOnce(tx, { by: "mac", kinds: [K], out: () => {}, schedule: (tick) => { fire = tick; return () => { stopped = true; }; }, handlers: { [K]: async (ctx) => {
         await tx`update runner_jobs set attempts = attempts + 1, taken_by = 'github' where id = ${ctx.job.id}`;   // a takeover
-        await sleep(300);
+        await fire();                                                                                              // this runner's beat now finds the job is not its own
       } } });
       assert.equal(res.status, "lost");
+      assert.ok(stopped, "the beat was stopped");
       const r = await row(tx, j.id);
       assert.equal(r.status, "running"); assert.equal(r.taken_by, "github");
+    });
+  });
+
+  test("a beat fired by hand writes the heartbeat while the job is this runner's", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      const j = await rj.enqueue(tx, { kind: K, payload: {} });
+      let fire = null, before, after;
+      await rn.runOnce(tx, { by: "mac", kinds: [K], out: () => {}, schedule: (tick) => { fire = tick; return () => {}; }, handlers: { [K]: async (ctx) => {
+        await tx`update runner_jobs set heartbeat_at = now() - make_interval(mins => 9) where id = ${ctx.job.id}`;
+        [{ h: before }] = await tx`select extract(epoch from now() - heartbeat_at)::int as h from runner_jobs where id = ${j.id}`;
+        await fire();
+        [{ h: after }] = await tx`select extract(epoch from now() - heartbeat_at)::int as h from runner_jobs where id = ${j.id}`;
+      } } });
+      assert.ok(before >= 8 * 60 && after < 60, `fresh again after one beat (${before} -> ${after} s)`);
     });
   });
 });

@@ -17,7 +17,7 @@ export class PauseJob extends Error {
 
 export type Ctx = { job: Row; payload: Row; q: Q; by: Runner; progress: (p: { done: number; total: number; note?: string | null }) => Promise<void> };
 export type Handler = (ctx: Ctx) => Promise<void>;
-export type RunOpts = { by: Runner; handlers: Record<string, Handler>; kinds?: string[]; out?: Out; heartbeatMs?: number };
+export type RunOpts = { by: Runner; handlers: Record<string, Handler>; kinds?: string[]; out?: Out; heartbeatMs?: number; /** Tests only: replaces the real timer, so a test can fire a beat by hand instead of waiting for time. */ schedule?: (tick: () => Promise<void>, ms: number) => () => void };
 /** The job is written to at least this often while its handler runs, even inside one long outside call (the stale limit is 10 minutes). */
 export const HEARTBEAT_MS = 60_000;
 
@@ -35,17 +35,18 @@ export async function runOnce(q: Q, o: RunOpts): Promise<{ ran: boolean; status?
   // the touch fails: this runner then writes nothing more to it.
   const attempts = Number(job.attempts);
   let lost = false;
-  const beat = setInterval(() => { touch(q, id, attempts).then((ok) => { if (!ok) lost = true; }, () => {}); }, o.heartbeatMs ?? HEARTBEAT_MS);
+  const tick = () => touch(q, id, attempts).then((ok) => { if (!ok) lost = true; }, () => {});
+  const stopBeat = (o.schedule ?? ((t, ms) => { const h = setInterval(t, ms); return () => clearInterval(h); }))(tick, o.heartbeatMs ?? HEARTBEAT_MS);
   try {
     if (!handler) throw Object.assign(new Error("unknown"), { code: "unknown_kind" });
     await handler({ job, payload: (job.payload ?? {}) as Row, q, by: o.by, progress: (p) => progress(q, id, p) });
-    clearInterval(beat);
+    stopBeat();
     if (lost) { logEvent(out, "job_lost", { job: id, kind, ms: Date.now() - t0 }); return { ran: true, status: "lost" }; }
     await finish(q, id);
     logEvent(out, "job_done", { job: id, kind, ms: Date.now() - t0 });
     return { ran: true, status: "done" };
   } catch (e) {
-    clearInterval(beat);
+    stopBeat();
     if (lost) { logEvent(out, "job_lost", { job: id, kind, ms: Date.now() - t0 }); return { ran: true, status: "lost" }; }
     if (e instanceof PauseJob) {
       await pause(q, id, { until: e.until, note: e.note });

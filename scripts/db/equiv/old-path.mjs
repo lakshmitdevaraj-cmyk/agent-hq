@@ -172,10 +172,10 @@ export async function openOld(exportDir, { commit = null, allowDb = false, fetch
  * `export { … }` line; the file on disk is not touched. Same network block; `fetchRoutes` as in openOld. Used to
  * give the SQL versions the very same Apify, site-check and lead-shaping code as deps.
  */
-export async function openPrivates(names, { fetchRoutes = null, exportDir = null } = {}) {
+export async function openPrivates(names, { fetchRoutes = null, exportDir = null, sourceText = null } = {}) {
   installFetch(fetchRoutes);
   if (exportDir) globalThis.__equivBlobs = fakeBlobs(exportDir, {});
-  const contents = `${readFileSync(ENTRY, "utf8")}\nexport { ${names.join(", ")} };\n`;
+  const contents = `${sourceText ?? readFileSync(ENTRY, "utf8")}\nexport { ${names.join(", ")} };\n`;
   const out = await build({ stdin: { contents, resolveDir: dirname(ENTRY), sourcefile: "command.ts", loader: "ts" }, bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent", plugins: [plugin] });
   const mod = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
   return { ...Object.fromEntries(names.map((n) => [n, mod[n]])), setRoutes: (r) => installFetch(r) };
