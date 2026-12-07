@@ -114,17 +114,17 @@ export function writeSocialJob(o: WriterOpts = {}): Handler {
     const specs = partsFor(channel, type);
     const gemini = o.gemini ?? realGemini(), rules = o.rules ?? loadRules();
     const written: Array<{ key: (typeof specs)[number]["key"]; text: string; blocked: boolean; reasons: string[] }> = [];
-    let model = "";
+    let model = "", calls = 0;
     await ctx.progress({ done: 0, total: specs.length, note: "writing_social" });
     for (const spec of specs) {
       try {
         const r = await writeSocialPart({ channel, type, key: spec.key, lead, earlier: written.map((w) => w.text) }, { gemini, rules });
-        model = r.model;
+        model = r.model; calls += r.retried ? 2 : 1;
         const hard = r.hits.filter((h) => h.level === "hard");
         written.push({ key: spec.key, text: r.text, blocked: hard.length > 0, reasons: hard.map((h) => `${h.label}. ${h.because}`.slice(0, 240)) });
       } catch (e) { writerFailure(e); }
       await ctx.progress({ done: written.length, total: specs.length, note: "writing_social" });
     }
-    await inTx(ctx.q, (tx) => saveWrittenSocial(tx, { campaign_id: p.campaign_id as string, lead_id: p.lead_id as string, channel, url, type, parts: written, model }));
+    await inTx(ctx.q, (tx) => saveWrittenSocial(tx, { campaign_id: p.campaign_id as string, lead_id: p.lead_id as string, channel, url, type, parts: written, model, calls }));
   };
 }

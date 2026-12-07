@@ -447,7 +447,7 @@ async function logActivity(q: Q, summary: string, deps: SocialDeps): Promise<voi
 // ── P4 part D3: a message written by the backup writer, saved as the record the page already reads ─────────
 
 /** What the page needs: the parts, each Check this (or Blocked by a hard hit), written by gemini. Never Ready. Replaces nothing that was sent. */
-export async function saveWrittenSocial(q: Q, w: { campaign_id: string; lead_id: string; channel: SocialChannel; url: string; type: SocialType; parts: Array<{ key: SocialPart["key"]; text: string; blocked: boolean; reasons: string[] }>; model: string }): Promise<void> {
+export async function saveWrittenSocial(q: Q, w: { campaign_id: string; lead_id: string; channel: SocialChannel; url: string; type: SocialType; parts: Array<{ key: SocialPart["key"]; text: string; blocked: boolean; reasons: string[] }>; model: string; calls?: number }): Promise<void> {
   const labelled = partsToList(w.channel, Object.fromEntries(w.parts.map((p) => [p.key, p.text])), w.type);
   const seq = w.type === "sequence";
   const parts = labelled.map((p) => {
@@ -460,7 +460,7 @@ export async function saveWrittenSocial(q: Q, w: { campaign_id: string; lead_id:
     id: `${w.lead_id}-${w.channel}`, campaign_id: w.campaign_id, lead_id: w.lead_id, channel: w.channel, url: w.url, parts, status: "drafted", type: w.type,
     review_status: blocked ? "blocked" : "check",
     review_reasons: blocked ? w.parts.flatMap((p) => p.reasons) : ["Written by the backup writer (Gemini). Read it before sending; it is never marked Ready on its own."],
-    written_by: "gemini", written_model_name: w.model, created_at: now, updated_at: now,
+    written_by: "gemini", written_model_name: w.model, gemini_calls: w.calls ?? null, created_at: now, updated_at: now,
   };
   await saveRecord(q, rec);
 }
