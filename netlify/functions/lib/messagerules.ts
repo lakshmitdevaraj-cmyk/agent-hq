@@ -237,6 +237,7 @@ export function checkSubject(subject: string): Hit[] {
   if (/[A-Z]/.test(s)) hits.push(H("subject-case", "hard", "Subject is not lowercase", "Lowercase, plain."));
   if (/\?/.test(s)) hits.push(H("subject-question", "hard", "Subject is a question", "Never a question."));
   if (/[!:;]|[\u{1F300}-\u{1FAFF}]/u.test(s)) hits.push(H("subject-marks", "hard", "Punctuation tricks in the subject", "Plain words only."));
+  if (/^\s*quick update\s*$/i.test(s)) hits.push(H("subject-quick-update", "hard", "\"Quick update\" as a subject", "Reads as a template. Name the actual topic."));
   hits.push(...scanBanned(s).filter((h) => h.level === "hard" && h.id !== "dash"));
   return hits;
 }

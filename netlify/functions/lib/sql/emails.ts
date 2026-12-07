@@ -458,7 +458,10 @@ export async function generateOne(sql: Q, params: Row, deps: EmailDeps, ctx: Ema
   const items = fw === "four-step" && written.steps?.length ? written.steps.filter((s) => !have.includes(s.step) && s.step >= 1 && s.step <= 4) : [{ step: stepNum, subject: written.subject, body_text: written.body_text, body_html: written.body_html }];
   let rec: Row | null = null;
   for (const it of items) {
-    const subject = it.subject ?? (it.step === stepNum ? written.subject : "");
+    // Emails 2-4 of a four-step are replies in email 1's thread: they carry email 1's subject, whoever wrote them.
+    const own = it.subject ?? (it.step === stepNum ? written.subject : "");
+    const firstSubject = fw === "four-step" && it.step > 1 ? (previous.find((p) => p.step === 1)?.subject ?? items.find((x) => x.step === 1)?.subject ?? null) : null;
+    const subject = firstSubject ?? own;
     const html = it.body_html || textToHtml(it.body_text);
     const id = ctx.newId();
     const ck = await codeCheckDraft(sql, { id, campaign_id: cid, lead_id: lid, to_name: lead.name, framework: fw, sequence_position: it.step, subject, body_text: it.body_text });

@@ -41,6 +41,7 @@ import AnimatedNumber from "@/components/AnimatedNumber";
 import { sendTodayText } from "@/lib/sendToday";
 import { call, callBackground, resumeJob } from "@/lib/api";
 import { usePolling } from "@/lib/usePolling";
+import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
 import { SearchBox } from "@/components/ui";
@@ -284,6 +285,16 @@ export default function CampaignDetail() {
       setErr(e instanceof Error ? e.message : "Failed to load");
     }
   }
+
+  // After a rules change this page re-checks its stale drafts by itself (one recheck_drafts job, never twice), shows the count while it runs, then reloads.
+  const [recheck, setRecheck] = useState<RecheckState>({ phase: "idle", total: 0, done: 0 });
+  useEffect(() => {
+    if (!id) return;
+    let stop = false;
+    void autoRecheck({ campaignId: id, call: (a, p) => call(a, p), onState: (s) => { if (!stop) setRecheck(s); }, onDone: () => { if (!stop) void refresh(); }, wait: (ms) => new Promise((r) => setTimeout(r, ms)), cancelled: () => stop }).catch(() => undefined);
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   // "Refresh now": reload everything and ask AgentMail for fresh email statuses.
   const [refreshing, setRefreshing] = useState(false);
@@ -1109,7 +1120,12 @@ export default function CampaignDetail() {
       )}
 
       {/* Counters */}
-      <div className="flex justify-end mb-2">
+      <div className="flex justify-end items-center gap-3 mb-2">
+        {recheck.phase === "running" && (
+          <span className="text-label text-fg2 flex items-center gap-1.5" data-testid="recheck-line" role="status">
+            <Loader2 size={11} className="animate-spin" /> Re-checking {recheck.total} draft{recheck.total === 1 ? "" : "s"}…
+          </span>
+        )}
         <button
           onClick={() => void refreshNow()}
           disabled={refreshing}

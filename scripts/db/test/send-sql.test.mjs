@@ -342,6 +342,19 @@ describe("outreach.emails.send", () => {
     assert.ok(am2.calls.every((x) => x.path === "/inboxes/inbox-made-up/messages/send"));
   }));
 
+  test("9z. a step 2 draft with a different subject goes out as a reply in email 1's thread with NO subject of its own (AgentMail's reply call takes none; the thread's subject is email 1's)", () => withFx(async (tx) => {
+    const f = await fourStep(tx, "rs", "2027-03-01T12:00:00Z");
+    await tx`update emails set subject = 'a different subject', body_text = body_text where id = ${f.ids[2]}`;
+    const am = stub();
+    const r = await doSend(tx, am, { sequence_position: 2 });
+    assert.equal(r.sent, 1);
+    const call = am.calls.find((c) => /\/reply$/.test(c.path));
+    assert.ok(call, "sent through the reply call");
+    assert.equal(call.path, "/inboxes/inbox-first/messages/msg-rs-1/reply");
+    assert.ok(!("subject" in call.body), "the reply body carries no subject");
+    assert.ok(!JSON.stringify(call.body).includes("a different subject"), "the draft's own subject is not sent anywhere in the body");
+  }));
+
   test("10a. R2: AgentMail answers 422 -> 'failed' with the reason, lead not bounced, nothing bounced anywhere, listed in errors", () => withFx(async (tx) => {
     const a = await em(tx, { id: "s6-f1" });
     const r = await doSend(tx, stub(() => ({ ok: false, status: 422, text: "bad address" })), {});
