@@ -39,8 +39,16 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
     // Campaigns are independent, so six run side by side (each its own rolled-back transaction); the checks are unchanged.
     const { pmap } = await import("../equiv/new-path.mjs");
     const pairs = await pmap(campaigns, 6, async (campaign_id) => [campaign_id, await old.call("outreach.emails.list", { campaign_id, limit: 100000 }),
-      // A write transaction (rolled back): since RULES_VERSION 5 the list re-checks dev's version-4 drafts and saves the stamp, as the old path does.
-      await fresh.callWrite(cs.list, { campaign_id, limit: 100000 })]);
+      // A write transaction (rolled back). P4 (F44): the list no longer re-checks old drafts; the recheck_drafts job does (same function, in batches).
+      // Here the job's work for this campaign runs first, then the list, so the answer equals what the old list-time check gave.
+      await fresh.callWrite(async (tx, p) => {
+        const { recheckStaleDrafts } = await import("../../../netlify/functions/lib/sql/emailchecks.ts");
+        const { emailRecord } = await import("../../../netlify/functions/lib/sql/emails.ts");
+        const { RULES_VERSION } = await import("../../../netlify/functions/lib/messagerules.ts");
+        const stale = await tx`select * from emails where campaign_id = ${p.campaign_id} and status = 'drafted' and not is_duplicate and rules_version is distinct from ${RULES_VERSION}`;
+        if (stale.length) await recheckStaleDrafts(tx, stale.map((r) => emailRecord(r)));
+        return cs.list(tx, p);
+      }, { campaign_id, limit: 100000 })]);
     for (const [campaign_id, o, n] of pairs) {
       assert.equal(n.status, o.status);
       const kept = o.body.data.filter((e) => !dups.has(e.id));

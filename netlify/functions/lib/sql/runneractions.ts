@@ -6,13 +6,14 @@
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 import { enqueue, list, resume } from "./runnerjobs.ts";
+import { RULES_VERSION } from "../messagerules.ts";
 import { startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
 
 type Row = Record<string, unknown>;
-export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume";
-export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume"];
+export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status";
+export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status"];
 /** The kinds a runner can do (runner/kinds.ts). A new kind is added in both places. */
-export const RUNNER_KINDS = ["ping", "site_check_campaign"];
+export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts"];
 export const MAX_WAITING_JOBS = 50;
 const MAX_IDS = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -43,6 +44,14 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
       if (ids.length > MAX_IDS || ids.some((x) => typeof x !== "string" || !UUID.test(x))) return fail(400, "ids must be up to 50 job ids", "bad_ids");
       const { dispatched } = await watchJobs(q, ids as string[], deps);
       return { jobs: await list(q, { ids: ids as string[] }), backup_dispatched: dispatched };
+    }
+    case "outreach.emails.recheck_status": {
+      // Read only: how many unsent drafts were last checked under older rules, and the job (if any) that is about to re-check them.
+      const cid = typeof p.campaign_id === "string" && p.campaign_id ? p.campaign_id : null;
+      const [{ n }] = await q`select count(*)::int as n from emails where status = 'drafted' and not is_duplicate and rules_version is distinct from ${RULES_VERSION} and (${cid}::text is null or campaign_id = ${cid})`;
+      const [job] = await q`select id, status, progress_done, progress_total from runner_jobs where kind = 'recheck_drafts' and status in ('queued', 'running', 'paused')
+        and (payload->>'campaign_id' is null or ${cid}::text is null or payload->>'campaign_id' = ${cid}) order by created_at desc limit 1`;
+      return { stale: n, job: job ?? null };
     }
     case "outreach.runner.resume": {
       const id = typeof p.id === "string" && UUID.test(p.id) ? p.id : fail(400, "id must be a job id", "bad_ids");

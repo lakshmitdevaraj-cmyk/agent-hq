@@ -7,14 +7,12 @@ import { checkSite } from "../../netlify/functions/lib/sql/leadgen.ts";
 import { checkLeadSite, noWebsiteFields, pickBestEmail, type SiteCheckResult, type SiteDeps } from "../../netlify/functions/lib/sitecheckrun.ts";
 import type { Q } from "../../netlify/functions/lib/sql/leads.ts";
 import type { Handler } from "../run.ts";
+import { inTx } from "../tx.ts";
 
 type Row = Record<string, unknown>;
 export type SiteCheckOpts = SiteDeps & { checkSite?: (lead: Row) => Promise<SiteCheckResult> };
 
 const code = (c: string) => Object.assign(new Error(c), { code: c });
-/** One transaction (or savepoint, when the runner was handed a transaction) per lead. */
-const inTx = <T>(q: Q, fn: (tx: Q) => Promise<T>): Promise<T> => (typeof (q as { begin?: unknown }).begin === "function" ? (q as unknown as { begin: (f: (t: Q) => Promise<T>) => Promise<T> }).begin(fn) : (q as unknown as { savepoint: (f: (t: Q) => Promise<T>) => Promise<T> }).savepoint(fn));
-
 export function siteCheckCampaign(o: SiteCheckOpts = {}): Handler {
   return async (ctx) => {
     const campaignId = ctx.payload.campaign_id;

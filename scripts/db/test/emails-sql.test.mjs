@@ -231,14 +231,12 @@ describe("outreach.emails.list", () => {
     await refused(run(tx, "emails.list", {}), 400, undefined, /campaign_id required/);
   }));
 
-  test("an older draft is re-checked first and saved (F1: read straight back), once", () => withFx(async (tx) => {
+  test("an older draft is NOT re-checked by the list any more (P4 F44): the stored verdict is shown and nothing is written; the recheck_drafts runner job does it", () => withFx(async (tx) => {
     const bad = await em(tx, { body_text: HARD_BODY, rules_version: OLD_VERSION, review_status: "ready" });
+    const before = await row(tx, bad);
     const e = (await run(tx, "emails.list", { campaign_id: CID })).find((x) => x.id === bad);
-    assert.equal(e.review_status, "blocked");
-    const r = await row(tx, bad);
-    assert.deepEqual([r.review_status, r.reviewed_by, r.rules_version], ["blocked", "code checks", rules.RULES_VERSION]);
-    await tx`update emails set review_status = 'check', reviewed_by = null where id = ${bad}`;
-    assert.equal((await run(tx, "emails.list", { campaign_id: CID })).find((x) => x.id === bad).review_status, "check", "not re-checked again at the current version");
+    assert.equal(e.review_status, "ready", "the stored verdict");
+    assert.deepEqual(await row(tx, bad), before, "the list wrote nothing");
   }));
 
   test("the answer carries the old record's fields: dates as text, data fields, written_by as the model name", () => withFx(async (tx) => {

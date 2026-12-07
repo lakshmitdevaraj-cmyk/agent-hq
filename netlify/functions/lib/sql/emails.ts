@@ -16,7 +16,7 @@ import { CampaignError, writeJob } from "./campaigns.ts";
 import { leadRecord, contactsFor, type Q } from "./leads.ts";
 import { campaignSkipCtx } from "./leadrules.ts";
 import { draftAllowed } from "./fitflags.ts";
-import { codeCheckDraft, recheckStaleDrafts, readSettings, type CheckResult } from "./emailchecks.ts";
+import { codeCheckDraft, readSettings, type CheckResult } from "./emailchecks.ts";
 import { appendFooter, textToHtml, cleanEmail, isJunkEmail, emailKey, leadSkipReason } from "../outreach.ts";
 import { contactBlock } from "../contacts.ts";
 import { dedupeReasons, RULES_VERSION } from "../messagerules.ts";
@@ -195,9 +195,8 @@ export async function list(sql: Q, params: Row): Promise<Row[]> {
   if (typeof campaign_id !== "string") fail(400, "campaign_id required");
   const cid = campaign_id as string;
   const max = typeof limit === "number" ? Math.max(0, Math.floor(limit)) : 500;
-  // Old drafts are re-checked once per rules change (the stale rows only, one query).
-  const stale = await sql`select * from emails where campaign_id = ${cid} and status = 'drafted' and not is_duplicate and rules_version is distinct from ${RULES_VERSION}`;
-  if (stale.length) await recheckStaleDrafts(sql, stale.map(emailRecord));
+  // P4 (F44): a list shows the stored verdict and writes nothing. Old drafts are re-checked after a rules change by the
+  // `recheck_drafts` runner job (runner/jobs/recheck.ts); `outreach.emails.recheck_status` tells a page how many wait.
   const rows = await sql`
     select e.*, l.excluded as lead_excluded, l.is_test as lead_is_test
     from emails e left join leads l on l.id = e.lead_id and l.campaign_id = e.campaign_id

@@ -36,6 +36,7 @@ const READ = new Set([
   "outreach.tracker.list", "outreach.tracker.lead", // P3 run I: the Lead tracker only looks
   "outreach.inbox.list", "outreach.analytics.overview", // P3 run J: the Inbox list and the Analytics screen only look
   "outreach.country.list", "outreach.cleanup.last", // P3 run K: Settings only looks
+  "outreach.emails.recheck_status", // P4 (F44): how many drafts wait for a re-check; only looks
 ]);
 /** Sends email or spends money (lead finding, site and browser checks). */
 const SEND = new Set([

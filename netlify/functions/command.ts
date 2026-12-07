@@ -3899,7 +3899,8 @@ export const handler: Handler = async (event) => {
 
       case "outreach.runner.enqueue":
       case "outreach.runner.jobs":
-      case "outreach.runner.resume": {
+      case "outreach.runner.resume":
+      case "outreach.emails.recheck_status": {
         if (!sqlBackend()) return fail(501, "Runner jobs need the database backend.");
         return sqlRunnerCase(action as import("./lib/sql/runneractions.ts").RunnerAction, params); // P4 part B
       }

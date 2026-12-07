@@ -2,10 +2,11 @@
 // without reading any lead data (used to prove each runner in part B). Parts C and D add the real kinds here.
 import type { Handler } from "./run.ts";
 import { siteCheckCampaign } from "./jobs/sitecheck.ts";
+import { recheckDrafts } from "./jobs/recheck.ts";
 
 const ping: Handler = async (ctx) => {
   const steps = typeof ctx.payload.steps === "number" ? Math.min(Math.max(Math.trunc(ctx.payload.steps), 1), 20) : 3;
   for (let i = 1; i <= steps; i++) await ctx.progress({ done: i, total: steps, note: "pinging" });
 };
 
-export const handlers: Record<string, Handler> = { ping, site_check_campaign: siteCheckCampaign() };
+export const handlers: Record<string, Handler> = { ping, site_check_campaign: siteCheckCampaign(), recheck_drafts: recheckDrafts() };
