@@ -3,10 +3,12 @@
 import type { Handler } from "./run.ts";
 import { siteCheckCampaign } from "./jobs/sitecheck.ts";
 import { recheckDrafts } from "./jobs/recheck.ts";
+import { browserCheck } from "./jobs/browsercheck.ts";
+import { screenshotCleanup } from "./jobs/cleanup.ts";
 
 const ping: Handler = async (ctx) => {
   const steps = typeof ctx.payload.steps === "number" ? Math.min(Math.max(Math.trunc(ctx.payload.steps), 1), 20) : 3;
   for (let i = 1; i <= steps; i++) await ctx.progress({ done: i, total: steps, note: "pinging" });
 };
 
-export const handlers: Record<string, Handler> = { ping, site_check_campaign: siteCheckCampaign(), recheck_drafts: recheckDrafts() };
+export const handlers: Record<string, Handler> = { ping, site_check_campaign: siteCheckCampaign(), recheck_drafts: recheckDrafts(), browser_check: browserCheck(), screenshot_cleanup: screenshotCleanup() };

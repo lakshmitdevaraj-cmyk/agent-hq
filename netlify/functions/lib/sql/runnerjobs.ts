@@ -123,3 +123,12 @@ export async function changeNumber(q: Q): Promise<number> {
   const [r] = await q`select change_number() as n`;
   return Number((r as Row).n);
 }
+
+/** "Daily" with no timer: whenever a runner starts, queue one screenshot cleanup if none was queued in the last 24 hours. Returns true when it queued one. */
+export async function ensureDailyCleanup(q: Q): Promise<boolean> {
+  const rows = await q`insert into runner_jobs (kind, payload)
+    select 'screenshot_cleanup', '{}'::jsonb
+    where not exists (select 1 from runner_jobs where kind = 'screenshot_cleanup' and created_at > now() - interval '24 hours')
+    returning id`;
+  return rows.length > 0;
+}

@@ -7,6 +7,7 @@ import { checkNotBlocked } from "../scripts/db/guard.mjs";
 const { db, closeDb } = await import("../netlify/functions/lib/db/client.ts");
 const { runOnce, runUntilEmpty } = await import("./run.ts");
 const { handlers } = await import("./kinds.ts");
+const { ensureDailyCleanup } = await import("../netlify/functions/lib/sql/runnerjobs.ts");
 
 const args = process.argv.slice(2);
 const by = args[args.indexOf("--by") + 1];
@@ -14,6 +15,7 @@ if (!["instabox", "github", "mac"].includes(by)) { process.stderr.write("usage: 
 try {
   checkNotBlocked(process.env.DATABASE_URL ?? ""); // never the old "alcance" project, on any runner
   const o = { by, handlers };
+  await ensureDailyCleanup(db()).catch(() => false); // the daily screenshot cleanup: queued at most once a day, by whichever runner starts (no timer)
   if (args.includes("--until-empty")) await runUntilEmpty(db(), o); else await runOnce(db(), o);
 } catch (e) {
   // Never print the message: a database error can carry a value.

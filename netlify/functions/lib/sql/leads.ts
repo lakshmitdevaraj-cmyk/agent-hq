@@ -13,6 +13,7 @@ import { leadSkipReason, cleanEmail, isJunkEmail, isGovEduEmail, emailKey } from
 import { contactBlock, emptyContacts, type Contacts } from "../contacts.ts";
 import { campaignSkipCtx, withoutJunkEmail, NOT_FIT_REASONS } from "./leadrules.ts";
 import { leadFlags } from "./fitflags.ts";
+import { WHY_TEXT } from "./screenshots.ts";
 
 export type Q = Sql | Tx;
 type Row = Record<string, unknown>;
@@ -94,8 +95,17 @@ export async function list(sql: Q, params: Row): Promise<Row[]> {
 export async function screenshot(sql: Q, params: Row): Promise<Row> {
   const { campaign_id, lead_id } = params as Record<string, string>;
   if (!campaign_id || !lead_id) fail(400, "campaign_id and lead_id required");
-  const [r] = await sql`select jpeg, saved_at, bytes from lead_screenshots where campaign_id = ${campaign_id} and lead_id = ${lead_id}`;
-  if (!r) return { found: false };
+  const [r] = await sql`select jpeg, saved_at, bytes, status, reason from lead_screenshots where campaign_id = ${campaign_id} and lead_id = ${lead_id}`;
+  if (!r || r.status !== "ok" || !r.jpeg) {
+    // P4 (F42): say WHY there is no picture, never a silent gap.
+    if (r?.status === "removed") return { found: false, removed: true, can_retake: true, why: WHY_TEXT.closed_60_days, why_code: "closed_60_days" };
+    let code = typeof r?.reason === "string" ? r.reason : null;
+    if (!code) {
+      const [l] = await sql`select website from leads where id = ${lead_id} and campaign_id = ${campaign_id}`;
+      code = !l?.website || !String(l.website).trim() ? "no_website" : "not_checked";
+    }
+    return { found: false, why: WHY_TEXT[code] ?? WHY_TEXT.shot_failed, why_code: code };
+  }
   return { found: true, data_url: `data:image/jpeg;base64,${Buffer.from(r.jpeg as Uint8Array).toString("base64")}`, saved_at: iso(r.saved_at), bytes: r.bytes };
 }
 

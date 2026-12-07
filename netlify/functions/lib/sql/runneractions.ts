@@ -13,7 +13,7 @@ type Row = Record<string, unknown>;
 export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status";
 export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status"];
 /** The kinds a runner can do (runner/kinds.ts). A new kind is added in both places. */
-export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts"];
+export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts", "browser_check", "screenshot_cleanup"];
 export const MAX_WAITING_JOBS = 50;
 const MAX_IDS = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

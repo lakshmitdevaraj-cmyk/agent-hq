@@ -205,7 +205,7 @@ const SITE_COLUMNS = new Set(["name", "owner_name", "contact_name", "phone", "we
  * Writes what a site check found, and nothing else (F3): never a flag, never a hand-typed owner name, never over a
  * hand-typed email (the 0007 trigger also refuses that) or link (the links trigger keeps a 'manual' row).
  */
-async function writeSiteFields(sql: Q, leadId: string, fields: Row, opts: { email?: string | null; junk?: string | null } = {}): Promise<void> {
+export async function writeSiteFields(sql: Q, leadId: string, fields: Row, opts: { email?: string | null; junk?: string | null } = {}): Promise<void> {
   const [cur] = await sql`select data->>'owner_source' as owner_source from leads where id = ${leadId} for update`;
   const cols: Row = {};
   const data: Row = {};
