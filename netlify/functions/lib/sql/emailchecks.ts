@@ -11,6 +11,7 @@ import type { Sql, Tx } from "../db/client.ts";
 import { scanBanned, checkStep, checkSubject, statusOf, mentionsRating, RULES_VERSION, type Hit } from "../messagerules.ts";
 import { resolveInputs } from "../fourstep.ts";
 import { messageChecks, type MsgLead } from "./messagechecks.ts";
+import { offerHits, referBackHits } from "../writer/checks.ts";
 
 type Q = Sql | Tx;
 type Row = Record<string, unknown>;
@@ -66,6 +67,8 @@ export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<
   if (!four) hits = hits.filter((h) => h.level === "hard");
   const subjectHits = four && pos === 1 ? checkSubject(subject) : [...scanBanned(subject).filter((h) => h.level === "hard" && h.id !== "dash"), ...checkSubject(subject).filter((h) => h.id === "fake-re" || h.id === "empty-subject")];
   hits = [...hits, ...subjectHits.filter((h) => !hits.some((x) => x.id === h.id))];
+  // P4: the offer must match the step and a follow-up refers back, whoever wrote the draft. Soft ("Check this", never Blocked): Settings can change the offer wording.
+  if (four) hits = [...hits, ...[...offerHits(pos, body), ...referBackHits(pos, body)].map((h): Hit => ({ ...h, level: "soft" }))];
   // 5b: every framework gets the lead-aware checks (a wrong recipient matters for any email).
   if (lead) hits = [...hits, ...messageChecks(kinds[four ? pos - 1 : 0], body, lead as MsgLead, (row.to_email as string | null | undefined) ?? null)];
   const st = statusOf(hits);

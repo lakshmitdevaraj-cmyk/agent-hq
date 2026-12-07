@@ -245,7 +245,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 5; // 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 6; // 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.

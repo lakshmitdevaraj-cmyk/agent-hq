@@ -126,7 +126,9 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
     same("update a sent email", await old.call("outreach.emails.update", { campaign_id: sent.campaign_id, email_id: sent.id, subject: "x" }), n[steps.length]);
     const oldRow = (await old.call("outreach.emails.list", { campaign_id, limit: 100000 })).body.data.find((e) => e.id === email_id);
     const newRow = n[steps.length + 1].body.data.find((e) => e.id === email_id);
-    same("update → list row", oldRow, newRow, { known: cs.emailKnown("\\$", { moved, merged }) });
+    // RULES_VERSION 6 (7 Dec): the old copy of the rules restamps an edited row with the current version (6); the row the new path finished on keeps the stamp it was imported with (5). Version number only, no content.
+      const lag = { path: /^\$\.rules_version$/, when: (d) => d.old === 6 && d.new === 5, why: "the new path's last step does not restamp; the old copy of the rules stamps the current version" };
+      same("update → list row", oldRow, newRow, { known: [...cs.emailKnown("\\$", { moved, merged }), lag] });
     assert.equal(newRow.review_status, "ready");
   });
 
