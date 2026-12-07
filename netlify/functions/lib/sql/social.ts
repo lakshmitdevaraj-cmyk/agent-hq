@@ -443,3 +443,29 @@ async function logActivity(q: Q, summary: string, deps: SocialDeps): Promise<voi
   const id = deps.newId(), at = (deps.now?.() ?? new Date()).toISOString();
   await q`insert into activity (id, blob_key, agent_id, category, summary, details, created_at) values (${id}, ${`${at}-${id}`}, null, 'outreach', ${summary}, '{}', ${at})`;
 }
+
+// ── P4 part D3: a message written by the backup writer, saved as the record the page already reads ─────────
+
+/** What the page needs: the parts, each Check this (or Blocked by a hard hit), written by gemini. Never Ready. Replaces nothing that was sent. */
+export async function saveWrittenSocial(q: Q, w: { campaign_id: string; lead_id: string; channel: SocialChannel; url: string; type: SocialType; parts: Array<{ key: SocialPart["key"]; text: string; blocked: boolean; reasons: string[] }>; model: string }): Promise<void> {
+  const labelled = partsToList(w.channel, Object.fromEntries(w.parts.map((p) => [p.key, p.text])), w.type);
+  const seq = w.type === "sequence";
+  const parts = labelled.map((p) => {
+    const src = w.parts.find((x) => x.key === p.key);
+    return seq ? { ...p, review_status: src?.blocked ? ("blocked" as const) : ("check" as const), review_reasons: src?.blocked ? src.reasons : ["Written by the backup writer (Gemini). Read it before sending; it is never marked Ready on its own."] } : p;
+  });
+  const blocked = w.parts.some((p) => p.blocked);
+  const now = new Date().toISOString();
+  const rec: Rec = {
+    id: `${w.lead_id}-${w.channel}`, campaign_id: w.campaign_id, lead_id: w.lead_id, channel: w.channel, url: w.url, parts, status: "drafted", type: w.type,
+    review_status: blocked ? "blocked" : "check",
+    review_reasons: blocked ? w.parts.flatMap((p) => p.reasons) : ["Written by the backup writer (Gemini). Read it before sending; it is never marked Ready on its own."],
+    written_by: "gemini", written_model_name: w.model, created_at: now, updated_at: now,
+  };
+  await saveRecord(q, rec);
+}
+
+/** Whether a record already exists for this lead and channel (the writer job does not write over it). */
+export async function socialRecordExists(q: Q, cid: string, lid: string, channel: string): Promise<boolean> {
+  return (await stepRows(q, cid, lid, channel)).length > 0;
+}

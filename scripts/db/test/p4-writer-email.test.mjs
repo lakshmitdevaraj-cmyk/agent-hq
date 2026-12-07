@@ -257,3 +257,20 @@ describe("D1: the proof line", () => {
     assert.equal(g.calls.length, 1); assert.equal(w.meta.retried, false);
   });
 });
+
+describe("D4: a follow-up must refer back (broken follow-up openers)", () => {
+  test("email 2 and a social follow-up that do not refer back to the earlier message are sent back once; the good ones are not", async () => {
+    need();
+    const ch = await import("../../../netlify/functions/lib/writer/checks.ts");
+    const sc = await import("../../../netlify/functions/lib/writer/social.ts");
+    assert.deepEqual(ch.referBackHits(2, GOOD[2].body), []);
+    assert.ok(ch.referBackHits(2, "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear it answer for yourself?").length, "email 2 with no look back");
+    assert.deepEqual(ch.referBackHits(1, "anything"), [], "only email 2 needs it");
+    assert.deepEqual(sc.referBackHitsSocial("follow_up", `I wrote to you the other day about missed calls. ${"x"}`), []);
+    assert.ok(sc.referBackHitsSocial("follow_up", "Callers hit voicemail all the time. Want a 2-minute recording?").length);
+    // through the writer: a first answer without the look back is retried once
+    const g = fakeGemini((i) => (i === 1 ? { subject: "voicemail", body: "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear it answer for yourself?" } : GOOD[2]));
+    const w = await W.write.writeEmail({ kind: "draft", campaign: {}, lead: { name: "Made-up Plumbing" }, framework: "four-step", step: 2, total_steps: 4, previous_steps: [{ step: 1, subject: "a", body_text: "x".repeat(400) }], others: [], drafts_so_far: 0, have: [1, 3, 4] }, { gemini: g, rules: W.rules.loadRules() });
+    assert.equal(g.calls.length, 2); assert.equal(w.meta.retried, true);
+  });
+});
