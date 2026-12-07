@@ -10,6 +10,7 @@ import {
   looksLikeLeadGenListing, realTrade, businessDetails, siteHours, websiteFacts, type SiteFact, type Page, type Owner,
 } from "./sitecheck";
 import { cityOf } from "./angle";
+import { answeringService, locationsCount, templateBuilder } from "./sitefacts";
 
 export type SiteDeps = { ownerFallback?: (text: string, businessName: string) => Promise<string | null> };
 export type SiteCheckResult = { fields: Record<string, unknown>; emails: string[]; fetched: number; tried: string[] };
@@ -72,6 +73,11 @@ export async function analyzeSite(lead: Record<string, unknown>, pages: Page[], 
     }
   }
 
+  // P4 C4 (F32): three plain-code facts that only raise a flag (lib/sql/fitflags.ts). A plain re-check keeps what an earlier check saw on other pages.
+  const loc = locationsCount(pages), ans = answeringService(pages), tpl = templateBuilder(pages);
+  const pr = (lead.site_check ?? {}) as { locations_count?: number | null; answering_service?: string | null; template_builder?: string | null };
+  // The browser check opens only a few pages: a fact the plain check read on another page stays.
+  const keep = via === "browser";
   const wording = siteHoursWording(pages);
   const homeTitle = (pages[0]?.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
   const fit = fitFlags(pages, typeof lead.website === "string" ? lead.website : null, { name, category: typeof lead.category === "string" ? lead.category : null, city: cityOf(typeof lead.address === "string" ? lead.address : ""), reviews_count: typeof lead.reviews_count === "number" ? lead.reviews_count : null, phone: typeof lead.phone === "string" ? lead.phone : null, tls_problem: (lead.site_check as { tls_problem?: boolean } | undefined)?.tls_problem === true });
@@ -93,7 +99,10 @@ export async function analyzeSite(lead: Record<string, unknown>, pages: Page[], 
       form_plugin: detectFormPlugin(pages),
       pages_checked: pages.length,
       sources: { ...sources, ...socialSources },
-      evidence,
+      evidence: { ...evidence, ...(loc ? { locations_count: loc.evidence } : {}), ...(ans ? { answering_service: ans.evidence } : {}), ...(tpl ? { template_builder: tpl.evidence } : {}) },
+      locations_count: loc?.count ?? (keep ? pr.locations_count ?? null : null),
+      answering_service: ans?.name ?? (keep ? pr.answering_service ?? null : null),
+      template_builder: tpl?.name ?? (keep ? pr.template_builder ?? null : null),
       hours_usable: wording.hours_usable,
       advertises_emergency: wording.advertises_emergency,
       mentions_24_7: wording.mentions_24_7,
