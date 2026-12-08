@@ -67,6 +67,7 @@ describe("F44: re-check old drafts after a rules change", () => {
       const current = await draft(tx, 4, { body: HARD_BODY, review_status: "ready", version: rules.RULES_VERSION });
       const sent = await draft(tx, 5, { body: HARD_BODY, status: "sent", review_status: "ready" });
       const keep = [await row(tx, current), await row(tx, sent)];
+      await tx`delete from runner_jobs where kind = 'recheck_drafts' and status = 'queued'`;   // this transaction only: a job someone else queued must not be the one runOnce claims
       const j = await rj.enqueue(tx, { kind: "recheck_drafts", payload: { campaign_id: CID } });
       const lines = [];
       const res = await runJob(tx, lines, 2);                       // 3 stale rows, batches of 2
@@ -89,6 +90,7 @@ describe("F44: re-check old drafts after a rules change", () => {
     await n.callWrite(async (tx) => {
       await seed(tx);
       await draft(tx, 1); await draft(tx, 2);
+      await tx`delete from runner_jobs where kind = 'recheck_drafts' and status = 'queued'`;   // this transaction only (rolled back)
       const first = await rj.enqueue(tx, { kind: "recheck_drafts", payload: { campaign_id: CID } });
       const res = await runJob(tx, [], 1);
       assert.equal(res.status, "done");

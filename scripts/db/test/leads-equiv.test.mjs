@@ -69,7 +69,10 @@ describe("chunk 3 lead actions: old vs new", { skip }, () => {
   test("lead.screenshot.get: none saved, and no ids", async () => {
     const old = await openOld(EXPORT);
     const { id, campaign_id } = await fresh.call(cs.pickLeadWithDraft);
-    same("screenshot none", await old.call("outreach.lead.screenshot.get", { campaign_id, lead_id: id }), await fresh.call(cs.screenshot, { campaign_id, lead_id: id }));
+    same("screenshot none", await old.call("outreach.lead.screenshot.get", { campaign_id, lead_id: id }), await fresh.call(cs.screenshot, { campaign_id, lead_id: id }), { known: [
+      { path: /^\$\.body\.data\.why$/, when: (d) => d.old === "(absent)", why: "P4 part C3 (09d7b33, migration 0030): the answer says why there is no picture" },
+      { path: /^\$\.body\.data\.why_code$/, when: (d) => d.old === "(absent)", why: "P4 part C3: the code that goes with it" },
+    ] });
     same("screenshot no ids", await old.call("outreach.lead.screenshot.get", {}), await fresh.call(cs.screenshot, {}));
   });
 

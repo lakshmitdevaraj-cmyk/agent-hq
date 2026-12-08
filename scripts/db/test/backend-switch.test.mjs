@@ -21,7 +21,7 @@ const skip = !existsSync(join(EXPORT, "manifest.json")) && "P1 export folder not
  * the version stamp, and any review result the new rules give. Every hit is counted and printed.
  */
 const RULES5_KNOWN = [
-  { path: /\.rules_version$/, when: (d) => d.old === 4 && d.new === 5, why: "RULES_VERSION 4 → 5: old drafts re-checked once (F38/F39)" },
+  { path: /\.rules_version$/, when: (d) => (d.old === 4 && d.new >= 5) || (d.old === 5 && d.new >= 6), why: "RULES_VERSION old → current (5 at F38/F39, 6 at part D, e1fdf2d): drafts re-checked once" },
   { path: /\.(review_status|reviewed_by|review_reasons(\.length|\[\d+\])?)$/, why: "a draft's code-check result under the F38/F39 rules" },
 ];
 const knownSummary = (hits) => Object.entries(hits.reduce((m, h) => ((m[h.why] = (m[h.why] ?? 0) + 1), m), {})).map(([why, k]) => `${k} × ${why}`).join("; ");
@@ -459,7 +459,7 @@ describe("DATA_BACKEND switch, chunk 6 actions (sending and the plan)", { skip }
       assert.ok(r.same, `${w.action}\n${describeDiff(r)}`);
     }
     for (const name of Object.keys(was.stores)) {
-      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"] });
+      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"], known: RULES5_KNOWN });
       assert.ok(r.same, `${name}\n${describeDiff(r)}`);
     }
     assert.deepEqual(was.answers[2].body, { ok: false, error: "Unknown action: outreach.send.plan" });
@@ -640,11 +640,11 @@ describe("DATA_BACKEND switch, chunk 8 actions (follow-ups, social and touches)"
     const was = await run8(BASE8);
     const now = await run8(null);
     for (const [i, w] of was.answers.entries()) {
-      const r = compare(w, now.answers[i], { ignoreKeys: ["ms"] });
+      const r = compare(w, now.answers[i], { ignoreKeys: ["ms"], known: RULES5_KNOWN });
       assert.ok(r.same, `${w.action}\n${describeDiff(r)}`);
     }
     for (const name of Object.keys(was.stores)) {
-      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"] });
+      const r = compare(was.stores[name], now.stores[name], { unordered: ["$"], known: RULES5_KNOWN });
       assert.ok(r.same, `${name}\n${describeDiff(r)}`);
     }
     console.log(`switch unset (chunk 8): ${was.answers.length} calls and ${Object.keys(was.stores).length} stores are the same before and after chunk 8`);
