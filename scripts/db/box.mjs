@@ -52,15 +52,17 @@ try {
   const area = args.indexOf("--area");
   const files = area >= 0 ? args.slice(area + 1).filter((f) => /^[A-Za-z0-9._\/-]+$/.test(f)) : [];
   if (area >= 0 && !files.length) throw new Error("--area needs file names");
-  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 12);
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
   const log = `suite-${stamp}.log`;
   const run = area >= 0 ? `npm run test:area -- ${files.join(" ")}` : "npm run test:full";
-  const cmd = `cd ${DIR} && git fetch -q origin ${branch} && git checkout -q -B ${branch} origin/${branch} && git reset -q --hard origin/${branch} && echo "box is on commit $(git rev-parse --short HEAD)" && ` +
+  const cmd = `cd ${DIR} && git fetch -q origin +refs/heads/${branch}:refs/remotes/origin/${branch} && git checkout -q -B ${branch} origin/${branch} && git reset -q --hard origin/${branch} && echo "box is on commit $(git rev-parse --short HEAD)" && ` +
     `(ALCANCE_TEST_BOX=1 nohup setsid ${run} > ~/${log} 2>&1 < /dev/null & echo started)`;
   const r = await exec(id, cmd);
   console.log(`this Mac: commit ${local} on ${branch} (pushed)`);
   console.log(r.status === 200 ? show(r) : `exec answered ${r.status}: ${r.text.slice(0, 300)}`);
   if (r.status !== 200) process.exit(1);
+  const onBox = /box is on commit (\w+)/.exec(show(r))?.[1];
+  if (onBox !== local) { console.error(`test:box: the box is on ${onBox ?? "an unknown commit"}, not ${local}. The run it started tests the wrong code: ignore its log.`); process.exit(1); }
   console.log(`running on ${MACHINE}: ${run}\nthe log is ~/${log} on the box. Read it once when the run should be over:\n  npm run test:box -- --read ${log}`);
 } catch (e) {
   console.error(`test:box: ${String(e.message).replaceAll(key, "[key]")}`);
