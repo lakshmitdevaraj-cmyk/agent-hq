@@ -26,6 +26,8 @@ export type FollowInput = {
   stopped?: StoppedReason | null;
   /** Today as YYYY-MM-DD in the user's own time zone. */
   today: string;
+  /** F1c: when Lakshmi logged a message by hand on this channel (touches, source manual). One that is the very moment of a sent step belongs to that step and is ignored. */
+  hand?: string[];
 };
 export type Bucket = "overdue" | "today" | "week" | "later" | "waiting" | "stopped";
 export type FollowRow = {
@@ -56,8 +58,12 @@ export function bucketOf(due: string, today: string): Bucket {
  */
 export function nextFollowUp(i: FollowInput): FollowRow | null {
   const st = i.state?.steps ?? {};
-  const steps = i.steps;
   const linkedin = i.channel === "linkedin";
+  // F1c: a message sent by hand counts like an app send. If the first message is not marked sent, the earliest hand-logged one stands for it;
+  // a hand-logged one later than every sent step is the last contact, and the next follow-up counts from it. LinkedIn keeps its own flow.
+  const sentTimes = new Set(i.steps.filter((x) => x.sent_at).map((x) => Date.parse(x.sent_at!)));
+  const hand = linkedin ? [] : (i.hand ?? []).filter((t) => Number.isFinite(Date.parse(t)) && !sentTimes.has(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const steps = hand.length && i.steps.length && !i.steps[0].sent_at ? i.steps.map((x, k) => (k === 0 ? { ...x, sent_at: hand[0] } : x)) : i.steps;
   // Index of the first message of the run: for LinkedIn the connection note is step 0 and the first message step 1.
   const firstIdx = linkedin ? 1 : 0;
   if (steps.length <= firstIdx) return null;
@@ -98,14 +104,18 @@ export function nextFollowUp(i: FollowInput): FollowRow | null {
       offset = i.gaps[Math.max(0, nextIdx - 1)] ?? i.gaps[i.gaps.length - 1] ?? 8;
     } else {
       anchor = dayOf(first.sent_at!);
+      const lastStep = Math.max(...steps.filter((x) => x.sent_at).map((x) => Date.parse(x.sent_at!)));
+      if (hand.length && Date.parse(hand[hand.length - 1]) > lastStep) anchor = dayOf(hand[hand.length - 1]); // F1c
       const nth = nextIdx - firstIdx; // 1 = the first follow-up
       offset = i.gaps[Math.max(0, nth - 1)] ?? i.gaps[i.gaps.length - 1] ?? 3;
     }
   }
   const due = moved && /^\d{4}-\d{2}-\d{2}$/.test(moved) ? moved : addDays(anchor, offset);
   const prev = [...steps.slice(0, nextIdx)].reverse().find((x) => x.sent_at);
+  const lastHand = hand.length ? hand[hand.length - 1] : null;
+  const lastContact = lastHand && (!prev?.sent_at || Date.parse(lastHand) > Date.parse(prev.sent_at)) ? lastHand : prev?.sent_at ?? null;
   const bucket = bucketOf(due, i.today);
-  return { ...rowBase(s, nextIdx), due_date: due, bucket, days_late: Math.max(0, daysBetween(due, i.today)), last_sent_at: prev?.sent_at ?? null, can_mark: true };
+  return { ...rowBase(s, nextIdx), due_date: due, bucket, days_late: Math.max(0, daysBetween(due, i.today)), last_sent_at: lastContact, can_mark: true };
 }
 
 /** Counts for the page, the Office card and the sidebar: only rows that are due today or overdue. */

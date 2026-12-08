@@ -11,6 +11,7 @@
 //   - The AI writer stays on Blobs until P4: social.write, social.plan and the batch actions answer 501.
 //   - F41: offerText gives the social reviewer the same offer text as the email reviewer (for the P4 writer).
 import { CampaignError } from "./campaigns.ts";
+import { refreshForLeads } from "./followups.ts";
 import type { Q } from "./leads.ts";
 import { checkSocialSeq } from "../socialseq.ts";
 import { precheckSocial, partsToList, type SocialChannel, type SocialPart, type SocialType } from "../social.ts";
@@ -405,6 +406,7 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
           else await saveRecord(q, { ...rec, parts, updated_at: now } as Rec);
         }
       }
+      await refreshForLeads(q, { leadIds: [lid] }, nowD); // F1c: a message sent by hand counts in the follow-ups
       await logActivity(q, `Recorded a ${channel} message sent by hand (${at.slice(0, 10)}) for lead ${lid}`, deps);
       return { touch_id: touch.id, ...(await leadTouchState(q, cid, lid)) };
     }
@@ -427,6 +429,7 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
       }
       if (t.source !== "manual") fail(409, "Only a message you recorded by hand can be deleted. Use Undo on the message to take back \"I sent this\".", "not_hand_recorded");
       await q`delete from touches where id = ${tid} and lead_id = ${lid}`;
+      await refreshForLeads(q, { leadIds: [lid] }); // F1c: taking it back takes it out of the follow-ups
       return { deleted: true, ...(t.campaign_id ? await leadTouchState(q, t.campaign_id as string, lid) : {}) };
     }
 

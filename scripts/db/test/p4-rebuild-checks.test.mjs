@@ -47,3 +47,25 @@ describe("F1b subject word limit is 3", () => {
     assert.ok(mr.RULES_VERSION >= 7);
   });
 });
+
+describe("F1c follow-ups count touches logged by hand (pure)", () => {
+  const fu = async () => await import("../../../netlify/functions/lib/followups.ts");
+  const step = (n, sent) => ({ key: String(n), label: `Email ${n}`, text: "t", sent_at: sent ?? null });
+  const base = (steps, hand, extra = {}) => ({ lead_id: "l", campaign_id: "c", name: "Made-up", channel: "email", steps, gaps: [3, 8, 15], today: "2026-11-20", hand, ...extra });
+  test("a message sent by hand starts the follow-ups when the first step is still unsent", async () => {
+    const { nextFollowUp } = await fu();
+    assert.equal(nextFollowUp(base([step(1), step(2), step(3)], [])), null, "without it nothing is due");
+    const r = nextFollowUp(base([step(1), step(2), step(3)], ["2026-11-10T15:00:00Z"]));
+    assert.equal(r.step_key, "2");
+    assert.equal(r.due_date, "2026-11-13");
+    assert.equal(r.last_sent_at, "2026-11-10T15:00:00Z");
+  });
+  test("a later hand-logged message moves the next due date; one that is the same moment as a sent step changes nothing", async () => {
+    const { nextFollowUp } = await fu();
+    const steps = [step(1, "2026-11-02T15:00:00Z"), step(2), step(3)];
+    assert.equal(nextFollowUp(base(steps, [])).due_date, "2026-11-05");
+    assert.equal(nextFollowUp(base(steps, ["2026-11-10T15:00:00Z"])).due_date, "2026-11-13");
+    assert.equal(nextFollowUp(base(steps, ["2026-11-02T15:00:00Z"])).due_date, "2026-11-05", "the touch that belongs to the step itself");
+    assert.equal(nextFollowUp(base(steps, ["2026-10-30T15:00:00Z"])).due_date, "2026-11-05", "an earlier touch does not move it");
+  });
+});

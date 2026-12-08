@@ -47,11 +47,15 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
       (select coalesce(json_agg(x order by x.lead_id, x.channel, x.step), '[]') from (select lead_id, campaign_id, channel, step, step_key, label, body, sent_at, review_status from social_messages
          where type = 'sequence' and not is_duplicate and (${all} or lead_id = any(${ids}))) x) as steps,
       (select coalesce(json_agg(x), '[]') from (select * from follow_up_state where ${all} or lead_id = any(${ids})) x) as states,
-      (select coalesce(json_agg(x), '[]') from (select lead_id, kind, url from lead_social_links where ${all} or lead_id = any(${ids})) x) as links`;
+      (select coalesce(json_agg(x), '[]') from (select lead_id, kind, url from lead_social_links where ${all} or lead_id = any(${ids})) x) as links,
+      (select coalesce(json_agg(x), '[]') from (select lead_id, channel, sent_at from touches where source = 'manual' and sent_at is not null and (${all} or lead_id = any(${ids}))) x) as hand`;
   const settings = (r.settings as Row) ?? {};
   const today = dayIn(String(settings.time_zone ?? "").trim(), now);
   const leads = new Map((r.leads as Row[]).map((l) => [l.id as string, l]));
   const states = new Map((r.states as Row[]).map((s) => [`${s.lead_id}/${s.channel}`, s]));
+  // F1c: messages she logged by hand, per lead and channel (the pure step ignores one that is the very moment of a sent step).
+  const handBy = new Map<string, string[]>();
+  for (const t of r.hand as Row[]) { const k = `${t.lead_id}/${t.channel}`; (handBy.get(k) ?? handBy.set(k, []).get(k)!).push(new Date(t.sent_at as string).toISOString()); }
   const links = new Map<string, Row>();
   for (const k of r.links as Row[]) links.set(k.lead_id as string, { ...(links.get(k.lead_id as string) ?? {}), [k.kind as string]: k.url });
   const stopped = (l: Row, channel: string): StoppedReason | null => {
@@ -68,7 +72,7 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
     const lead = leads.get(lid);
     if (!lead) continue;
     const steps: FollowStepIn[] = list.map((e) => ({ key: String(e.step), label: `Email ${e.step}`, text: String(e.body_text ?? ""), sent_at: e.status && e.status !== "drafted" && e.status !== "failed" ? iso(e.sent_at) : null, status: (e.review_status as FollowStepIn["status"]) ?? null, id: e.id as string }));
-    const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel: "email", steps, state: stateOf(states.get(`${lid}/email`)), gaps: gE, stopped: stopped(lead, "email"), today });
+    const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel: "email", hand: handBy.get(`${lid}/email`), steps, state: stateOf(states.get(`${lid}/email`)), gaps: gE, stopped: stopped(lead, "email"), today });
     if (x) rows.push({ ...x, country: lead.country });
   }
   const bySeq = new Map<string, Row[]>();
@@ -79,7 +83,7 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
     if (!lead) continue;
     if (channel === "facebook" && lead.fb === "gone") continue; // F11: the page is gone, so no Facebook due date
     const steps: FollowStepIn[] = list.map((s) => ({ key: s.step_key as string, label: (s.label as string) ?? (s.step_key as string), text: String(s.body ?? ""), sent_at: iso(s.sent_at), status: (s.review_status as FollowStepIn["status"]) ?? null }));
-    const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel: channel as FollowRow["channel"], steps, state: stateOf(states.get(k)), gaps: gS, stopped: stopped(lead, channel), today });
+    const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel: channel as FollowRow["channel"], hand: handBy.get(k), steps, state: stateOf(states.get(k)), gaps: gS, stopped: stopped(lead, channel), today });
     if (!x) continue;
     // The page link is the lead's own saved page for this channel, never one built from an id; hidden when there is none.
     const own = channelsFor({ social: (links.get(lid) ?? {}) as never }).find((c) => c.channel === channel)?.url ?? "";
