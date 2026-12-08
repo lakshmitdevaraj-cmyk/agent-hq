@@ -1,7 +1,10 @@
 // Runs the whole test suite in two phases (run K): first every file that only uses rolled-back transactions, side by side; then the files
 // that commit rows on dev (groups.json "serial"), one after another, so nothing counts shared rows while those are in flight.
-//   node scripts/db/run-suite.mjs [--out DIR] [--parallel N] [--sequential] [--stats] [file ...]
-// With file names it runs only those (same grouping). --sequential is the old way (everything one after another).
+//   npm run test:full                     (the whole suite; about 10 to 15 minutes)
+//   npm run test:area -- file [file ...]  (only those files, same grouping)
+//   node scripts/db/run-suite.mjs [--out DIR] [--parallel N] [--serial] [--max-minutes N] [--stats] [--area] [file ...]
+// Everything one after another (--serial) took over 2 hours on 8 Dec 2026, so it is refused for the whole suite unless --serial is
+// given (--sequential is the old name and is refused too). A run that passes 25 minutes is stopped (--max-minutes) with the slowest files.
 // Each group's TAP goes to DIR/<group>.log (capped by test/quiet.mjs); this prints one summary and exits 1 on any failure.
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, mkdirSync, createWriteStream, statSync } from "node:fs";
@@ -14,8 +17,17 @@ const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args
 const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
 const out = resolve(opt("--out", join(process.env.TMPDIR || "/tmp", `suite-${Date.now()}`)));
 const width = Number(opt("--parallel", 6));
-const sequential = flag("--sequential");
+const oldName = flag("--sequential");
+const serialFlag = flag("--serial");
+const sequential = serialFlag;
+const area = flag("--area");
+const maxMin = Number(opt("--max-minutes", 25));
 const stats = flag("--stats");
+const EXPECTED = "about 10 to 15 minutes for the whole suite (side by side); stops by itself at 25";
+const refuse = (msg) => { console.error(`run-suite: ${msg}`); process.exit(2); };
+if (oldName) refuse("--sequential is the slow way and its name is retired. Use --serial if you really mean one file after another (the 8 Dec run that way took over 2 hours).");
+if (area && !args.length) refuse("test:area needs file names: npm run test:area -- scripts/db/test/<file>.test.mjs");
+if (!args.length && width === 1 && !serialFlag) refuse("--parallel 1 would run every file one at a time. Add --serial if you really want that.");
 mkdirSync(out, { recursive: true });
 
 const all = ["scripts/db/test", "scripts/ui/test"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => `${d}/${f}`));
@@ -42,9 +54,13 @@ const run = (g) => new Promise((done) => {
     cwd: root, env: { ...process.env, ...(stats ? { TEST_STATS: "1" } : {}) }, stdio: ["ignore", "pipe", "pipe"],
   });
   let text = "", err = "";
+  children.add(child);
+  const reg = { name: g.name, done: false, text: () => text };
+  liveGroups.push(reg);
   child.stdout.on("data", (d) => { log.write(d); text += d; });
   child.stderr.on("data", (d) => { log.write(d); err += d; });
   child.on("close", (code) => {
+    reg.done = true; children.delete(child);
     log.end();
     const n = (k) => Number(new RegExp(`^# ${k} (\\d+)`, "m").exec(text)?.[1] ?? 0);
     const failed = [...text.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1].slice(0, 90));
@@ -54,13 +70,35 @@ const run = (g) => new Promise((done) => {
 });
 
 const t0 = Date.now();
+console.log(`run-suite: ${files.length} files. Expected time: ${args.length ? "a few minutes for a small set" : EXPECTED}${sequential ? " (--serial: far longer, one file at a time)" : ""}.`);
 const results = [];
-for (const phase of sequential ? groups.map((g) => [g]) : groups) results.push(...await Promise.all(phase.map(run))); // phases one after the other, a phase's groups together
+const children = new Set();
+let timedOut = false;
+const fileTimes = (text) => [...text.matchAll(/^\s*(?:not )?ok \d+ - (\S+\.test\.mjs)\s*\n(?:[^\n]*\n)*?\s*duration_ms: ([\d.]+)/gm)].map((m) => [m[1], Number(m[2])]);
+const limit = setTimeout(() => {
+  timedOut = true;
+  const live = results.length;
+  const rows = [];
+  for (const g of liveGroups) rows.push(...fileTimes(g.text()).map(([f, ms]) => [f, ms]));
+  rows.sort((a, b) => b[1] - a[1]);
+  console.error(`\nrun-suite: STOPPED at ${maxMin} minutes (the whole suite should take 10 to 15). Do not start it again the slow way: find the slow file.`);
+  console.error(`Slowest finished files so far:\n${rows.slice(0, 10).map(([f, ms]) => `  ${(ms / 1000).toFixed(0).padStart(6)} s  ${f}`).join("\n") || "  (none had finished)"}`);
+  console.error(`Still running: ${liveGroups.filter((g) => !g.done).map((g) => g.name).join(", ") || "-"}. Logs in ${out}. Stopped runs can leave committed rows on dev: if the next run fails on a duplicate key, run access-sql alone.`);
+  for (const c of children) c.kill("SIGTERM");
+  setTimeout(() => process.exit(3), 1500).unref();
+}, maxMin * 60000);
+limit.unref?.();
+const liveGroups = [];
+for (const phase of sequential ? groups.map((g) => [g]) : groups) { if (timedOut) break; results.push(...await Promise.all(phase.map(run))); } // phases one after the other, a phase's groups together
+clearTimeout(limit);
+if (timedOut) process.exit(3);
 const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
 const mins = (ms) => `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 for (const r of results) console.log(`${r.name.padEnd(10)} ${r.files.length} files  tests ${r.tests}  pass ${r.pass}  fail ${r.fail}  ${mins(r.ms)}  exit ${r.code}  received ${mb(r.bytes ?? 0)}  log ${(statSync(join(out, `${r.name}.log`), { throwIfNoEntry: false })?.size ?? 0)} bytes`);
 const failed = results.flatMap((r) => r.failed);
 if (failed.length) console.log(`not ok:\n${[...new Set(failed)].map((f) => `  - ${f}`).join("\n")}`);
+const slow = results.flatMap((r) => fileTimes(r.files.length ? readFileSync(join(out, `${r.name}.log`), "utf8") : "")).sort((a, b) => b[1] - a[1]).slice(0, 5);
+if (slow.length) console.log(`slowest files:\n${slow.map(([f, ms]) => `  ${(ms / 1000).toFixed(0).padStart(6)} s  ${f}`).join("\n")}`);
 const top = results.flatMap((r) => r.perFile ?? []).sort((a, b) => b[1] - a[1]).slice(0, 15);
 console.log(`data received from the database, by file (15 largest):\n${top.map(([f, b]) => `  ${mb(b).padStart(10)}  ${f}`).join("\n")}`);
 console.log(`received ${mb(results.reduce((s, r) => s + (r.bytes ?? 0), 0))} in all (budget 150 MB)`);

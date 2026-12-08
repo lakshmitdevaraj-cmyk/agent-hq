@@ -21,10 +21,12 @@ For chunk plans, don't use plan mode. Write the plan file to the reports folder 
 - **Ask Lakshmi first before you:** add a dependency, delete a file, run any netlify command, edit an existing app file (`src/`, `netlify/functions/`, `netlify.toml`), or apply a migration.
 - **Sub-agents:** Haiku for searching, reading code, logs and test output, and checking. Sonnet for building a fully specified item with its tests. Keep security, migrations, decisions and reviews in the main session. A sub-agent's "done" is a claim: check it before reporting.
 - **Work in small steps:** one item at a time. Commit and push it, then update `tasks/handoff.md`, so a fresh session can carry on.
+- **If Lakshmi's prompt conflicts with a documented command or rule, say so and ask before running it.**
 - **Nothing is done until it has been shown working.** For security checks, show the bad case being refused, not just that a setting exists.
 
 ## Commands
-    node --test --test-concurrency=1 scripts/db/test/*.test.mjs
+    npm run test:full               # the whole suite, side-by-side groups: about 10 to 15 minutes, stops itself at 25
+    npm run test:area -- scripts/db/test/<file>.test.mjs   # only the files you name
     npx tsc -b                      # the real type check; `tsc --noEmit` checks nothing here
     node scripts/db/check.mjs dev
     node scripts/db/migrate.mjs dev

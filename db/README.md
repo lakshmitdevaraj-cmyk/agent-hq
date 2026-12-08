@@ -72,7 +72,10 @@ Delete the branch afterwards.
 
 ## Tests
 
-    node --test --test-concurrency=1 scripts/db/test/*.test.mjs
+    npm run test:full                                       # whole suite: about 10 to 15 minutes, stops itself at 25
+    npm run test:area -- scripts/db/test/<file>.test.mjs    # only the files you name
+
+Never run the whole suite one file at a time: that took over 2 hours on 8 Dec 2026 (`run-suite.mjs` refuses it unless `--serial` is given).
 
 Database tests run on `dev` in transactions that are rolled back.
 
@@ -172,7 +175,7 @@ Tests: `clicks-sql` and `forms-sql` (both also through the real handlers on `dev
 
 Tests: `alcance-client`, `data-sql` (with the real handler on `dev`), `activity-sql`, `jobs-sql`, `analytics-sql`, `chunk11-equiv`, `backend-switch` (chunk 11 part: `8ba205f`).
 
-**Running one area while building:** run that area's files only, e.g. `node --test --test-concurrency=1 scripts/db/test/{webhooks-sql,replies-sql,replies-equiv}.test.mjs`, and the switch proof for one chunk with `--test-name-pattern="chunk 7" scripts/db/test/backend-switch.test.mjs`. The full suite runs once at the end of the run. The equivalence harness has its own pool (8 connections, `EQUIV_POOL` to change) and `pmap` for independent calls side by side.
+**Running one area while building:** run that area's files only, e.g. `npm run test:area -- scripts/db/test/{webhooks-sql,replies-sql,replies-equiv}.test.mjs`, and the switch proof for one chunk with `--test-name-pattern="chunk 7" scripts/db/test/backend-switch.test.mjs`. The full suite runs once at the end of the run. The equivalence harness has its own pool (8 connections, `EQUIV_POOL` to change) and `pmap` for independent calls side by side.
 
 **Chunk 12, `lib/removed.ts`, migration 0019:** the removals (X1 Tasks, X2 Voice, X3 Pages + R5, X8 the old April forms) and D2.
 - **Archived first**, outside the repo: `~/agent-hq-backups/p2-removals-2026-11-28/` (7 tasks, 5 voice calls, 0 invitations, the page as JSON and as an `.html` file, 2 forms, 1 submission; voice-config without the Gemini key).

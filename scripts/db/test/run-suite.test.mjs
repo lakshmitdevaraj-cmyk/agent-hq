@@ -1,0 +1,53 @@
+// F0 (8 Dec 2026): run-suite.mjs refuses the slow ways. The whole suite one file at a time took over 2 hours.
+// Nothing here touches the database: the files it runs are two tiny made-up tests in a temp folder.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// NODE_TEST_CONTEXT makes a nested `node --test` run its file inline and report nothing, so it is removed for the child.
+const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+const run = (...a) => spawnSync(process.execPath, ["scripts/db/run-suite.mjs", ...a], { encoding: "utf8", timeout: 60000, env });
+const dir = mkdtempSync(join(tmpdir(), "suite-f0-"));
+const quick = join(dir, "quick.test.mjs"), slow = join(dir, "slow.test.mjs");
+writeFileSync(quick, 'import { test } from "node:test"; test("quick", () => {});');
+writeFileSync(slow, 'import { test } from "node:test"; test("slow", async () => { await new Promise((r) => setTimeout(r, 30000)); });');
+
+test("one file at a time for the whole suite is refused (--sequential, --parallel 1) and nothing runs", () => {
+  for (const a of [["--sequential"], ["--parallel", "1"]]) {
+    const r = run(...a);
+    assert.equal(r.status, 2, a.join(" "));
+    assert.match(r.stderr, /--serial/);
+    assert.ok(!/Expected time/.test(r.stdout), "no test was started");
+  }
+});
+
+test("test:area with no files is refused", () => {
+  const r = run("--area");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /needs file names/);
+});
+
+test("the expected time is printed at the start, and a small run passes", () => {
+  const r = run("--out", dir, quick);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Expected time/);
+  assert.match(r.stdout, /tests 1 +pass 1/, "the file really ran");
+  const full = run("--area", "--out", dir, quick);
+  assert.equal(full.status, 0);
+});
+
+test("--serial is accepted when given (here on one tiny file)", () => {
+  const r = run("--serial", "--out", dir, quick);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /--serial/);
+});
+
+test("a run that passes the limit is stopped with a clear message and exit 3", () => {
+  const r = run("--max-minutes", "0.05", "--out", dir, slow);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /STOPPED at 0\.05 minutes/);
+  assert.match(r.stderr, /Slowest finished files/);
+});
