@@ -199,9 +199,11 @@ describe("F3 the Replies tile and Email 1 replied agree", () => {
         values (${id}, ${id}, ${CID}, ${lead}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'plumbing', 'x', 1, 4, 'four-step', ${status}, '2026-11-02T15:00:00Z', now(), now(), '{}')`;
       const rp = (id, lead, email, kind) => tx`insert into replies (id, blob_key, campaign_id, lead_id, original_email_id, from_address, from_key, subject, body_text, received_at, handled, opt_out, is_test, kind, data)
         values (${id}, ${`${CID}/${id}`}, ${CID}, ${lead}, ${email}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'Re: plumbing', 'text', '2026-11-10T16:00:00Z', false, false, false, ${kind}, '{}')`;
-      await em("rja-h1", "rja-a", "replied"); await rp("rja-r-h", "rja-a", "rja-h1", "system");
-      await em("rja-i1", "rja-b", "replied"); await rp("rja-r-i", "rja-b", "rja-i1", "bounce_report");
-      await em("rja-j1", "rja-c", "replied"); await rp("rja-r-j", "rja-c", "rja-j1", "person");
+      for (const k of ["h", "i", "j"]) await tx`insert into leads (id, campaign_id, blob_key, name, email, email_key, category, stop_state, do_not_contact, created_at, data)
+        values (${`rja-${k}`}, ${CID}, ${`rja-${k}`}, ${`Made-up Plumbing ${k}`}, ${`owner@rja-${k}.test`}, ${`owner@rja-${k}.test`}, 'Plumber', 'none', false, now(), '{}')`;
+      await em("rja-h1", "rja-h", "replied"); await rp("rja-r-h", "rja-h", "rja-h1", "system");
+      await em("rja-i1", "rja-i", "replied"); await rp("rja-r-i", "rja-i", "rja-i1", "bounce_report");
+      await em("rja-j1", "rja-j", "replied"); await rp("rja-r-j", "rja-j", "rja-j1", "person");
       const a = await overview(tx);
       assert.equal(a.totals.replies - mid.totals.replies, 1, "only the person's reply is in the tile");
       assert.equal(step(a, 1).replied - step(mid, 1).replied, 1, "and only that email is 'replied' in the step table (was 3)");
