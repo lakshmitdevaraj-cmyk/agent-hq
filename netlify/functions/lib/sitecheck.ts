@@ -84,7 +84,7 @@ const BOOKING_TOOLS: Array<[string, RegExp]> = [
   ["SimplyBook.me", /simplybook\.(?:me|it)/i],
   ["Appointlet", /appointlet\.com/i],
   ["YouCanBook.me", /youcanbook\.me/i],
-  ["Cal.com", /cal\.com\//i],
+  ["Cal.com", /(?<![a-z0-9-])(?:[a-z0-9-]+\.)?cal\.com\//i], // F1a: a real cal.com host, never the end of a longer domain such as "...mechanical.com"
   ["TidyCal", /tidycal\.com/i],
   ["Vagaro", /vagaro\.com/i],
   ["Mindbody", /mindbodyonline\.com|mindbody\.io/i],
