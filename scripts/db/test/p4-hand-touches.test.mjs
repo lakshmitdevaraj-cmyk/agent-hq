@@ -54,3 +54,37 @@ describe("F1c hand-logged touches in follow-ups", () => {
     });
   });
 });
+
+// F24: Copy / Mark as sent on a social message warns while the lead's emails are still running (it never blocks).
+describe("F24 emails_running on the lead's contact state", () => {
+  const state = (tx) => so.runSocialAction(tx, "outreach.lead.touches", { campaign_id: CID, lead_id: LID }, sdeps());
+  test("drafted or sending emails, or an email follow-up still to come: running", async () => {
+    await n.callWrite(async (tx) => {
+      await seed(tx, null);
+      assert.equal((await state(tx)).emails_running, true, "emails are drafted");
+      await tx`update emails set status = 'sent', sent_at = '2026-11-02T15:00:00Z' where lead_id = ${LID} and step = 1`;
+      await tx`update emails set status = 'drafted' where lead_id = ${LID} and step > 1`;
+      assert.equal((await state(tx)).emails_running, true, "email 1 is out and the next steps are drafted");
+    });
+  });
+  test("nothing left to send: not running (the warning is gone and social may go)", async () => {
+    await n.callWrite(async (tx) => {
+      await seed(tx, "2026-11-02T15:00:00Z");
+      await tx`update emails set status = 'sent', sent_at = '2026-11-02T15:00:00Z' where lead_id = ${LID}`;
+      await tx`delete from follow_ups where lead_id = ${LID}`;
+      assert.equal((await state(tx)).emails_running, false);
+    });
+  });
+  test("a stopped lead (replied, do not contact) is not running; a lead with no emails is not running", async () => {
+    await n.callWrite(async (tx) => {
+      await seed(tx, null);
+      await tx`update leads set stop_state = 'replied' where id = ${LID}`;
+      assert.equal((await state(tx)).emails_running, false);
+    });
+    await n.callWrite(async (tx) => {
+      await seed(tx, null);
+      await tx`delete from emails where lead_id = ${LID}`;
+      assert.equal((await state(tx)).emails_running, false);
+    });
+  });
+});

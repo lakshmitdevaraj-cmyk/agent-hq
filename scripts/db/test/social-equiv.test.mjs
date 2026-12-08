@@ -113,6 +113,7 @@ describe("chunk 8 follow-ups, social and touches: old vs new", { skip }, () => {
         { path: /\.(sent_at|last_at|replied_at)$/, when: sameInstant, why: "same instant, as Postgres gives it back" },
         { path: /\.replied(_at|_via)?$/, why: "F8: replied from the lead's stop_state and real replies (P1 decisions)" },
         { path: /\.(campaign_id)$/, why: "P1 merges: the touch points at the lead that was kept" },
+        { path: /^\$\.emails_running$/, when: (d) => d.old === "(absent)" && typeof d.new === "boolean", why: "F24 (part F): whether the lead's emails are still running, for the social warning" },
       ] });
       for (const h of r.known) tally(why, h.why);
       if (!r.same && stepFixed.has(p.id) && r.unexpected.every((d) => /\.(touches|summary)/.test(d.path))) { tally(why, "P1 first-send step fix: the bounced try is is_duplicate, so not a touch"); continue; }

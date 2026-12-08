@@ -203,13 +203,17 @@ async function writeTouch(q: Q, t: Touch & { snapshot?: Rec }): Promise<void> {
 }
 
 /** A lead's full contact history (oldest first) and summary: the twin of leadTouchState. */
-export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ touches: Touch[]; summary: ReturnType<typeof summarizeTouches> }> {
+export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ touches: Touch[]; summary: ReturnType<typeof summarizeTouches>; emails_running: boolean }> {
   const [r] = await q`select
       (select coalesce(json_agg(x), '[]') from (select id, lead_id, status, sent_at, created_at, step as sequence_position, subject, body_text from emails where campaign_id = ${cid} and lead_id = ${lid} and not is_duplicate) x) as emails,
       (select coalesce(json_agg(x), '[]') from (select * from social_messages where campaign_id = ${cid} and lead_id = ${lid} and not is_duplicate) x) as steps,
       (select coalesce(json_agg(x), '[]') from (select * from touches where lead_id = ${lid}) x) as touches,
       (select coalesce(json_agg(x), '[]') from (select lead_id, original_email_id, is_test, received_at, from_address as "from" from replies
-         where lead_id = ${lid} or original_email_id in (select id from emails where lead_id = ${lid})) x) as replies`;
+         where lead_id = ${lid} or original_email_id in (select id from emails where lead_id = ${lid})) x) as replies,
+      -- F24: social comes after the emails. Same rule as the follow-ups list (socialDueRows): not stopped and an email drafted or sending, or an email follow-up still to come.
+      exists (select 1 from leads l where l.id = ${lid} and l.stop_state = 'none' and (
+        exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
+        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))) as emails_running`;
   const t = (v: unknown) => (typeof v === "string" ? new Date(v).toISOString() : (v as string | undefined));
   const emails = (r.emails as Row[]).map((e) => ({ ...e, sent_at: t(e.sent_at) ?? undefined, created_at: t(e.created_at) ?? undefined, subject: (e.subject as string) ?? undefined, body_text: (e.body_text as string) ?? undefined })) as Parameters<typeof deriveTouches>[0]["emails"];
   const groups = new Map<string, Row[]>();
@@ -221,7 +225,7 @@ export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ 
   const replied = (emails as Row[]).some((e) => e.status === "replied" && !ownOnly.has(e.id as string)) || replies.some((x) => x.lead_id === lid && !isTestReply(x));
   const touches = deriveTouches({ lead_id: lid, campaign_id: cid, emails, socials, stored });
   const lastReply = replies.filter((x) => x.lead_id === lid && !isTestReply(x) && x.received_at).map((x) => x.received_at as string).sort().pop() ?? null;
-  return { touches: touches.map((x) => { const c = { ...x }; delete (c as { snapshot?: unknown }).snapshot; return c; }), summary: summarizeTouches(touches, replied, { at: lastReply, via: "email" }) };
+  return { touches: touches.map((x) => { const c = { ...x }; delete (c as { snapshot?: unknown }).snapshot; return c; }), summary: summarizeTouches(touches, replied, { at: lastReply, via: "email" }), emails_running: r.emails_running === true };
 }
 
 // ── F41 ────────────────────────────────────────────────────────────────────

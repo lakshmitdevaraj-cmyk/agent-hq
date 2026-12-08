@@ -1,3 +1,4 @@
+import { socialWarning } from "../lib/socialWarning";
 import { useEffect, useRef, useState } from "react";
 import { jobText, queueJob, watchJob, type Job } from "@/lib/runnerJobs";
 import { call, callBackground } from "@/lib/api";
@@ -20,7 +21,7 @@ export type SocialRow = {
   sent_at?: string | null;
   type?: "first" | "follow_up_email" | "follow_up_channel" | "sequence";
 };
-type TouchState = { touches: Touch[]; summary: TouchSummary; touch_id?: string };
+type TouchState = { touches: Touch[]; summary: TouchSummary; touch_id?: string; emails_running?: boolean };
 
 type LeadRef = LeadInfo & { id: string; campaign_id?: string | null; email?: string | null };
 
@@ -251,6 +252,10 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
           <button className="underline" disabled={writingNow} onClick={() => void write(false, { channel: "facebook", manual: true })}>Write a Facebook first message anyway</button>
           {" "}(you start it by hand; it is checked like any other message).
         </p>
+      )}
+      {/* F24: a warning, never a block: Copy and Mark as sent still work. */}
+      {socialWarning(state, drafts.length) && (
+        <p role="status" data-testid="emails-running-warning" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-label text-amber-300">{socialWarning(state, drafts.length)}</p>
       )}
       {drafts.length === 0 && pages.length > 0 && <p className="text-label text-muted">No message is waiting to be sent. If this lead is skipped you will see why when you write.</p>}
       {pages.map(({ channel, url }) => {
