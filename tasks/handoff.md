@@ -523,3 +523,17 @@ All writer tests 31/31 together plus `social-sql` pass; `tsc -b` clean. Real Gem
 - The old 501 texts (emails.generate_one, reply.draft, social AI actions) now tell agents to use outreach.runner.enqueue with the kind and ids.
 - NOT done / for later: Settings.tsx sections and History are load-once pages not yet on useLive; Take again and job lines were not screenshotted (they need a job in flight); usePolling.ts unused, left (deleting a file needs her yes); `outreach.emails.generate` bulk and social.plan/batch still answer 501.
 - Part F next: F24 warning, F29 usage card (+0029, needs her yes), Gemini card text, Replies tile count, P5 note.
+
+## P4 part F (8 Dec): rebuild checks, F24, F3, F5 done; F4 waits for the SQL yes
+- Test run before F: 8 Dec slow serial run (2 h) and a stopped Mac run led to F0/F0b: `npm run test:box` (InstaBox, background, `-- --read <log>`), `test:full` refuses on the Mac, `test:area -- files`. Real measured full suite on the box: side-by-side groups 4.6 min, lane-followups 1 min, lane-settings 17.8 min (slowest), files that commit rows about 14 min in all (7.2 + 6.9). About 32 min in total, 78.7 MB from Neon. The stop limit is set after lane-settings is looked at (part G).
+- F1a (`b230b47`): Cal.com only for a real cal.com host (`(?<![a-z0-9-])(?:[a-z0-9-]+\.)?cal\.com/`), test `p4-rebuild-checks`.
+- F1b (`7ddc36d`): subject limit is 3 words (was 2 by mistake: code said "fewer than 3", writing-rules.md always said 3 or fewer). `checkSubject` refuses more than 3, `tidySubject` keeps three, RULES_VERSION 7 (re-check of unsent drafts). `lib/prompts.ts` (old writer) still says "2-6 words": left alone, it belongs to the old path.
+- F1c (`65ed976`): follow-ups count touches logged by hand (`touches.source = 'manual'`). The first step by hand starts the follow-ups; a later hand touch re-anchors the next due date; one that is the very moment of a sent step belongs to that step. LinkedIn keeps its own flow. record_hand and touch.delete refresh the lead's follow-ups. Tests: p4-rebuild-checks (pure), p4-hand-touches (SQL).
+- F24: `outreach.lead.touches` returns `emails_running` (SQL only; same rule as socialDueRows); `SocialMessages` shows "Emails to this business are still running. Social comes after the emails." (warning, never a block). social-equiv lists the new field as an intended difference.
+- F3: Gemini card summary has no Voice; Analytics step table ("Email 1 replied" etc.) counts an email as replied only with a person's reply (or no reply row at all), like the Replies tile. Still different: the tile counts replies, the table counts emails (a person replying twice is 2 in the tile, 1 in the table).
+- F5: `src/lib/usePolling.ts` deleted.
+- **For P5 (must not be forgotten):**
+  1. The import must carry the hand-logged touches across: every `touches` row with `source = 'manual'` (date, channel, text), with its lead. Count them before and after the import and compare; follow-ups depend on them now.
+  2. Recheck the delivered rate on live data (the Analytics tile and by-step table are worked out from email statuses).
+  3. Every database step names the Neon PROJECT: the live app goes into the new project `alcance-live`; the old project `alcance` is never touched, not even to read (see the go-live runbook, part G).
+- F4: migration `db/migrations/0032_usage_counts.sql` written, NOT applied (waiting for Lakshmi's yes after she sees the SQL).
