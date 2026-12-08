@@ -2,7 +2,8 @@
 // that commit rows on dev (groups.json "serial"), one after another, so nothing counts shared rows while those are in flight.
 //   npm run test:full                     (the whole suite; about 10 to 15 minutes)
 //   npm run test:area -- file [file ...]  (only those files, same grouping)
-//   node scripts/db/run-suite.mjs [--out DIR] [--parallel N] [--serial] [--max-minutes N] [--stats] [--area] [file ...]
+//   npm run test:box                      (the whole suite on InstaBox; npm run test:full refuses to run on the Mac unless --local)
+//   node scripts/db/run-suite.mjs [--out DIR] [--local] [--parallel N] [--serial] [--max-minutes N] [--stats] [--area] [file ...]
 // Everything one after another (--serial) took over 2 hours on 8 Dec 2026, so it is refused for the whole suite unless --serial is
 // given (--sequential is the old name and is refused too). A run that passes 25 minutes is stopped (--max-minutes) with the slowest files.
 // Each group's TAP goes to DIR/<group>.log (capped by test/quiet.mjs); this prints one summary and exits 1 on any failure.
@@ -21,6 +22,7 @@ const oldName = flag("--sequential");
 const serialFlag = flag("--serial");
 const sequential = serialFlag;
 const area = flag("--area");
+const local = flag("--local");
 const maxMin = Number(opt("--max-minutes", 25));
 const stats = flag("--stats");
 const EXPECTED = "about 10 to 15 minutes for the whole suite (side by side); stops by itself at 25";
@@ -28,6 +30,7 @@ const refuse = (msg) => { console.error(`run-suite: ${msg}`); process.exit(2); }
 if (oldName) refuse("--sequential is the slow way and its name is retired. Use --serial if you really mean one file after another (the 8 Dec run that way took over 2 hours).");
 if (area && !args.length) refuse("test:area needs file names: npm run test:area -- scripts/db/test/<file>.test.mjs");
 if (!args.length && width === 1 && !serialFlag) refuse("--parallel 1 would run every file one at a time. Add --serial if you really want that.");
+if (!area && !args.length && !local && !process.env.ALCANCE_TEST_BOX) refuse("the whole suite does not fit 25 minutes from this Mac (Neon is far away). Run: npm run test:box   (add --local only if you really mean to run it here).");
 mkdirSync(out, { recursive: true });
 
 const all = ["scripts/db/test", "scripts/ui/test"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => `${d}/${f}`));

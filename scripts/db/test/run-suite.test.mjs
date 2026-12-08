@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // NODE_TEST_CONTEXT makes a nested `node --test` run its file inline and report nothing, so it is removed for the child.
-const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.ALCANCE_TEST_BOX; // the box sets the marker; the Mac does not
 const run = (...a) => spawnSync(process.execPath, ["scripts/db/run-suite.mjs", ...a], { encoding: "utf8", timeout: 60000, env });
 const dir = mkdtempSync(join(tmpdir(), "suite-f0-"));
 const quick = join(dir, "quick.test.mjs"), slow = join(dir, "slow.test.mjs");
@@ -50,4 +50,14 @@ test("a run that passes the limit is stopped with a clear message and exit 3", (
   assert.equal(r.status, 3, r.stdout + r.stderr);
   assert.match(r.stderr, /STOPPED at 0\.05 minutes/);
   assert.match(r.stderr, /Slowest finished files/);
+});
+
+test("the whole suite refuses to run on the Mac (no InstaBox marker) and points to test:box; a few files are still allowed", () => {
+  const r = run();
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /npm run test:box/);
+  assert.match(r.stderr, /--local/);
+  assert.ok(!/Expected time/.test(r.stdout), "nothing started");
+  const few = run("--out", dir, quick);
+  assert.equal(few.status, 0, "test:area style runs are not refused");
 });

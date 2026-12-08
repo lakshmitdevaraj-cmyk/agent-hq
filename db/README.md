@@ -72,7 +72,9 @@ Delete the branch afterwards.
 
 ## Tests
 
-    npm run test:full                                       # whole suite: about 10 to 15 minutes, stops itself at 25
+    npm run test:box                                        # whole suite on InstaBox, in the background: 10 to 15 minutes
+    npm run test:box -- --read                              # read the newest log on the box
+    npm run test:full                                       # the same command on the box itself; refuses on the Mac unless --local
     npm run test:area -- scripts/db/test/<file>.test.mjs    # only the files you name
 
 Never run the whole suite one file at a time: that took over 2 hours on 8 Dec 2026 (`run-suite.mjs` refuses it unless `--serial` is given).
