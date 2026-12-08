@@ -10,7 +10,7 @@ export type Apify = {
 const ACTOR = "apify~playwright-scraper";
 const code = (c: string) => Object.assign(new Error(c), { code: c });
 
-export function realApify(env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch): Apify {
+export function realApify(env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch, opts: { onStart?: () => void } = {}): Apify {
   const token = () => { const t = env.APIFY_TOKEN; if (!t) throw code("apify_token_missing"); return t; };
   const call = async (path: string, init: RequestInit = {}) => {
     const r = await doFetch(`https://api.apify.com/v2/${path}`, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token()}`, "Content-Type": "application/json" } });
@@ -22,6 +22,7 @@ export function realApify(env: Record<string, string | undefined> = process.env,
   return {
     async start(input) {
       const j = (await call(`acts/${ACTOR}/runs`, { method: "POST", body: JSON.stringify(input) })) as { data?: { id?: string } };
+      try { opts.onStart?.(); } catch { /* counting never fails a run */ }
       if (!j.data?.id) throw code("apify_no_run_id");
       return { runId: j.data.id };
     },

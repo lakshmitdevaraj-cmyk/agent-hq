@@ -8,10 +8,12 @@ import type { Q } from "./leads.ts";
 import { changeNumber, enqueue, list, resume } from "./runnerjobs.ts";
 import { RULES_VERSION } from "../messagerules.ts";
 import { startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
+import { cycleOf, SERVICES, usageRows, type Counts, type Limits } from "../usageview.ts";
+import { usageDay } from "../usage.ts";
 
 type Row = Record<string, unknown>;
-export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status" | "outreach.changes";
-export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status", "outreach.changes"];
+export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status" | "outreach.changes" | "outreach.usage.read" | "outreach.usage.set_limit";
+export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status", "outreach.changes", "outreach.usage.read", "outreach.usage.set_limit"];
 /** The kinds a runner can do (runner/kinds.ts). A new kind is added in both places. */
 export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts", "browser_check", "screenshot_cleanup", "write_email", "write_reply", "write_social"];
 export const MAX_WAITING_JOBS = 50;
@@ -22,7 +24,7 @@ const WAKE_WAIT_MS = 8000;
 
 const fail = (status: number, message: string, code?: string): never => { throw new CampaignError(status, message, code ? { code } : undefined); };
 
-export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: WakeDeps = {}): Promise<unknown> {
+export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: WakeDeps & { now?: () => Date } = {}): Promise<unknown> {
   switch (action) {
     case "outreach.runner.enqueue": {
       const kind = typeof p.kind === "string" ? p.kind : "";
@@ -52,6 +54,46 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
       const [job] = await q`select id, status, progress_done, progress_total from runner_jobs where kind = 'recheck_drafts' and status in ('queued', 'running', 'paused')
         and (payload->>'campaign_id' is null or ${cid}::text is null or payload->>'campaign_id' = ${cid}) order by created_at desc limit 1`;
       return { stale: n, job: job ?? null };
+    }
+    // P4 part F4 (F29): the usage and limits card. Read only, from our own counts (migration 0032) and the limits in Settings; no outside call.
+    case "outreach.usage.read": {
+      const now = deps.now?.() ?? new Date();
+      const [st] = await q`select data->'usage_limits' as l from outreach_settings where key = 'settings'`;
+      const limits = ((typeof st?.l === "string" ? JSON.parse(st.l) : st?.l) ?? {}) as Limits;
+      const rows = await q`select service, day::text as day, sum(calls)::int as calls, sum(bytes)::bigint as bytes from usage_counts where day >= (${usageDay("gemini", now)}::date - 70) group by 1, 2`;
+      const counts: Counts = {};
+      for (const def of SERVICES) {
+        const today = usageDay(def.key, now), start = cycleOf(today, Number(limits[def.key]?.billing_day) || 1).start;
+        const mine = rows.filter((r) => r.service === def.key);
+        counts[def.key] = {
+          today: mine.filter((r) => r.day === today).reduce((x, r) => x + Number(r.calls), 0),
+          month: mine.filter((r) => (r.day as string) >= start && (r.day as string) <= today).reduce((x, r) => x + Number(r.calls), 0),
+          bytes_today: mine.filter((r) => r.day === today).reduce((x, r) => x + Number(r.bytes), 0),
+        };
+      }
+      return { rows: usageRows(counts, limits, now), note: "Counted by this app, so it can be a little behind the service's own page. Bytes are approximate." };
+    }
+    case "outreach.usage.set_limit": {
+      const service = typeof p.service === "string" ? p.service : "";
+      if (!SERVICES.some((d) => d.key === service)) return fail(400, "unknown service", "unknown_service");
+      const patch: Row = {};
+      if ("limit" in p) {
+        if (p.limit === null) patch.limit = null;
+        else if (typeof p.limit === "number" && Number.isFinite(p.limit) && p.limit >= 0) patch.limit = Math.round(p.limit);
+        else return fail(400, "limit must be a number of 0 or more, or null to clear it", "bad_limit");
+      }
+      if ("billing_day" in p) {
+        if (p.billing_day === null) patch.billing_day = null;
+        else if (typeof p.billing_day === "number" && Number.isInteger(p.billing_day) && p.billing_day >= 1 && p.billing_day <= 28) patch.billing_day = p.billing_day;
+        else return fail(400, "billing_day must be 1 to 28", "bad_billing_day");
+      }
+      if (!Object.keys(patch).length) return fail(400, "limit or billing_day required", "nothing_to_set");
+      const [cur] = await q`select data->'usage_limits' as l from outreach_settings where key = 'settings' for update`;
+      const all = ((typeof cur?.l === "string" ? JSON.parse(cur.l) : cur?.l) ?? {}) as Limits;
+      const next = { ...all, [service]: { ...(all[service] ?? {}), ...patch } };
+      await q`insert into outreach_settings (key, data) values ('settings', ${q.json({ usage_limits: next } as never)})
+              on conflict (key) do update set data = jsonb_set(coalesce(outreach_settings.data, '{}'::jsonb), '{usage_limits}', ${q.json(next as never)})`;
+      return { saved: true };
     }
     case "outreach.changes": return { n: await changeNumber(q) }; // read only: the number a returning tab compares (migration 0028/0031)
     case "outreach.runner.resume": {

@@ -11,6 +11,7 @@
 //     touched here). Bounced = a real bounce or complaint of that address; a failed send is not a bounce.
 // AgentMail only comes in through `deps.agentmail` (command.ts wraps its own helpers); tests pass a stub, and the
 // test harness refuses every real network call.
+import { countUsage } from "../usage.ts";
 import { refreshForLeads } from "./followups.ts";
 import { trackLinks } from "./clicks.ts";
 import type { Sql, Tx } from "../db/client.ts";
@@ -265,6 +266,7 @@ async function send(run: Runner, params: Row, deps: SendDeps) {
         await run((q) => q`update emails set error = ${msg}, updated_at = now() where id = ${em.id} and status = 'sending'`);
         continue;
       }
+      try { await run((q) => countUsage(q, "agentmail")); } catch { /* a count never fails a send */ } // F4: counted after the call, in its own statement, outside the update below
       if (!res.ok) {
         const msg = `AgentMail send ${res.status}: ${res.text.slice(0, 200)}`;
         errors.push({ email_id: em.id, error: msg });

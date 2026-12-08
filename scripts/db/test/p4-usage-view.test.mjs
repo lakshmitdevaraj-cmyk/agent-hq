@@ -1,0 +1,51 @@
+// P4 part F4: the rows of the usage and limits card. Pure, no database.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import "../equiv/ts-ext.mjs";
+const uv = await import("../../../netlify/functions/lib/usageview.ts");
+const NOW = new Date("2026-12-08T10:00:00Z"); // 15:30 IST, 02:00 Pacific on 8 Dec
+const row = (rows, k) => rows.find((r) => r.key === k);
+
+describe("F4 usage card rows", () => {
+  test("one row for each of the eight services, in the list order; Retell would be one more entry", () => {
+    const rows = uv.usageRows({}, {}, NOW);
+    assert.deepEqual(rows.map((r) => r.key), ["apify", "neon", "gemini", "netlify", "agentmail", "instabox", "github", "deepseek"]);
+    const more = uv.usageRows({}, {}, NOW, [...uv.SERVICES, { key: "retell", label: "Retell", period: "month", unit: "minutes", source: "counted", url: "https://retellai.com" }]);
+    assert.equal(more.length, 9); assert.equal(row(more, "retell").used, 0);
+  });
+  test("the bar is amber from 80 % and red from 95 %, nothing below; no limit gives no colour", () => {
+    assert.equal(uv.levelOf(79, 100), "ok"); assert.equal(uv.levelOf(80, 100), "amber"); assert.equal(uv.levelOf(94, 100), "amber");
+    assert.equal(uv.levelOf(95, 100), "red"); assert.equal(uv.levelOf(300, 100), "red");
+    assert.equal(uv.levelOf(5, null), "unknown"); assert.equal(uv.levelOf(5, 0), "unknown"); assert.equal(uv.levelOf(null, 100), "unknown");
+    const r = row(uv.usageRows({ gemini: { today: 96, month: 500, bytes_today: 0 } }, { gemini: { limit: 100 } }, NOW), "gemini");
+    assert.deepEqual([r.used, r.limit, r.level, Math.round(r.percent)], [96, 100, "red", 96]);
+  });
+  test("a counted day service shows today's count; a monthly one shows the billing month's", () => {
+    const rows = uv.usageRows({ gemini: { today: 7, month: 70, bytes_today: 0 }, apify: { today: 2, month: 30, bytes_today: 0 } }, { apify: { limit: 100 } }, NOW);
+    assert.equal(row(rows, "gemini").used, 7); assert.equal(row(rows, "apify").used, 30);
+  });
+  test("services with no usage number we can read for free say 'check on the site' with a link and still show their limit", () => {
+    const rows = uv.usageRows({}, { neon: { limit: 191 } }, NOW);
+    for (const k of ["neon", "netlify", "instabox", "github"]) {
+      const r = row(rows, k);
+      assert.equal(r.source, "site"); assert.equal(r.used, null); assert.equal(r.link_text, "check on the site"); assert.match(r.url, /^https:\/\//); assert.equal(r.level, "unknown");
+    }
+    assert.equal(row(rows, "neon").limit, 191);
+  });
+  test("reset: Gemini's day resets at midnight Pacific (the date in its own zone), the others at midnight UTC; monthly ones on the billing day", () => {
+    const rows = uv.usageRows({}, { apify: { billing_day: 15 } }, NOW);
+    assert.equal(row(rows, "gemini").resets_on, "2026-12-09"); assert.match(row(rows, "gemini").resets_note, /Los Angeles|Pacific|Los_Angeles/i);
+    const late = uv.usageRows({}, {}, new Date("2026-12-08T07:45:00Z")); // 13:15 IST = 23:45 Pacific on 7 Dec: still the 7th there
+    assert.equal(row(late, "gemini").resets_on, "2026-12-08");
+    assert.equal(row(rows, "agentmail").resets_on, "2026-12-09"); assert.match(row(rows, "agentmail").resets_note, /UTC/);
+    assert.equal(row(rows, "apify").resets_on, "2026-12-15");
+    assert.equal(uv.cycleOf("2026-12-20", 15).start, "2026-12-15"); assert.equal(uv.cycleOf("2026-12-10", 15).start, "2026-11-15");
+    assert.equal(uv.cycleOf("2026-12-31", 1).next, "2027-01-01");
+  });
+  test("AgentMail's published Free limit is the default until Lakshmi saves her own, and says so", () => {
+    const r = row(uv.usageRows({}, {}, NOW), "agentmail");
+    assert.deepEqual([r.limit, r.limit_is_default], [100, true]);
+    const own = row(uv.usageRows({}, { agentmail: { limit: 1000 } }, NOW), "agentmail");
+    assert.deepEqual([own.limit, own.limit_is_default], [1000, false]);
+  });
+});

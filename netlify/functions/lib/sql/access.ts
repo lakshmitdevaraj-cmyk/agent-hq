@@ -36,6 +36,7 @@ const READ = new Set([
   "outreach.tracker.list", "outreach.tracker.lead", // P3 run I: the Lead tracker only looks
   "outreach.inbox.list", "outreach.analytics.overview", // P3 run J: the Inbox list and the Analytics screen only look
   "outreach.country.list", "outreach.cleanup.last", // P3 run K: Settings only looks
+  "outreach.usage.read", // P4 part F4: the usage card, from our own counts
   "outreach.changes", // P4 part E: the change number a returning tab compares; one tiny read
   "outreach.emails.recheck_status", // P4 (F44): how many drafts wait for a re-check; only looks
 ]);
@@ -48,7 +49,7 @@ const SEND = new Set([
 /** Keys, Settings, data moves, webhooks' secrets and deleting whole campaigns or leads: the master key only. */
 const MASTER = new Set([
   "auth.rotate", "data.counts", "data.export", "data.import", "config.set", "config.test", "config.clear", "agent.register", "agent.delete",
-  "agent.revoke", "agent.set_scope", "webhook.create", "webhook.create_typed", "webhook.delete", "webhook.set_secret", "outreach.settings.set",
+  "agent.revoke", "agent.set_scope", "webhook.create", "webhook.create_typed", "webhook.delete", "webhook.set_secret", "outreach.settings.set", "outreach.usage.set_limit",
   "outreach.campaign.delete", "outreach.leads.delete",
   "form.delete", // chunk 10: a form and its personal links go
   "approval.create", // chunk 11: only her own key can approve a send plan or mark drafts ready

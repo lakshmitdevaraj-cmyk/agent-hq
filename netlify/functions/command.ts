@@ -336,8 +336,12 @@ function secondAiError(status: number, text: string, model: string): GeminiError
 /** One OpenAI-style chat completion that must answer with JSON. */
 async function secondAiGenerate(cfg: { key: string; base_url: string; model: string }, req: { system: string; user: string; temperature: number; maxTokens?: number }, opts: GeminiAiOpts): Promise<string> {
   const ms = Math.max(5000, Math.min(opts.timeoutMs ?? 40_000, opts.budgetMs ?? 40_000));
-  const call = async (json: boolean) =>
-    fetch(`${cfg.base_url}/chat/completions`, {
+  // F4: each request to the second AI counts once, on its own pooled connection (never inside a request's transaction); only on the SQL backend.
+  const count = async () => {
+    if (!sqlBackend()) return;
+    try { const [{ db }, { countUsage }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/usage.ts")]); await countUsage(db() as never, "deepseek"); } catch { /* a count never fails a draft */ }
+  };
+  const call = async (json: boolean) => (await count(), fetch(`${cfg.base_url}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
       body: JSON.stringify({
@@ -348,7 +352,7 @@ async function secondAiGenerate(cfg: { key: string; base_url: string; model: str
         ...(json ? { response_format: { type: "json_object" } } : {}),
       }),
       signal: AbortSignal.timeout(ms),
-    });
+    }));
   try {
     let r = await call(true);
     if (r.status === 400) {
@@ -3736,6 +3740,8 @@ export const handler: Handler = async (event) => {
       case "outreach.runner.jobs":
       case "outreach.runner.resume":
       case "outreach.emails.recheck_status":
+      case "outreach.usage.read":
+      case "outreach.usage.set_limit":
       case "outreach.changes": {
         if (!sqlBackend()) return fail(501, "Runner jobs need the database backend.");
         return sqlRunnerCase(action as import("./lib/sql/runneractions.ts").RunnerAction, params); // P4 part B

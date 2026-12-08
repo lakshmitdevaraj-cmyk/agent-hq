@@ -9,6 +9,7 @@ import { writeSiteFields } from "../../netlify/functions/lib/sql/leadgen.ts";
 import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { saveNoScreenshot, saveScreenshot, type WhyCode } from "../../netlify/functions/lib/sql/screenshots.ts";
 import type { Handler } from "../run.ts";
+import { countUsage } from "../../netlify/functions/lib/usage.ts";
 import { realApify, type Apify, type Row } from "../apify.ts";
 import { inTx } from "../tx.ts";
 
@@ -48,7 +49,7 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
     for (const r of noSite) { await saveNoScreenshot(ctx.q, campaignId, r.id as string, "no_website"); done++; }
     if (sites.length === 0) { await ctx.progress({ done, total, note: "browser_check" }); return; }
 
-    const apify = o.apify ?? realApify();
+    const apify = o.apify ?? realApify(process.env, fetch, { onStart: () => { void countUsage(ctx.q, "apify", { source: "runner" }); } });
     const { runId } = await apify.start(browserInput(sites));
     const t0 = Date.now();
     let status = "RUNNING", datasetId: string | null = null;

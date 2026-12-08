@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GlassCard from "@/components/GlassCard";
+import UsageCard from "./UsageCard";
 import { Button, Input, PageHeader, SearchBox, Select, makeLatest } from "@/components/ui";
 import { call } from "@/lib/api";
 import { cn, timeAgo } from "@/lib/utils";
@@ -64,6 +65,7 @@ export default function History() {
   return (
     <>
       <PageHeader title="History" subtitle="What happened, newest first." />
+      <UsageCard />
       {cleanup !== undefined && <p className="text-xs text-muted mb-3 break-words">{cleanupLine(cleanup)}</p>}
 
       <div className="grid gap-3 mb-3 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_minmax(0,1fr)]">

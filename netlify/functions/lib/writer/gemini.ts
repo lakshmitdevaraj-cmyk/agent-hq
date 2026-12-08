@@ -40,7 +40,7 @@ function parseJson(text: string): unknown {
   throw new GeminiError("bad_answer");
 }
 
-export function realGemini(env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch, opts: { sleep?: (ms: number) => Promise<void>; retries?: number } = {}): GeminiCall {
+export function realGemini(env: Record<string, string | undefined> = process.env, doFetch: typeof fetch = fetch, opts: { sleep?: (ms: number) => Promise<void>; retries?: number; onCall?: () => void } = {}): GeminiCall {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const retries = opts.retries ?? 2;
   return async (req) => {
@@ -55,6 +55,7 @@ export function realGemini(env: Record<string, string | undefined> = process.env
     for (let attempt = 0; ; attempt++) {
       let err: GeminiError;
       try {
+        try { opts.onCall?.(); } catch { /* counting never fails a draft */ } // F4: every request counts against the day's quota, a retry too
         const r = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body, signal: AbortSignal.timeout(60_000),
         });

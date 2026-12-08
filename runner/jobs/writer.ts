@@ -5,6 +5,7 @@
 // Prints nothing itself; only short codes are ever stored as the error.
 import { generateOne } from "../../netlify/functions/lib/sql/emails.ts";
 import { resumeAtFor } from "../../netlify/functions/lib/gemini-pause";
+import { countUsage } from "../../netlify/functions/lib/usage.ts";
 import { realGemini, type GeminiCall } from "../../netlify/functions/lib/writer/gemini";
 import { loadRules } from "../../netlify/functions/lib/writer/rules";
 import { writeEmail } from "../../netlify/functions/lib/writer/write";
@@ -37,7 +38,7 @@ export function writeEmailJob(o: WriterOpts = {}): Handler {
     if (typeof p.campaign_id !== "string" || typeof p.lead_id !== "string") throw code("bad_payload");
     const framework = typeof p.framework === "string" ? p.framework : "four-step";
     const steps = typeof p.step === "number" ? [p.step] : framework === "four-step" ? [1, 2, 3, 4] : [1];
-    const gemini = o.gemini ?? realGemini();
+    const gemini = o.gemini ?? realGemini(process.env, fetch, { onCall: () => { void countUsage(ctx.q, "gemini", { source: "runner" }); } });
     const rules = o.rules ?? loadRules();
     const deps = { aiAvailable: async () => true, writeDraft: (input: Parameters<typeof writeEmail>[0]) => writeEmail(input, { gemini, rules }) };
     let done = 0;
@@ -86,7 +87,7 @@ export function writeReplyJob(o: WriterOpts = {}): Handler {
     let out;
     try {
       out = await writeReplyDraft({ reply: { from: r.from_address as string | null, subject: r.subject as string | null, text }, lead: (lead ?? {}) as Record<string, unknown>, ourEmail1: (first?.body_text as string | undefined) ?? null, slots, bookingLink, senderName },
-        { gemini: o.gemini ?? realGemini(), rules: o.rules ?? loadRules() });
+        { gemini: o.gemini ?? realGemini(process.env, fetch, { onCall: () => { void countUsage(ctx.q, "gemini", { source: "runner" }); } }), rules: o.rules ?? loadRules() });
     } catch (e) { writerFailure(e); }
     const draft = { text: out.text, slots, sender_time_zone: tz, prospect_time_zone: prospectTz, assumed_zone: !st, status: "check", written_by: "gemini", written_model: out.model, retried: out.retried, drafted_at: new Date().toISOString() };
     await ctx.q`update replies set data = data || ${ctx.q.json({ reply_draft: draft } as never)} where id = ${id}`;
@@ -112,7 +113,7 @@ export function writeSocialJob(o: WriterOpts = {}): Handler {
     if (!url) throw code("no_channel_link");
     if (await socialRecordExists(ctx.q, p.campaign_id, p.lead_id, channel)) { await ctx.progress({ done: 1, total: 1, note: "writing_social" }); return; }
     const specs = partsFor(channel, type);
-    const gemini = o.gemini ?? realGemini(), rules = o.rules ?? loadRules();
+    const gemini = o.gemini ?? realGemini(process.env, fetch, { onCall: () => { void countUsage(ctx.q, "gemini", { source: "runner" }); } }), rules = o.rules ?? loadRules();
     const written: Array<{ key: (typeof specs)[number]["key"]; text: string; blocked: boolean; reasons: string[] }> = [];
     let model = "", calls = 0;
     await ctx.progress({ done: 0, total: specs.length, note: "writing_social" });
