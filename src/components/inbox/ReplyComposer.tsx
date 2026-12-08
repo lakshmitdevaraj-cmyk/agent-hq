@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Button, PopUp } from "@/components/ui";
 import { call } from "@/lib/api";
+import { useJob } from "@/lib/useJob";
 import { confirmText, insertAt, type InboxItem, type SendPreview } from "@/lib/inbox";
 
 type LibLink = { id: string; name: string; url: string; type?: string };
@@ -22,6 +23,15 @@ export default function ReplyComposer({ item, onSent }: { item: InboxItem; onSen
   const [sent, setSent] = useState<string | null>(null);
 
   const stopped = item.opt_out || item.lead_status === "do_not_contact";
+  // "Draft reply": the backup writer (Gemini) writes a draft as a runner job; it lands in the box marked "check", never sent by itself.
+  const [drafted, setDrafted] = useState(false);
+  const draft = useJob(async () => {
+    try {
+      const r = await call<{ reply_draft?: { text?: string } }>("outreach.replies.get", { id: item.id });
+      const t = r.reply_draft?.text;
+      if (t) { setText(t); setDrafted(true); }
+    } catch { /* the job text still says it finished */ }
+  });
 
   function put(snippet: string) {
     const el = box.current;
@@ -74,7 +84,15 @@ export default function ReplyComposer({ item, onSent }: { item: InboxItem; onSen
       <div className="flex flex-wrap gap-2">
         <Button className="!h-9 !px-3" onClick={() => void open("links")} disabled={stopped}>Insert link</Button>
         <Button className="!h-9 !px-3" onClick={() => void open("forms")} disabled={stopped || !item.lead_id} title={item.lead_id ? undefined : "This reply is not matched to a lead"}>Lead's form link</Button>
+        <Button className="!h-9 !px-3" onClick={() => void draft.start("write_reply", { reply_id: item.id })} disabled={stopped || draft.running} data-testid="draft-reply"
+          title="Gemini writes a draft for you to check. It is never sent by itself.">Draft reply</Button>
       </div>
+      {draft.text && (
+        <p className="text-label text-fg2" role="status" data-testid="draft-status">
+          {draft.text}{draft.paused && <button type="button" onClick={() => void draft.resume()} className="ml-2 text-primary hover:underline">Resume</button>}
+        </p>
+      )}
+      {drafted && <p className="text-label text-fg2">Written by Gemini. Read it and change what you like before you send.</p>}
       <textarea
         ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={9} disabled={stopped}
         aria-label="Your reply" placeholder="Write your reply. The footer is added when it is sent."

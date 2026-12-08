@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { jobText, queueJob, watchJob, type Job } from "@/lib/runnerJobs";
 import { call, callBackground } from "@/lib/api";
 import { Button, PopUp, StatusChip, type Status } from "@/components/ui";
 import { FIELD, FIELD_LABEL } from "@/components/ui/field";
@@ -124,18 +125,18 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
     setErr(null);
     setWriting(true);
     try {
-      const r = await call<{ total: number; params: Record<string, unknown> }>("outreach.social.write", { campaign_id: campaignId, lead_ids: [lead.id], ...(o.channel ? { channels: [o.channel] } : {}), ...(regenerate ? { regenerate: true } : {}), ...(type !== "first" ? { type } : {}), ...(o.manual ? { manual_start: true } : {}) });
-      await callBackground("social", r.params);
-      const poll = async () => {
-        try {
-          const c = await call<{ job?: { kind?: string; status?: string; message?: string } }>("outreach.campaign.get", { id: campaignId });
-          if (c.job?.kind === "social" && c.job.status === "running") { timer.current = setTimeout(() => void poll(), 3000); return; }
-          if (c.job?.kind === "social" && (c.job.status === "stopped" || c.job.status === "paused") && c.job.message) setErr(c.job.message);
-        } catch { /* try once more below */ }
-        setWriting(false);
-        await refreshAfter();
-      };
-      timer.current = setTimeout(() => void poll(), 2500);
+      // A runner job per channel page (Gemini, the backup writer). It leaves a message that already exists alone, and is watched only while it runs.
+      const channels = o.channel ? [o.channel] : pages.map((p) => p.channel);
+      if (!channels.length) { setWriting(false); setErr("This lead has no Facebook, Instagram or LinkedIn page to write to."); return; }
+      let last: Job | null = null;
+      for (const channel of channels) {
+        const first = await queueJob((a, p) => call(a, p), "write_social", { campaign_id: campaignId, lead_id: lead.id, channel, type });
+        last = await watchJob({ call: (a, p) => call(a, p), wait: (ms) => new Promise<void>((r) => { timer.current = setTimeout(r, ms); }), onJob: () => undefined }, first);
+        if (last.status !== "done") break;
+      }
+      setWriting(false);
+      if (last && last.status !== "done") setErr(jobText(last));
+      await refreshAfter();
     } catch (e) {
       setWriting(false);
       setErr(e instanceof Error ? e.message : "Could not start writing");

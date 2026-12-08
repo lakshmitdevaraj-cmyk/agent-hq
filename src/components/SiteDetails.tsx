@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { call } from "@/lib/api";
+import { useJob } from "@/lib/useJob";
 import { FACT_LABEL, GapBadge, factResult, shortDate, type LeadInfo } from "@/lib/leadInfo";
 
 type LeadRef = LeadInfo & { id: string; campaign_id?: string | null; name?: string };
@@ -70,27 +71,38 @@ const Row = ({ label, value, url }: { label: string; value: string; url?: string
 
 /** Homepage screenshot taken by the browser check: a small thumbnail that opens full size. */
 function Screenshot({ lead }: { lead: LeadRef }) {
-  const has = !!lead.site_check?.screenshot;
   const [url, setUrl] = useState<string | null>(null);
-  const [err, setErr] = useState(false);
+  const [state, setState] = useState<{ why?: string; removed?: boolean; can_retake?: boolean; loaded: boolean }>({ loaded: false });
+  const [again, setAgain] = useState(0);
+  // After "Take again" finishes, the picture is read once more.
+  const job = useJob(() => setAgain((n) => n + 1));
   useEffect(() => {
     setUrl(null);
-    setErr(false);
-    if (!has || !lead.campaign_id) return;
+    setState({ loaded: false });
+    if (!lead.campaign_id) { setState({ loaded: true }); return; }
     let live = true;
-    call<{ found: boolean; data_url?: string }>("outreach.lead.screenshot.get", { campaign_id: lead.campaign_id, lead_id: lead.id })
-      .then((r) => { if (live && r.found && r.data_url) setUrl(r.data_url); else if (live) setErr(true); })
-      .catch(() => live && setErr(true));
+    call<{ found: boolean; data_url?: string; why?: string; removed?: boolean; can_retake?: boolean }>("outreach.lead.screenshot.get", { campaign_id: lead.campaign_id, lead_id: lead.id })
+      .then((r) => { if (!live) return; if (r.found && r.data_url) setUrl(r.data_url); setState({ why: r.why, removed: r.removed, can_retake: r.can_retake, loaded: true }); })
+      .catch(() => live && setState({ loaded: true, why: "The picture could not be loaded." }));
     return () => { live = false; };
-  }, [lead.id, lead.campaign_id, has, lead.site_check?.screenshot?.saved_at]);
-  if (!has || err) {
+  }, [lead.id, lead.campaign_id, lead.site_check?.screenshot?.saved_at, again]);
+  if (!state.loaded) return <p className="text-label text-muted">Loading screenshot…</p>;
+  if (!url) {
     const sc = lead.site_check;
-    const why = sc?.screenshot_error
-      ? `No screenshot: ${sc.screenshot_error}`
-      : sc && sc.via !== "browser"
-        ? "No screenshot: the picture comes from the browser check, and this site was read with a plain download (only sites built with JavaScript get a browser check)."
-        : "No screenshot yet. A browser check takes one of the homepage.";
-    return <p className="text-label text-muted">{why}</p>;
+    const why = state.why ?? (sc?.screenshot_error ? `No screenshot: ${sc.screenshot_error}` : "No screenshot yet.");
+    // A picture can be taken again whenever the lead has a website (a removed one always can).
+    const retake = !!lead.campaign_id && (state.can_retake || (!!lead.website && !job.running));
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="text-label text-muted" data-testid="screenshot-why">{why}</p>
+        {retake && (
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={job.running} onClick={() => void job.start("browser_check", { campaign_id: lead.campaign_id, lead_id: lead.id })} className="px-2.5 py-1 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 text-label font-semibold disabled:opacity-50">Take again</button>
+            {job.text && <span className="text-label text-muted" role="status">{job.text}</span>}
+          </div>
+        )}
+      </div>
+    );
   }
   if (!url) return <p className="text-label text-muted">Loading screenshot…</p>;
   return (

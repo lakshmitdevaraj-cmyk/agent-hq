@@ -1,4 +1,7 @@
-import { Facebook, FileText, Globe, Instagram, Linkedin, MapPin, MessageCircle, Phone } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Facebook, FileText, Globe, Instagram, Linkedin, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
+import { copyToClipboard } from "@/lib/utils";
+import { emailIconState } from "@/lib/emailIcon";
 
 /** What the website check stores on a lead (all optional: older leads have none of it). */
 export type LeadInfo = {
@@ -95,6 +98,39 @@ export function LinkIcons({ items, size = 12 }: { items: LinkItem[]; size?: numb
         );
       })}
     </>
+  );
+}
+
+/** The email icon of the icon group (same size and shape as Facebook / Instagram / LinkedIn). Clicking it copies the address. */
+export function EmailIcon({ email, bounced = false, size = 12 }: { email: string | null | undefined; bounced?: boolean; size?: number }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const { state, label } = emailIconState(email, bounced);
+  const tone = state === "bounced" ? "text-red border-red/40 bg-red/10 hover:bg-red/15" : state === "has" ? "text-primary border-primary/40 bg-primary/10 hover:bg-primary/15" : "text-muted border-line bg-fg/5 opacity-60 cursor-default";
+  const shown = copied ? "Copied" : label;
+  return (
+    <button
+      type="button"
+      data-testid="email-icon"
+      data-state={state}
+      title={shown}
+      aria-label={state === "none" ? label : `Copy ${(email ?? "").trim()}`}
+      aria-disabled={state === "none"}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (state === "none") return;
+        void copyToClipboard((email ?? "").trim()).then((ok) => {
+          if (!ok) return;
+          setCopied(true);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className={`w-7 h-7 rounded-md border flex items-center justify-center transition ${tone}`}
+    >
+      <Mail size={size} />
+    </button>
   );
 }
 

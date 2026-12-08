@@ -200,7 +200,7 @@ export async function runReplyAction(run: Runner, action: ReplyAction, params: R
     case "outreach.replies.get": return run((q) => get(q, params));
     case "outreach.replies.delete": return run((q) => remove(q, params));
     case "outreach.reply.send": return replySend(run, params, deps);
-    case "outreach.reply.draft": return fail(501, "Drafting a reply on the database comes with the P4 runners (it needs the AI writer).");
+    case "outreach.reply.draft": return fail(501, "Reply drafts are a runner job now: call outreach.runner.enqueue with kind write_reply and {reply_id}.");
     case "outreach.replies.sync": return sync(run, params, deps);
     default: return fail(400, `unknown reply action: ${String(action)}`);
   }

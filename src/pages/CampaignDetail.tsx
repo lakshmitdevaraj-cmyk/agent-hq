@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { OwnerField, SiteDetails } from "@/components/SiteDetails";
 import { SocialMessages } from "@/components/SocialMessages";
-import { GapBadge, LinkIcons, foundSocialText, leadLinks, ownerText, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
+import { EmailIcon, GapBadge, LinkIcons, foundSocialText, leadLinks, ownerText, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import Modal, { FormField, PrimaryButton, TextInput, TextArea } from "@/components/Modal";
@@ -41,6 +41,8 @@ import AnimatedNumber from "@/components/AnimatedNumber";
 import { sendTodayText } from "@/lib/sendToday";
 import { call, callBackground, resumeJob } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
+import { useJob } from "@/lib/useJob";
+import { queueJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
@@ -258,6 +260,9 @@ export default function CampaignDetail() {
   }, [live.data]);
   useEffect(() => { if (live.error) setErr(live.error); }, [live.error]);
   const refresh = live.reload;
+  // Jobs started from this page. Each is watched only while it runs and stops by itself.
+  const bcJob = useJob(() => void refresh());
+  const socialJob = useJob(() => void refresh());
 
   // Paused on Gemini's daily limit: once the reset time has passed, carry on by ourselves (once per pause).
   const resumedFor = useRef<string | null>(null);
@@ -535,9 +540,18 @@ export default function CampaignDetail() {
     if (!id) return;
     setErr(null);
     try {
-      const r = await call<{ total: number; params: Record<string, unknown> }>("outreach.social.write", { campaign_id: id, ...(leadIds ? { lead_ids: leadIds } : {}), ...(regenerate ? { regenerate: true } : {}) });
-      await callBackground("social", r.params);
-      await refresh();
+      // One runner job per lead and channel page (at most 10 at a time); the job leaves an existing message alone.
+      const targets = (leadIds ? leads.filter((l) => leadIds.includes(l.id)) : leads.filter((l) => !l.do_not_contact && !l.email)).slice(0, 10);
+      const jobs: Array<{ lead_id: string; channel: string }> = [];
+      for (const l of targets) {
+        const so = l.social ?? {};
+        if (so.facebook) jobs.push({ lead_id: l.id, channel: "facebook" });
+        if (so.instagram) jobs.push({ lead_id: l.id, channel: "instagram" });
+        if (so.linkedin_person || so.linkedin_company) jobs.push({ lead_id: l.id, channel: "linkedin" });
+      }
+      if (!jobs.length) { setErr("No lead here has a Facebook, Instagram or LinkedIn page to write to."); return; }
+      for (const j of jobs.slice(0, -1)) await queueJob((a, p) => call(a, p), "write_social", { campaign_id: id, ...j, type: "first" });
+      void socialJob.start("write_social", { campaign_id: id, ...jobs[jobs.length - 1], type: "first" });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start writing social messages");
     }
@@ -567,9 +581,8 @@ export default function CampaignDetail() {
       }
       const names = plan.names.slice(0, 6).join(", ") + (plan.names.length > 6 ? `, and ${plan.names.length - 6} more` : "");
       if (!confirm(`Check ${plan.leads} website${plan.leads === 1 ? "" : "s"} in a real browser?\n\n${names}\n\nThis uses your Apify account: about ${plan.pages} pages, estimated cost about $${plan.est_usd.toFixed(2)}. It takes a few minutes and runs in the background. (Limit for this campaign: ${plan.cap} leads, ${plan.used} used.)`)) return;
-      await call("outreach.browsercheck.start", { campaign_id: id, ...(leadId ? { lead_id: leadId } : {}) });
-      await callBackground("browsercheck", { campaign_id: id, lead_ids: plan.lead_ids });
-      await refresh();
+      // A runner job (InstaBox / Mac) takes the pictures; this page watches it only while it runs.
+      void bcJob.start("browser_check", { campaign_id: id, ...(leadId ? { lead_id: leadId } : {}) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the browser check");
     }
@@ -661,6 +674,8 @@ export default function CampaignDetail() {
   // Delivered/clicked/replied are cumulative — once an email is "clicked"
   // it was also "delivered", etc.
   // When each lead was last emailed (from the emails themselves).
+  // Leads whose email bounced (or was marked as spam): the email icon on their row is red.
+  const bouncedLeads = useMemo(() => new Set(emails.filter((e) => e.status === "bounced" || e.status === "complained").map((e) => e.lead_id)), [emails]);
   const emailedAt = useMemo(() => {
     const m = new Map<string, string>();
     for (const e of emails) {
@@ -1122,6 +1137,12 @@ export default function CampaignDetail() {
 
       {/* Counters */}
       <div className="flex justify-end items-center gap-3 mb-2">
+        {[bcJob, socialJob].map((j, i) => j.text && (
+          <span key={i} className="text-label text-fg2 flex items-center gap-1.5" role="status" data-testid="job-line">
+            {j.running && <Loader2 size={11} className="animate-spin" />} {j.text}
+            {j.paused && <button type="button" onClick={() => void j.resume()} className="text-primary hover:underline">Resume</button>}
+          </span>
+        ))}
         {recheck.phase === "running" && (
           <span className="text-label text-fg2 flex items-center gap-1.5" data-testid="recheck-line" role="status">
             <Loader2 size={11} className="animate-spin" /> Re-checking {recheck.total} draft{recheck.total === 1 ? "" : "s"}…
@@ -1362,6 +1383,7 @@ export default function CampaignDetail() {
                     })()}
                   </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <EmailIcon email={l.email} bounced={bouncedLeads.has(l.id)} />
                     <LinkIcons items={leadLinks(l)} />
                     {l.phone && (
                       <a
@@ -1705,6 +1727,7 @@ export default function CampaignDetail() {
           writeEmailBlock={writeEmailBlock(leadDetail)}
           onWriteEmail={() => setWriteEmailFor(leadDetail)}
           onSocialChanged={() => setSocialReload((n) => n + 1)}
+          onWritten={() => void refresh()}
           onClose={() => setLeadDetail(null)}
           onChanged={(patch) => {
             setLeadDetail((cur) => (cur ? ({ ...cur, ...patch } as Lead) : cur));
@@ -2226,7 +2249,9 @@ function GenerateEmailsModal({
   );
 }
 
-function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onWritten, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onWritten: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+  // The backup writer: Gemini writes the 4 emails as a runner job (they land as "Check this", never Ready).
+  const emailJob = useJob(onWritten);
   return (
     <Modal
       open={true}
@@ -2255,6 +2280,20 @@ function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSoc
             Write email
           </button>
           {writeEmailBlock && <span className="text-label text-muted">{writeEmailBlock}</span>}
+          <button
+            onClick={() => void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" })}
+            disabled={!!writeEmailBlock || emailJob.running || !lead.campaign_id}
+            data-testid="write-gemini"
+            title={writeEmailBlock ?? "Gemini writes the four emails for this lead. They need your check before they can be sent."}
+            className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Write with Gemini
+          </button>
+          {emailJob.text && (
+            <span className="text-label text-muted" role="status">
+              {emailJob.text}{emailJob.paused && <button type="button" onClick={() => void emailJob.resume()} className="ml-2 text-primary hover:underline">Resume</button>}
+            </span>
+          )}
         </div>
         <OwnerField lead={lead} onSaved={onChanged} />
         <div className="rounded-lg bg-fg/[0.03] border border-line p-3">

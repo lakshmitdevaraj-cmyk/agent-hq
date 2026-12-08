@@ -1730,7 +1730,7 @@ async function sqlLeadgenCase(action: import("./lib/sql/leadgen.ts").LeadgenActi
 // P2 chunk 5: drafts on Postgres (only when DATA_BACKEND=sql). Writing by hand never gets an AI dependency. The AI
 // writer for generate_one / generate is wired with the P4 runners (F43); until then those two answer 501 on this path.
 async function sqlEmailCase(action: import("./lib/sql/emails.ts").EmailAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
-  if (action === "outreach.emails.generate_one" || action === "outreach.emails.generate") return fail(501, "AI drafting on the database comes with the P4 runners. Use Draft (outreach.draft.start).");
+  if (action === "outreach.emails.generate_one" || action === "outreach.emails.generate") return fail(501, "Gemini drafting is a runner job now: call outreach.runner.enqueue with kind write_email and {campaign_id, lead_id, framework}.");
   const [{ withTx }, { CampaignError }, emails] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/emails.ts")]);
   const ctx = { newId: () => nanoid(12), isAgent: identity?.kind === "agent", createdBy: identity?.kind === "agent" ? identity.agent_id : null };
   type Out = { data: unknown } | { error: InstanceType<typeof CampaignError> };

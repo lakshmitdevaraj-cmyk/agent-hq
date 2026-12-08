@@ -6,7 +6,7 @@ import LeadPanel from "@/components/tracker/LeadPanel";
 import AddLeadModal from "@/components/tracker/AddLeadModal";
 import { call } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
-import { LinkIcons, type LinkItem } from "@/lib/leadInfo";
+import { EmailIcon, LinkIcons, type LinkItem } from "@/lib/leadInfo";
 import { downloadCsv } from "@/lib/prospects";
 import { checkBackText } from "@/lib/ui";
 import {
@@ -106,7 +106,7 @@ export default function Prospects() {
       </div>
     ) },
     { key: "social", width: 150, header: "Social", render: (r) => (r.social_state === "sent" ? <StatusChip status="info">{r.social_label}</StatusChip> : <span className="text-fg2">{r.social_label}</span>) },
-    { key: "links", width: 110, header: "Links", render: (r) => <div className="flex flex-wrap gap-1.5"><LinkIcons items={linkItems(r)} size={13} /></div> },
+    { key: "links", width: 110, header: "Links", render: (r) => <div className="flex flex-wrap gap-1.5"><EmailIcon email={r.email} bounced={r.status === "bounced" || !!r.bounce} size={13} /><LinkIcons items={linkItems(r)} size={13} /></div> },
     { key: "gap", width: 64, align: "right", header: sortHead("gap", "Gap"), render: (r) => <span className="tabular-nums text-fg">{r.gap_score ?? ""}</span> },
   ];
 

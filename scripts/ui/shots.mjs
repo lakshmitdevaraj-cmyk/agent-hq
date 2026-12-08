@@ -231,6 +231,16 @@ try {
         // SHOTS_CLICK="More filters": press the button with that text before the picture (a filter panel, say).
         // Several buttons in a row: SHOTS_CLICK="Social media|Coming up".
         if (process.env.SHOTS_CLICK) for (const text of process.env.SHOTS_CLICK.split("|")) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`); await sleep(600); }
+        // SHOTS_MOUSE="css selector": a real mouse click (with user activation) on the first match, then SHOTS_EVAL_AFTER is printed.
+        if (process.env.SHOTS_MOUSE) {
+          const r = await t.run(`(() => { const b = document.querySelector(${JSON.stringify(process.env.SHOTS_MOUSE)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+          await t.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"], origin: BASE }).catch(() => undefined);
+          for (const type of ["mousePressed", "mouseReleased"]) await t.send("Input.dispatchMouseEvent", { type, x: r[0], y: r[1], button: "left", clickCount: 1 });
+          await sleep(500);
+          console.log(`  mouse click -> ${JSON.stringify(await t.run(process.env.SHOTS_EVAL_AFTER || "null"))}`);
+        }
+        // SHOTS_EVAL="js": run it in the page before the picture and print what it returns (a click that is then read back, say).
+        if (process.env.SHOTS_EVAL) { const v = await t.run(process.env.SHOTS_EVAL); await sleep(500); console.log(`  eval: ${JSON.stringify(v)} -> after: ${JSON.stringify(await t.run(process.env.SHOTS_EVAL_AFTER || "null"))}`); }
         // SHOTS_TYPE="text": type it into the first text box (a reply, say); SHOTS_CLICK2="Send reply": buttons pressed after typing.
         if (process.env.SHOTS_TYPE) {
           await t.run(`(() => { const el = document.querySelector("textarea"); if (!el) return; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, ${JSON.stringify(process.env.SHOTS_TYPE)}); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);

@@ -30,7 +30,7 @@ export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach
   "outreach.social.write", "outreach.social.batch.start", "outreach.social.batch.status", "outreach.social.batch.resume"];
 /** The actions that start or follow the AI writer in ai-background (Blobs until P4). */
 export const AI_ACTIONS: SocialAction[] = ["outreach.social.write", "outreach.social.plan", "outreach.social.batch.start", "outreach.social.batch.status", "outreach.social.batch.resume"];
-export const AI_501 = "Writing social messages moves to the runners in P4; on the SQL path this action is not available yet.";
+export const AI_501 = "Social messages are a runner job now: call outreach.runner.enqueue with kind write_social and {campaign_id, lead_id, channel, type}.";
 export type SocialDeps = { newId: () => string; now?: () => Date };
 
 /** The same text as command.ts DEFAULT_OFFER (a test checks they match). */

@@ -7,7 +7,7 @@ import { SocialMessages } from "@/components/SocialMessages";
 import WriteEmailModal from "@/components/campaign/WriteEmailModal";
 import ReplyStatus from "./ReplyStatus";
 import { call } from "@/lib/api";
-import { LinkIcons, leadLinks, shortDate } from "@/lib/leadInfo";
+import { EmailIcon, LinkIcons, leadLinks, shortDate } from "@/lib/leadInfo";
 import { FB_RESULT_LABEL, NOT_FIT_REASONS, REVIEW_LABEL, autoFlagLabel, autoHidden, isNotFit, reasonLabel, touchesText, type Prospect } from "@/lib/prospects";
 import { statusTone, type TrackerRow } from "@/lib/tracker";
 import { bounceLine } from "@/lib/ui";
@@ -183,7 +183,7 @@ export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: stri
             {status && <StatusChip status={TONE[statusTone(lead.status ?? "")]}>{status}</StatusChip>}
             {lead.is_test && <StatusChip status="neutral">Test</StatusChip>}
             {lead.campaign_id && <Link to={`/outreach/${lead.campaign_id}`} className="text-sm text-primary hover:underline">{lead.campaign_name}</Link>}
-            <span className="flex gap-1.5"><LinkIcons items={leadLinks(lead)} size={13} /></span>
+            <span className="flex gap-1.5"><EmailIcon email={lead.email} bounced={lead.status === "bounced" || !!lead.bounce} size={13} /><LinkIcons items={leadLinks(lead)} size={13} /></span>
           </div>
           <ReplyStatus leadId={lead.id} status={lead.reply_status} checkBackOn={lead.check_back_on} onChanged={changed} onDialog={onDialog} />
           <EmailField key={`e-${lead.id}`} lead={lead} onSaved={changed} />
