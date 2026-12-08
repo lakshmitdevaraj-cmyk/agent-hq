@@ -227,13 +227,13 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   return hits;
 }
 
-/** Subject line rules for email 1: fewer than 3 words, lowercase, plain, never a question, never Re:/Fwd:. Email 2 and 3 never carry a made-up "Re:". */
+/** Subject line rules for email 1: 3 words or fewer, lowercase, plain, never a question, never Re:/Fwd:. Email 2 and 3 never carry a made-up "Re:". */
 export function checkSubject(subject: string): Hit[] {
   const s = subject.trim();
   const hits: Hit[] = [];
   if (!s) return [H("empty-subject", "hard", "Empty subject", "Email 1 needs a subject.")];
   if (/^\s*(?:re|fwd?)\s*:/i.test(s)) hits.push(H("fake-re", "hard", "\"Re:\" or \"Fwd:\" in a subject", "Never fake a reply or a forward."));
-  if (wordCount(s) >= 3) hits.push(H("subject-long", "hard", `Subject has ${wordCount(s)} words`, "Fewer than 3 words."));
+  if (wordCount(s) > 3) hits.push(H("subject-long", "hard", `Subject has ${wordCount(s)} words`, "3 words or fewer."));
   if (/[A-Z]/.test(s)) hits.push(H("subject-case", "hard", "Subject is not lowercase", "Lowercase, plain."));
   if (/\?/.test(s)) hits.push(H("subject-question", "hard", "Subject is a question", "Never a question."));
   if (/[!:;]|[\u{1F300}-\u{1FAFF}]/u.test(s)) hits.push(H("subject-marks", "hard", "Punctuation tricks in the subject", "Plain words only."));
@@ -246,7 +246,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 6; // 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 7; // 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.
@@ -280,8 +280,8 @@ export function dedupeReasons(list: string[]): string[] {
 /** Does this text state the rating or the review count? (for the once-per-lead rule) */
 export const mentionsRating = (t: string, businessName?: string | null): boolean => RATING_RE.test(ratingText(t, businessName));
 
-/** Safe repair of an email 1 subject before it is checked: lowercase, no question mark or leading Re:/Fwd:, first two words. */
+/** Safe repair of an email 1 subject before it is checked: lowercase, no question mark or leading Re:/Fwd:, first three words. */
 export function tidySubject(subject: string): string {
   const words = subject.replace(/^\s*(?:re|fwd?)\s*:\s*/i, "").replace(/[?!:;"]/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
-  return words.slice(0, 2).join(" ");
+  return words.slice(0, 3).join(" ");
 }

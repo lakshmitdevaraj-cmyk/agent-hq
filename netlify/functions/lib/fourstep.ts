@@ -71,7 +71,7 @@ EMAIL 4 (sent on day 15; the shortest, aim for about 160 characters and never ab
 - Ask who else is the right person for new customer calls, and say that a no is fine.
 - No offer, no proof and no new argument.
 
-SUBJECT: one or two lowercase words, plain, never a question, never starting with "re" or "fwd". It is used for email 1 only; emails 2 to 4 go as replies in the same thread.
+SUBJECT: up to three lowercase words, plain, never a question, never starting with "re" or "fwd". It is used for email 1 only; emails 2 to 4 go as replies in the same thread.
 
 WRITING RULES FOR ALL FOUR
 - No dashes as punctuation (use commas, full stops or colons), no exclamation marks, no emoji, no brackets, no placeholders.

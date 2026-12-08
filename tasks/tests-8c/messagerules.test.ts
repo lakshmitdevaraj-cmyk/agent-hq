@@ -72,10 +72,11 @@ t("rating repeated across messages is BLOCKED; criticising the website is BLOCKE
   assert.equal(statusOf(checkStep("email1", "Your website offers a contact or call-back form, but no live chat or online booking. Want me to send a recording?", { freeAsset: ASSET })).status, "blocked");
   assert.equal(statusOf(checkStep("email1", "Your website looks outdated and slow. Want me to send a recording?", { freeAsset: ASSET })).status, "blocked");
 });
-t("subject: under 3 words, lowercase, not a question, never Re:/Fwd:", () => {
+t("subject: 3 words or fewer, lowercase, not a question, never Re:/Fwd:", () => {
   assert.deepEqual(checkSubject("missed calls"), []);
   assert.deepEqual(checkSubject("katy plumbing"), []);
-  for (const s of ["Re: calls", "fwd: calls", "missed calls katy", "Missed calls", "calls?", "quick question", ""]) assert.ok(checkSubject(s).length > 0, s);
+  assert.deepEqual(checkSubject("missed calls katy"), []); // F1b: three words pass
+  for (const s of ["Re: calls", "fwd: calls", "missed calls in katy", "Missed calls", "calls?", "quick question", ""]) assert.ok(checkSubject(s).length > 0, s);
 });
 t("social first: no offer, service, asset or link; a question is needed; Instagram is 25-50 words", () => {
   const fb = "Hi there, I saw Katy Air has 4.8 stars from 210 reviews. When the phone rings after hours and nobody picks up, do those callers just try the next company?";
@@ -101,8 +102,8 @@ t("LinkedIn note: max 200 characters, observation only", () => {
 });
 t("an empty message is blocked", () => assert.equal(statusOf(checkStep("email1", "  ", { freeAsset: ASSET })).status, "blocked"));
 
-t("subject repair: lowercase, first two words, no Re:/question mark", () => {
-  assert.equal(tidySubject("Katy Plumbing Calls"), "katy plumbing");
+t("subject repair: lowercase, first three words, no Re:/question mark", () => {
+  assert.equal(tidySubject("Katy Plumbing Calls Today"), "katy plumbing calls");
   assert.equal(tidySubject("Re: Missed calls?"), "missed calls");
   assert.deepEqual(checkSubject(tidySubject("Katy Plumbing Calls")), []);
 });
