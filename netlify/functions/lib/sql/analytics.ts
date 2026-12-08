@@ -79,9 +79,11 @@ export async function analyticsOverview(q: Q): Promise<Row> {
   const [[r], summary] = await Promise.all([q`
     with e as (
       select e.id, e.campaign_id, coalesce(e.step, 1) as step, e.status, e.sent_at, e.bounce_type, e.bounce_sub_type, e.bounce_code,
-        (e.status = 'replied' and not (
-          exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'test')
-          and not exists (select 1 from replies x where x.original_email_id = e.id and x.kind is distinct from 'test'))) as answered
+        -- F3: answered by a person, the same rule as the Replies tile (rep): an email marked replied counts when it has a person's reply, or no reply row at all
+        -- (an old import); one whose only replies are tests, system messages or a bounce report does not.
+        (e.status = 'replied' and (
+          not exists (select 1 from replies x where x.original_email_id = e.id)
+          or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test))) as answered
       from emails e where coalesce(e.status, '') not in ('', 'drafted')
     ),
     rep as (

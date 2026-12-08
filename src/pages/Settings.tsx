@@ -24,7 +24,7 @@ type ConfigStatus = Record<ServiceKey, ServiceStatus>;
 const SERVICE_META: Record<ServiceKey, { title: string; summary: string; url: string; urlLabel: string; accent: string }> = {
   gemini: {
     title: "Gemini",
-    summary: "Voice, ICP preview, email drafts",
+    summary: "ICP preview, email drafts, backup writer",
     url: "https://aistudio.google.com/apikey",
     urlLabel: "Google AI Studio",
     accent: "from-primary/20 to-primary/5 border-primary/30",

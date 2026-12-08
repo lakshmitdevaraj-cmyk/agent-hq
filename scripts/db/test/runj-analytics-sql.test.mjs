@@ -186,3 +186,27 @@ describe("one statement for the page, not one per campaign (F4)", () => {
     });
   });
 });
+
+// F3 (part F): the Replies tile and "Email 1 replied" count the same way, a person's replies only. An email marked replied whose only
+// replies are system messages or a bounce report is not answered by a person, so it is not in the step table either.
+describe("F3 the Replies tile and Email 1 replied agree", () => {
+  test("a system message and a bounce report do not make an email 'replied' in the step table; a person's reply does", async () => {
+    await n.callWrite(async (tx) => {
+      const b = await overview(tx);
+      await seed(tx);
+      const mid = await overview(tx);
+      const em = (id, lead, status) => tx`insert into emails (id, blob_key, campaign_id, lead_id, to_email, to_key, subject, body_text, step, sequence_total, framework, status, sent_at, created_at, updated_at, data)
+        values (${id}, ${id}, ${CID}, ${lead}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'plumbing', 'x', 1, 4, 'four-step', ${status}, '2026-11-02T15:00:00Z', now(), now(), '{}')`;
+      const rp = (id, lead, email, kind) => tx`insert into replies (id, blob_key, campaign_id, lead_id, original_email_id, from_address, from_key, subject, body_text, received_at, handled, opt_out, is_test, kind, data)
+        values (${id}, ${`${CID}/${id}`}, ${CID}, ${lead}, ${email}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'Re: plumbing', 'text', '2026-11-10T16:00:00Z', false, false, false, ${kind}, '{}')`;
+      await em("rja-h1", "rja-a", "replied"); await rp("rja-r-h", "rja-a", "rja-h1", "system");
+      await em("rja-i1", "rja-b", "replied"); await rp("rja-r-i", "rja-b", "rja-i1", "bounce_report");
+      await em("rja-j1", "rja-c", "replied"); await rp("rja-r-j", "rja-c", "rja-j1", "person");
+      const a = await overview(tx);
+      assert.equal(a.totals.replies - mid.totals.replies, 1, "only the person's reply is in the tile");
+      assert.equal(step(a, 1).replied - step(mid, 1).replied, 1, "and only that email is 'replied' in the step table (was 3)");
+      const sumSteps = a.by_step.reduce((x, s) => x + s.replied, 0), sumSteps0 = b.by_step.reduce((x, s) => x + s.replied, 0);
+      assert.equal(a.totals.replies - b.totals.replies, sumSteps - sumSteps0, "the tile and the step table move together");
+    });
+  });
+});
