@@ -1,11 +1,11 @@
 // Runs the whole test suite in two phases (run K): first every file that only uses rolled-back transactions, side by side; then the files
 // that commit rows on dev (groups.json "serial"), one after another, so nothing counts shared rows while those are in flight.
-//   npm run test:full                     (the whole suite; about 10 to 15 minutes)
+//   npm run test:full                     (the whole suite; about 32 minutes on InstaBox)
 //   npm run test:area -- file [file ...]  (only those files, same grouping)
 //   npm run test:box                      (the whole suite on InstaBox; npm run test:full refuses to run on the Mac unless --local)
 //   node scripts/db/run-suite.mjs [--out DIR] [--local] [--parallel N] [--serial] [--max-minutes N] [--stats] [--area] [file ...]
 // Everything one after another (--serial) took over 2 hours on 8 Dec 2026, so it is refused for the whole suite unless --serial is
-// given (--sequential is the old name and is refused too). A run that passes 25 minutes is stopped (--max-minutes) with the slowest files.
+// given (--sequential is the old name and is refused too). A run that passes 42 minutes is stopped (--max-minutes) with the slowest files.
 // Each group's TAP goes to DIR/<group>.log (capped by test/quiet.mjs); this prints one summary and exits 1 on any failure.
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, mkdirSync, createWriteStream, statSync } from "node:fs";
@@ -23,9 +23,9 @@ const serialFlag = flag("--serial");
 const sequential = serialFlag;
 const area = flag("--area");
 const local = flag("--local");
-const maxMin = Number(opt("--max-minutes", 25));
+const maxMin = Number(opt("--max-minutes", 42)); // measured on InstaBox 8 Dec 2026: about 32 min for the whole suite, plus 10
 const stats = flag("--stats");
-const EXPECTED = "about 10 to 15 minutes for the whole suite (side by side); stops by itself at 25";
+const EXPECTED = "about 32 minutes for the whole suite on InstaBox (side by side; the settings lane is the slowest, 18 min); stops by itself at 42";
 const refuse = (msg) => { console.error(`run-suite: ${msg}`); process.exit(2); };
 if (oldName) refuse("--sequential is the slow way and its name is retired. Use --serial if you really mean one file after another (the 8 Dec run that way took over 2 hours).");
 if (area && !args.length) refuse("test:area needs file names: npm run test:area -- scripts/db/test/<file>.test.mjs");
@@ -84,7 +84,7 @@ const limit = setTimeout(() => {
   const rows = [];
   for (const g of liveGroups) rows.push(...fileTimes(g.text()).map(([f, ms]) => [f, ms]));
   rows.sort((a, b) => b[1] - a[1]);
-  console.error(`\nrun-suite: STOPPED at ${maxMin} minutes (the whole suite should take 10 to 15). Do not start it again the slow way: find the slow file.`);
+  console.error(`\nrun-suite: STOPPED at ${maxMin} minutes (the whole suite should take about 32). Do not start it again the slow way: find the slow file.`);
   console.error(`Slowest finished files so far:\n${rows.slice(0, 10).map(([f, ms]) => `  ${(ms / 1000).toFixed(0).padStart(6)} s  ${f}`).join("\n") || "  (none had finished)"}`);
   console.error(`Still running: ${liveGroups.filter((g) => !g.done).map((g) => g.name).join(", ") || "-"}. Logs in ${out}. Stopped runs can leave committed rows on dev: if the next run fails on a duplicate key, run access-sql alone.`);
   for (const c of children) c.kill("SIGTERM");

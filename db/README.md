@@ -72,7 +72,7 @@ Delete the branch afterwards.
 
 ## Tests
 
-    npm run test:box                                        # whole suite on InstaBox, in the background: 10 to 15 minutes
+    npm run test:box                                        # whole suite on InstaBox, in the background: about 32 minutes
     npm run test:box -- --read                              # read the newest log on the box
     npm run test:full                                       # the same command on the box itself; refuses on the Mac unless --local
     npm run test:area -- scripts/db/test/<file>.test.mjs    # only the files you name
