@@ -6,15 +6,19 @@ type Call = (action: string, params: Record<string, unknown>) => Promise<unknown
 type Status = { stale: number; job: { id: string; status: string; progress_done?: number; progress_total?: number } | null };
 type Jobs = { jobs: Array<{ id: string; status: string; progress_done?: number; progress_total?: number }> };
 
+const lookedAt = new Map<string, number>(); // when a campaign was last found with nothing stale: not asked again for 10 minutes (moving between pages makes no call)
+export const LOOK_EVERY_MS = 600_000;
 const active = new Set<string>(); // campaigns being re-checked by this page right now: at most one at a time
 export const MAX_POLLS = 100;
 
-export async function autoRecheck(o: { campaignId: string; call: Call; onState: (s: RecheckState) => void; onDone: () => void; wait: (ms: number) => Promise<void>; cancelled: () => boolean; pollMs?: number }): Promise<void> {
-  if (active.has(o.campaignId)) return;
+export async function autoRecheck(o: { campaignId: string; call: Call; onState: (s: RecheckState) => void; onDone: () => void; wait: (ms: number) => Promise<void>; cancelled: () => boolean; pollMs?: number; now?: () => number }): Promise<void> {
+  const now = o.now ?? Date.now;
+  if (active.has(o.campaignId) || now() - (lookedAt.get(o.campaignId) ?? -Infinity) < LOOK_EVERY_MS) return;
   active.add(o.campaignId);
   try {
     const status = (await o.call("outreach.emails.recheck_status", { campaign_id: o.campaignId })) as Status;
-    if (o.cancelled() || (!status.stale && !status.job)) return;
+    if (o.cancelled()) return;
+    if (!status.stale && !status.job) { lookedAt.set(o.campaignId, now()); return; }
     let id = status.job?.id;
     if (!id) {
       const r = (await o.call("outreach.runner.enqueue", { kind: "recheck_drafts", payload: { campaign_id: o.campaignId } })) as { job: { id: string } };

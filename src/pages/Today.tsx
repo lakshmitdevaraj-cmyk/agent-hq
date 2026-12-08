@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { call } from "@/lib/api";
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { timeAgo } from "@/lib/utils";
 import { planGroups, isQuiet, approvalPath, todayTiles, type TodayTilesIn } from "@/lib/today";
 import { Button, StatusChip, PageHeader } from "@/components/ui";
@@ -70,18 +70,11 @@ function CopyButton({ text }: { text: string }) {
 }
 
 export default function Today() {
-  const [data, setData] = useState<TodayData | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  async function load() {
-    try {
-      setData(await call<TodayData>("outreach.today"));
-      setErr(null);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not load Today");
-    }
-  }
-  usePolling(load, 120000, []);
+  const live = useLive<TodayData>("today", () => call<TodayData>("outreach.today"));
+  const data = live.data ?? null;
+  const err = live.error;
+  const load = live.reload;
+  const setErr = (_: string | null) => undefined; // the error clears when the next load answers
 
   if (!data) {
     return (

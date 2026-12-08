@@ -5,6 +5,7 @@ import { Button, DataTable, PageHeader, SearchBox, Select, StatusChip, makeLates
 import LeadPanel from "@/components/tracker/LeadPanel";
 import AddLeadModal from "@/components/tracker/AddLeadModal";
 import { call } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 import { LinkIcons, type LinkItem } from "@/lib/leadInfo";
 import { downloadCsv } from "@/lib/prospects";
 import { checkBackText } from "@/lib/ui";
@@ -23,13 +24,13 @@ const store = (): Storage | null => { try { return window.localStorage; } catch 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Could not load the leads");
 const checkbox = "accent-primary h-4 w-4";
 
+let savedFacets: TrackerPage["facets"] | undefined;
+
 export default function Prospects() {
   const [filters, setFilters] = useState<TrackerFilters>(() => loadFilters(store()));
-  const [page, setPage] = useState<TrackerPage | null>(null);
   const [campaigns, setCampaigns] = useState<Array<{ id: string; name: string }>>([]);
   const [niches, setNiches] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
+  const [shownErr, setErr] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
@@ -37,27 +38,19 @@ export default function Prospects() {
   const [notice, setNotice] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const openId = params.get("lead");
-  const latest = useRef(makeLatest()).current;
-  const facetsDone = useRef(false);
   const tableBox = useRef<HTMLDivElement>(null);
 
   const request = useMemo(() => JSON.stringify(toRequest(filters)), [filters]);
-  const load = useCallback(async () => {
-    const isLatest = latest();
-    setLoading(true);
-    try {
-      const wantFacets = !facetsDone.current;
-      const r = await call<TrackerPage>("outreach.tracker.list", { ...JSON.parse(request), ...(wantFacets ? { facets: true } : {}) });
-      if (!isLatest()) return;
-      if (r.facets) { facetsDone.current = true; setCampaigns(r.facets.campaigns); setNiches(r.facets.niches); }
-      setPage(r); setErr(null);
-    } catch (e) {
-      if (isLatest()) setErr(message(e));
-    } finally {
-      if (isLatest()) setLoading(false);
-    }
-  }, [request, latest]);
-  useEffect(() => { void load(); }, [load]);
+  const live = useLive<TrackerPage>(`tracker:${request}`, async () => {
+    const r = await call<TrackerPage>("outreach.tracker.list", { ...JSON.parse(request), ...(savedFacets ? {} : { facets: true }) });
+    if (r.facets) savedFacets = r.facets; // the campaign and niche lists are read once, not on every load
+    return r;
+  });
+  useEffect(() => { if (savedFacets) { setCampaigns(savedFacets.campaigns); setNiches(savedFacets.niches); } }, [live.data]);
+  const page = live.data ?? null;
+  const loading = live.loading;
+  const err = shownErr ?? live.error;
+  const load = live.reload;
   useEffect(() => { saveFilters(store(), filters); }, [filters]);
   useEffect(() => { const t = document.title; document.title = "Lead tracker · Alcance"; return () => { document.title = t; }; }, []);
 

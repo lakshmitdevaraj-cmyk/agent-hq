@@ -5,7 +5,7 @@ import { Button, Select, SearchBox, StatusChip, PageHeader, makeLatest, type Sta
 import ReplyStatus from "@/components/tracker/ReplyStatus";
 import ReplyComposer from "@/components/inbox/ReplyComposer";
 import { call } from "@/lib/api";
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { timeAgo } from "@/lib/utils";
 import { DATE_OPTIONS, DEFAULT_FILTERS, STATUS_TABS, statusLabel, toRequest, type InboxAnswer, type InboxFilters, type InboxItem } from "@/lib/inbox";
 
@@ -42,29 +42,19 @@ function Tags({ r }: { r: InboxItem }) {
 export default function Inbox() {
   const [filters, setFiltersS] = useState<InboxFilters>(kept.filters);
   const [system, setSystemS] = useState(kept.system);
-  const [data, setData] = useState<InboxAnswer | null>(null);
-  const [campaigns, setCampaigns] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [shownErr, setErr] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const guard = useRef(makeLatest()).current;
 
   const setFilters = (f: InboxFilters) => { kept.filters = f; persist(); setFiltersS(f); };
   const setSystem = (v: boolean) => { kept.system = v; persist(); setSystemS(v); };
 
-  async function load() {
-    const isLatest = guard();
-    try {
-      const d = await call<InboxAnswer>("outreach.inbox.list", toRequest(filters, { system }));
-      if (!isLatest()) return;
-      setData(d); setErr(null);
-    } catch (e) { if (isLatest()) setErr(e instanceof Error ? e.message : "Failed to load"); }
-  }
-  usePolling(load, 30000, [filters, system]);
-  useEffect(() => {
-    call<Array<{ id: string; name: string }>>("outreach.campaign.list").then((l) => setCampaigns(Array.isArray(l) ? l : [])).catch(() => { /* the filter just stays empty */ });
-  }, []);
+  const live = useLive<InboxAnswer>(`inbox:${JSON.stringify([filters, system])}`, () => call<InboxAnswer>("outreach.inbox.list", toRequest(filters, { system })));
+  const data = live.data ?? null;
+  const load = live.reload;
+  const err = shownErr ?? live.error;
+  const campaigns = useLive<Array<{ id: string; name: string }>>("inbox-campaigns", async () => { const l = await call<Array<{ id: string; name: string }>>("outreach.campaign.list"); return Array.isArray(l) ? l : []; }).data ?? [];
 
   async function syncMissed() {
     setBusy(true); setErr(null); setSyncMsg(null);

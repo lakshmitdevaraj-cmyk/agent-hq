@@ -5,13 +5,13 @@
 //   outreach.runner.resume  {id}             the Resume button of a paused job
 import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
-import { enqueue, list, resume } from "./runnerjobs.ts";
+import { changeNumber, enqueue, list, resume } from "./runnerjobs.ts";
 import { RULES_VERSION } from "../messagerules.ts";
 import { startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
 
 type Row = Record<string, unknown>;
-export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status";
-export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status"];
+export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status" | "outreach.changes";
+export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status", "outreach.changes"];
 /** The kinds a runner can do (runner/kinds.ts). A new kind is added in both places. */
 export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts", "browser_check", "screenshot_cleanup", "write_email", "write_reply", "write_social"];
 export const MAX_WAITING_JOBS = 50;
@@ -53,6 +53,7 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
         and (payload->>'campaign_id' is null or ${cid}::text is null or payload->>'campaign_id' = ${cid}) order by created_at desc limit 1`;
       return { stale: n, job: job ?? null };
     }
+    case "outreach.changes": return { n: await changeNumber(q) }; // read only: the number a returning tab compares (migration 0028/0031)
     case "outreach.runner.resume": {
       const id = typeof p.id === "string" && UUID.test(p.id) ? p.id : fail(400, "id must be a job id", "bad_ids");
       await resume(q, id);

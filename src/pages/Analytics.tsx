@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { call } from "@/lib/api";
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { timeAgo } from "@/lib/utils";
 import { pct, weekLabel, splitRows, type Overview } from "@/lib/analytics";
 import { Button, DataTable, PageHeader, StatusChip, type Column } from "@/components/ui";
@@ -26,18 +26,11 @@ const nameCols = (first: string): Column<NameRow>[] => [
 ];
 
 export default function Analytics() {
-  const [data, setData] = useState<Overview | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  async function load() {
-    try {
-      setData(await call<Overview>("outreach.analytics.overview"));
-      setErr(null);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not load Analytics");
-    }
-  }
-  usePolling(load, 60000, []);
+  const live = useLive<Overview>("analytics", () => call<Overview>("outreach.analytics.overview"));
+  const data = live.data ?? null;
+  const err = live.error;
+  const load = live.reload;
+  const setErr = (_: string | null) => undefined; // the error clears when the next load answers
 
   if (!data) {
     return (

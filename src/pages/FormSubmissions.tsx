@@ -1,4 +1,4 @@
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Copy, ExternalLink, Inbox, RefreshCw } from "lucide-react";
@@ -13,33 +13,21 @@ const PAGE = 25;
 
 export default function FormSubmissions() {
   const { slug } = useParams();
-  const [form, setForm] = useState<FormConfig | null>(null);
-  const [submissions, setSubmissions] = useState<FormSubmission[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState(""); // run K: search what people wrote, and page the list
   const [page, setPage] = useState(0);
-  const [total, setTotal] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-
-  usePolling(() => { if (slug) void refresh(); }, 30000, [slug, q, page]);
-
-  async function refresh() {
-    if (!slug) return;
-    try {
-      const [forms, subs] = await Promise.all([
-        call<FormConfig[]>("form.list"),
-        call<{ rows: FormSubmission[]; total: number }>("form.submissions", { slug, search: q.trim() || undefined, limit: PAGE, offset: page * PAGE, with_total: true }),
-      ]);
-      const found = forms.find((f) => f.slug === slug);
-      setForm(found ?? null);
-      setSubmissions(subs.rows);
-      setTotal(subs.total);
-      setLoaded(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
-      setLoaded(true);
-    }
-  }
+  type Answer = { form: FormConfig | null; rows: FormSubmission[]; total: number };
+  const live = useLive<Answer>(`form:${slug}:${q.trim()}:${page}`, async () => {
+    const [forms, subs] = await Promise.all([
+      call<FormConfig[]>("form.list"),
+      call<{ rows: FormSubmission[]; total: number }>("form.submissions", { slug, search: q.trim() || undefined, limit: PAGE, offset: page * PAGE, with_total: true }),
+    ]);
+    return { form: forms.find((f) => f.slug === slug) ?? null, rows: subs.rows, total: subs.total };
+  });
+  const form = live.data?.form ?? null;
+  const submissions = live.data?.rows ?? [];
+  const total = live.data?.total ?? 0;
+  const loaded = !live.loading;
+  const error = live.error;
 
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
   const publicUrl = slug ? `${baseUrl}/form/${slug}` : "";

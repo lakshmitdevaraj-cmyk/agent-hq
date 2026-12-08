@@ -32,7 +32,7 @@ async function port() {
 }
 
 /** One tab with its own storage. `key` null = a browser that has never signed in. */
-async function tab(debugPort, { key, theme = "light", width = 1280 }) {
+async function tab(debugPort, { key, theme = "light", width = 1280, fake = false }) {
   const target = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -71,6 +71,25 @@ async function tab(debugPort, { key, theme = "light", width = 1280 }) {
       localStorage.setItem("alcance_theme", ${JSON.stringify(theme)});
       for (const [k, v] of Object.entries(${process.env.SHOTS_STORE || "{}"})) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); }`,
   });
+
+  // --calls: a fake clock for the page's long timers (intervals, timeouts of 5 s or more) and a switchable tab visibility, so ten minutes
+  // pass in a moment. Short timeouts (debounces, animations) stay real.
+  if (fake) await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    let off = 0, hidden = false, next = 1000000; const real = { st: window.setTimeout.bind(window), si: window.setInterval.bind(window), ct: window.clearTimeout.bind(window), ci: window.clearInterval.bind(window), now: Date.now.bind(Date) };
+    const timers = new Map(); const now = () => real.now() + off;
+    Date.now = now;
+    window.setInterval = (fn, ms = 0, ...a) => { const id = next++; timers.set(id, { fn, ms, at: now() + ms, every: true, a }); return id; };
+    window.setTimeout = (fn, ms = 0, ...a) => { if (ms < 5000) return real.st(fn, ms, ...a); const id = next++; timers.set(id, { fn, ms, at: now() + ms, every: false, a }); return id; };
+    window.clearInterval = (id) => { if (!timers.delete(id)) real.ci(id); };
+    window.clearTimeout = (id) => { if (!timers.delete(id)) real.ct(id); };
+    Object.defineProperty(document, "hidden", { get: () => hidden });
+    Object.defineProperty(document, "visibilityState", { get: () => (hidden ? "hidden" : "visible") });
+    window.__fake = {
+      timers: () => timers.size,
+      setHidden(h) { hidden = h; document.dispatchEvent(new Event("visibilitychange")); if (!h) window.dispatchEvent(new Event("focus")); },
+      async advance(ms) { const end = now() + ms; for (;;) { let due = null; for (const [id, t] of timers) if (t.at <= end && (!due || t.at < due[1].at)) due = [id, t]; if (!due) break; const [id, t] = due; off += Math.max(0, t.at - now()); if (t.every) t.at += t.ms; else timers.delete(id); try { t.fn(...t.a); } catch {} await new Promise((r) => real.st(r, 0)); } off += Math.max(0, end - now()); },
+    };
+  })()` });
 
   /** Waits until no data call has been open for 1.5 s; returns ms from `since` to the last answer. */
   async function settled(since) {
@@ -131,6 +150,52 @@ try {
       await t.shot(`keystep-wrong-key-${theme}`);
       t.close();
     }
+  } else if (rest[0] === "--calls") {
+    // Calls per page: on open, while idle for 10 minutes (fake clock), and when the tab is shown again after 10 minutes away.
+    const tally = (list) => { const m = {}; for (const a of list) m[a.action] = (m[a.action] ?? 0) + 1; return Object.entries(m).map(([k, v]) => `${k}${v > 1 ? "×" + v : ""}`).join(", ") || "none"; };
+    for (const spec of rest.slice(1)) {
+      const [name, path] = [spec.slice(0, spec.indexOf("=")), spec.slice(spec.indexOf("=") + 1)];
+      const t = await tab(debugPort, { key, fake: true });
+      await t.go(path);
+      for (let w = Date.now(); !t.log.api.length && Date.now() - w < 40_000;) await sleep(200); // a slow first load must not read as "0 calls"
+      await t.settled(Date.now());
+      if (!t.log.api.length) console.log(`  (no calls: page shows "${(await t.run('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 120)}")`);
+      const open = t.log.api.length, openList = t.log.api.slice();
+      const timers = await t.run(`window.__fake.timers()`);
+      await t.run(`window.__fake.advance(600000)`);
+      await sleep(2500);
+      const idle = t.log.api.length - open, idleList = t.log.api.slice(open);
+      const mark = t.log.api.length;
+      await t.run(`window.__fake.setHidden(true)`);
+      await t.run(`window.__fake.advance(600000)`);
+      await sleep(1500);
+      const hiddenCalls = t.log.api.length - mark;
+      const m2 = t.log.api.length;
+      await t.run(`window.__fake.setHidden(false)`);
+      await sleep(3000);
+      const back = t.log.api.slice(m2);
+      console.log(`${name}: open ${open} [${tally(openList)}]; long timers ${timers}; idle 10 min ${idle} [${tally(idleList)}]; away 10 min ${hiddenCalls}; tab shown again ${back.length} [${tally(back)}]; exceptions ${t.log.errors}`);
+      t.close();
+    }
+  } else if (rest[0] === "--nav") {
+    // F28: move between pages with the menu and back again. Prints the calls each move makes and whether the page already had its content 60 ms after the click.
+    const tally = (list) => { const m = {}; for (const a of list) m[a.action] = (m[a.action] ?? 0) + 1; return Object.entries(m).map(([k, v]) => `${k}${v > 1 ? "×" + v : ""}`).join(", ") || "none"; };
+    const t = await tab(debugPort, { key, fake: true });
+    const paths = rest.slice(1);
+    await t.go(paths[0]);
+    for (let w = Date.now(); !t.log.api.length && Date.now() - w < 40_000;) await sleep(200);
+    await t.settled(Date.now());
+    console.log(`open ${paths[0]}: ${t.log.api.length} call(s) [${tally(t.log.api)}]`);
+    for (const to of [...paths.slice(1), paths[0]]) {
+      const mark = t.log.api.length;
+      await t.run(`document.querySelector('a[href="${to}"]')?.click()`);
+      await sleep(60);
+      const early = await t.run(`document.body.innerText.length`);
+      const loadingText = await t.run(`/Loading/.test(document.body.innerText)`);
+      await t.settled(Date.now());
+      console.log(`  → ${to}: ${t.log.api.length - mark} call(s) [${tally(t.log.api.slice(mark))}]; 60 ms after the click: ${loadingText ? "still says Loading" : "content already there"}`);
+    }
+    t.close();
   } else if (rest[0] === "--search") {
     for (const theme of ["light", "dark"]) {
       const t = await tab(debugPort, { key, theme });

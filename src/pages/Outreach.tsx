@@ -22,6 +22,7 @@ import { call, resumeDueJobs } from "@/lib/api";
 import { Button, SearchBox, Select, StatusChip, makeLatest } from "@/components/ui";
 import { OUTREACH_FILTERS, OUTREACH_SORTS, outreachParams, outreachTiles, missingKeyText, type OutreachStatsIn } from "@/lib/today";
 import { timeAgo } from "@/lib/utils";
+import { useLive } from "@/lib/useLive";
 
 type Campaign = {
   id: string;
@@ -54,6 +55,8 @@ const STATUS_COLORS: Record<Campaign["status"], string> = {
   failed: "tag-bad",
 };
 
+let lastResumeCheck = 0;
+
 export default function Outreach() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -70,18 +73,36 @@ export default function Outreach() {
   const view = useRef({ q, filter, sort });
   view.current = { q, filter, sort };
 
-  // Jobs paused on Gemini's daily limit continue by themselves once the reset time has passed (checked when the dashboard opens).
-  useEffect(() => { void resumeDueJobs().catch(() => undefined); }, []);
-
-  // The key banner reads config.status once on load; searching and filtering reload only the list.
+  // Jobs paused on Gemini's daily limit continue by themselves once the reset time has passed (checked when the dashboard opens,
+  // at most once every 5 minutes, so moving between pages does not make a call each time).
   useEffect(() => {
-    void loadConfig();
-    void loadStats();
+    if (Date.now() - lastResumeCheck < 300_000) return;
+    lastResumeCheck = Date.now();
+    void resumeDueJobs().catch(() => undefined);
   }, []);
 
+  // One load for the whole page (campaign list, the eight tiles, the key banner), kept in memory for the next visit.
+  // A search or filter is a different key, so it loads its own list.
+  type Bundle = { list: Campaign[]; stats: OutreachStatsIn | null; config: ConfigStatus | null; configErr: string | null; plain: boolean };
+  const live = useLive<Bundle>(`outreach:${JSON.stringify({ q, filter, sort })}`, async () => {
+    const v = view.current;
+    const [list, stats, config] = await Promise.all([
+      call<Campaign[]>("outreach.campaign.list", outreachParams(v)),
+      call<OutreachStatsIn>("outreach.stats").catch(() => null), // a failure just leaves the tiles out
+      call<ConfigStatus>("config.status").then((c) => ({ c, e: null as string | null })).catch((e) => ({ c: null, e: e instanceof Error ? e.message : "Failed to load" })),
+    ]);
+    return { list, stats, config: config.c, configErr: config.e, plain: !v.q.trim() && !v.filter && v.sort === "newest" };
+  });
   useEffect(() => {
-    void loadList();
-  }, [q, filter, sort]);
+    const d = live.data;
+    if (!d) return;
+    setCampaigns(d.plain ? mergeRecent("campaign", d.list) : d.list);
+    setStats(d.stats);
+    setConfig(d.config);
+    setErr(d.configErr);
+    setLoaded(true);
+  }, [live.data]);
+  useEffect(() => { if (live.error) { setErr(live.error); setLoaded(true); } }, [live.error]);
 
   // Auto-pop onboarding once per browser if any outreach-relevant key is missing.
   // Mirrors the pattern Voice page uses: the feature that needs the key
@@ -100,40 +121,10 @@ export default function Outreach() {
     void loadList();
   }
 
-  // The eight tiles: one read-only call, not a list of every email. A failure just leaves the tiles out.
-  async function loadStats() {
-    try {
-      setStats(await call<OutreachStatsIn>("outreach.stats"));
-    } catch {
-      /* the campaign list below still works */
-    }
-  }
-
-  async function loadConfig() {
-    try {
-      setConfig(await call<ConfigStatus>("config.status"));
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load");
-    }
-  }
-
-  // Asks the server for the list with the current search, filter and sort. An answer that arrives late is ignored.
-  async function loadList() {
-    const isLatest = latest();
-    const v = view.current;
-    try {
-      const list = await call<Campaign[]>("outreach.campaign.list", outreachParams(v));
-      if (!isLatest()) return;
-      const plain = !v.q.trim() && !v.filter && v.sort === "newest";
-      setCampaigns(plain ? mergeRecent("campaign", list) : list);
-      setErr(null);
-    } catch (e) {
-      if (!isLatest()) return;
-      setErr(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      if (isLatest()) setLoaded(true);
-    }
-  }
+  // After her own action the page reloads its one bundle (the list, the tiles and the key banner come together).
+  const loadList = live.reload;
+  const loadStats = async () => undefined;
+  const loadConfig = async () => undefined;
 
   async function setArchived(c: Campaign, archive: boolean) {
     try {

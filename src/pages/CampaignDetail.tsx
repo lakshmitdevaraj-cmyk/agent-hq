@@ -40,7 +40,7 @@ import Modal, { FormField, PrimaryButton, TextInput, TextArea } from "@/componen
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { sendTodayText } from "@/lib/sendToday";
 import { call, callBackground, resumeJob } from "@/lib/api";
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
@@ -205,7 +205,14 @@ export default function CampaignDetail() {
   const [stepFilter, setStepFilter] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [openLeads, setOpenLeads] = useState<Set<string>>(new Set());
   const [emailGaps, setEmailGaps] = useState<number[]>([3, 8, 15]);
-  useEffect(() => { call<{ follow_up_gaps_email?: number[] }>("outreach.settings.get").then((r) => { if (Array.isArray(r.follow_up_gaps_email) && r.follow_up_gaps_email.length) setEmailGaps(r.follow_up_gaps_email); }).catch(() => undefined); }, []);
+  // Settings are read once for the whole page (and kept for the next visit): the follow-up gaps and "is a postal address set".
+  const settingsLive = useLive<{ follow_up_gaps_email?: number[]; postal_address?: string }>("settings", () => call("outreach.settings.get"));
+  useEffect(() => {
+    const r = settingsLive.data;
+    if (!r) return;
+    if (Array.isArray(r.follow_up_gaps_email) && r.follow_up_gaps_email.length) setEmailGaps(r.follow_up_gaps_email);
+    setNoPostal(!String(r.postal_address ?? "").trim());
+  }, [settingsLive.data]);
   const [localDone, setLocalDone] = useState<number | null>(null);
   const [leadMenu, setLeadMenu] = useState<string | null>(null);
   useEffect(() => {
@@ -221,11 +228,36 @@ export default function CampaignDetail() {
   // Drafts ticked for "Send selected" (overrides the batch size).
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  // Polling costs Netlify function calls, so it is slow, pauses while the tab is
-  // hidden (see usePolling), and there is a Refresh button for "now". It speeds
-  // up a little only while a drafting/finding job is running in another tab.
+  // No idle refreshing (F5, F6, F28): the page loads once, shows from memory when she comes back, and looks again only when the tab
+  // is shown again (one tiny change-number check) or she presses Refresh. A timer runs ONLY while a job is running, and stops with it.
   const jobRunning = campaign?.job?.status === "running";
-  usePolling(() => { if (id) void refresh(); }, jobRunning ? 10_000 : 30_000, [id, jobRunning]);
+  const searching = campaign?.status === "searching";
+  const live = useLive<{ c: Campaign; ls: Lead[]; es: EmailRow[]; rs: Reply[] }>(`campaign:${id}`, async () => {
+    const [c, ls, es, rs] = await Promise.all([
+      // A campaign created seconds ago may not be readable yet: fall back to what create returned.
+      call<Campaign>("outreach.campaign.get", { id }).catch((e) => {
+        const fresh = recentlyCreated<Campaign>("campaign", id as string);
+        if (fresh) return fresh;
+        throw e;
+      }),
+      call<Lead[]>("outreach.leads.list", { campaign_id: id }),
+      call<EmailRow[]>("outreach.emails.list", { campaign_id: id }),
+      call<Reply[]>("outreach.replies.list", { campaign_id: id, limit: 20 }),
+    ]);
+    return { c, ls, es, rs };
+  }, jobRunning || searching ? (searching ? 8_000 : 10_000) : null);
+  useEffect(() => {
+    const d = live.data;
+    if (!d || !id) return;
+    setCampaign(withPending(d.c));
+    setLeads(applyExcluded(mergeRecent("lead", d.ls, (l) => l.campaign_id === id)));
+    // A stray entry (a plain string, a row without an id) is dropped here so it can never crash the page.
+    setEmails(mergeRecent("email", d.es.filter((x) => x && typeof x === "object" && typeof (x as EmailRow).id === "string"), (e) => e.campaign_id === id));
+    setReplies(d.rs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live.data]);
+  useEffect(() => { if (live.error) setErr(live.error); }, [live.error]);
+  const refresh = live.reload;
 
   // Paused on Gemini's daily limit: once the reset time has passed, carry on by ourselves (once per pause).
   const resumedFor = useRef<string | null>(null);
@@ -244,47 +276,17 @@ export default function CampaignDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, campaign?.job?.status, campaign?.job?.resume_at]);
 
-  // Sync: while a scrape runs it imports the leads when Apify finishes (every
-  // 8s); otherwise, once a minute, it refreshes sent-email statuses from
-  // AgentMail so a missed webhook cannot leave "sent" showing for days.
-  const searching = campaign?.status === "searching";
-  usePolling(
-    async () => {
-      if (!id) return;
-      try {
-        const result = await call<{ changed: boolean; status_refresh?: { updated: number } | null }>("outreach.campaign.sync", { id });
-        if (result.changed || (result.status_refresh?.updated ?? 0) > 0) await refresh();
-      } catch {
-        // Quiet — the regular refresh surfaces persistent errors.
-      }
-    },
-    searching ? 8000 : 60_000,
-    [id, searching],
-  );
-
-  async function refresh() {
-    if (!id) return;
-    try {
-      const [c, ls, es, rs] = await Promise.all([
-        // A campaign created seconds ago may not be readable yet: fall back to what create returned.
-        call<Campaign>("outreach.campaign.get", { id }).catch((e) => {
-          const fresh = recentlyCreated<Campaign>("campaign", id);
-          if (fresh) return fresh;
-          throw e;
-        }),
-        call<Lead[]>("outreach.leads.list", { campaign_id: id }),
-        call<EmailRow[]>("outreach.emails.list", { campaign_id: id }),
-        call<Reply[]>("outreach.replies.list", { campaign_id: id, limit: 20 }),
-      ]);
-      setCampaign(withPending(c));
-      setLeads(applyExcluded(mergeRecent("lead", ls, (l) => l.campaign_id === id)));
-      // A stray entry (a plain string, a row without an id) is dropped here so it can never crash the page.
-      setEmails(mergeRecent("email", es.filter((x) => x && typeof x === "object" && typeof (x as EmailRow).id === "string"), (e) => e.campaign_id === id));
-      setReplies(rs);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load");
-    }
-  }
+  // While a scrape runs (only then) the page asks the server to import the leads when Apify finishes, every 8 s, and stops when it ends.
+  // The once-a-minute AgentMail status sync is gone: webhooks do that; Refresh now and "Check AgentMail for missed replies" stay.
+  useEffect(() => {
+    if (!id || !searching) return;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      void call<{ changed: boolean }>("outreach.campaign.sync", { id }).then((r) => { if (r.changed) void refresh(); }).catch(() => undefined);
+    }, 8000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, searching]);
 
   // After a rules change this page re-checks its stale drafts by itself (one recheck_drafts job, never twice), shows the count while it runs, then reloads.
   const [recheck, setRecheck] = useState<RecheckState>({ phase: "idle", total: 0, done: 0 });
@@ -397,7 +399,6 @@ export default function CampaignDetail() {
 
   // Sending stays possible without a postal address, but every confirm box says so.
   const [noPostal, setNoPostal] = useState(false);
-  useEffect(() => { call<{ postal_address: string }>("outreach.settings.get").then((r) => setNoPostal(!r.postal_address.trim())).catch(() => undefined); }, []);
   const postalWarn = noPostal ? "\n\nNo postal address in the footer. US law (CAN-SPAM) requires one for commercial email." : "";
 
   async function runSend(params: Record<string, unknown>, limit: number) {

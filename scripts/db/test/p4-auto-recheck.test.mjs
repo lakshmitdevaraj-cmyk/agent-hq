@@ -17,6 +17,15 @@ describe("auto re-check on page open", () => {
     assert.deepEqual(t.log, ["outreach.emails.recheck_status"]);
     assert.equal(t.done, 0);
   });
+  test("nothing stale: the same campaign is not asked again for 10 minutes (moving between pages makes no call), then it is", async () => {
+    let t = 0;
+    const a = mk((x) => ({ stale: 0, job: null }));
+    const o = a.o({ campaignId: "same-look", now: () => t });
+    await M.autoRecheck(o); await M.autoRecheck(o);
+    assert.equal(a.log.length, 1);
+    t = M.LOOK_EVERY_MS + 1; await M.autoRecheck(o);
+    assert.equal(a.log.length, 2);
+  });
   test("12 stale: adds ONE recheck_drafts job, shows progress, reloads the list when done", async () => {
     let polls = 0, enqueued = null;
     const t = mk((a, p) => {

@@ -4,6 +4,7 @@ import GlassCard from "@/components/GlassCard";
 import { Button, DataTable, Input, PopUp, Select, type Column } from "@/components/ui";
 import { ShowKeyOnce } from "@/components/settings/MasterKey";
 import { call } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 import { copyToClipboard } from "@/lib/utils";
 import {
   DEFAULT_SCOPE, SCOPES, dateText, eventSummary, lastUsedText, masterKeyCopy, scopeHelp, scopeLabel, sessionStatus,
@@ -14,22 +15,9 @@ const say = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 /** One card that loads on its own. A failure shows here only, with a Retry button. */
 function useCard<T>(action: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await call<T>(action));
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(say(e, "Something went wrong."));
-    } finally {
-      setLoading(false);
-    }
-  }, [action]);
-  useEffect(() => { void load(); }, [load]);
-  return { data, loadError, loading, load };
+  const live = useLive<T>(`card:${action}`, () => call<T>(action));
+  const loadError = live.error ? say(new Error(live.error), "Something went wrong.") : null;
+  return { data: (live.data ?? null) as T | null, loadError, loading: live.loading, load: live.reload };
 }
 
 function Card({ title, subtitle, loadError, loading, onRetry, children }: { title: string; subtitle: string; loadError?: string | null; loading?: boolean; onRetry?: () => void; children?: ReactNode }) {

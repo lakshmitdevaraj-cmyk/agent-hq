@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import GlassCard from "@/components/GlassCard";
 import { Button, Input, PageHeader, Select } from "@/components/ui";
 import { call } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 import {
   WEEKDAYS, blackoutProblem, blackoutRequest, diffProfile, footerPreview, plainDay, plainRange, rowsToZones, toggleDay, windowProblem, zoneRows,
   type Blackout, type Profile, type ZoneRow,
@@ -205,16 +206,10 @@ export default function CountryProfiles() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [pick, setPick] = useState("");
 
-  const reload = useCallback(async () => {
-    try {
-      const r = await call<{ countries: Country[] }>("outreach.country.list");
-      setCountries(r.countries);
-      setLoadErr(null);
-    } catch (e) {
-      setLoadErr(errText(e));
-    }
-  }, []);
-  useEffect(() => { void reload(); }, [reload]);
+  const live = useLive<{ countries: Country[] }>("countries", () => call<{ countries: Country[] }>("outreach.country.list"));
+  useEffect(() => { if (live.data) { setCountries(live.data.countries); setLoadErr(null); } }, [live.data]);
+  useEffect(() => { if (live.error) setLoadErr(live.error); }, [live.error]);
+  const reload = live.reload;
 
   const shown = countries?.find((c) => c.code === pick) ?? countries?.[0] ?? null;
 

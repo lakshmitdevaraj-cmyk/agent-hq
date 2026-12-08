@@ -6,26 +6,18 @@ import GlassCard from "@/components/GlassCard";
 import NewFormModal from "@/components/NewFormModal";
 import SkillViewerModal from "@/components/SkillViewerModal";
 import { call } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 import { copyToClipboard } from "@/lib/utils";
 import type { FormConfig } from "@/lib/types";
 import formsSkillMd from "../../skills/mission-control-forms.md?raw";
 
 export default function Forms() {
-  const [forms, setForms] = useState<FormConfig[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const live = useLive<FormConfig[]>("forms", () => call<FormConfig[]>("form.list"));
+  const forms = live.data ?? [];
+  const loaded = !live.loading;
+  const setForms = (u: (p: FormConfig[]) => FormConfig[]) => live.setData((p) => u(p ?? []));
   const [modalOpen, setModalOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
-
-  useEffect(() => {
-    void refresh();
-  }, []);
-
-  async function refresh() {
-    // Run K: the Pages screens are gone (page.list answers 410), so the form list is all this page asks for.
-    const [formsRes] = await Promise.allSettled([call<FormConfig[]>("form.list")]);
-    if (formsRes.status === "fulfilled") setForms(formsRes.value);
-    setLoaded(true);
-  }
 
   const showEmpty = loaded && forms.length === 0;
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";

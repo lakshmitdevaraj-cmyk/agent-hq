@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Loader2, RefreshCw, AlertCircle, CalendarClock } from "lucide-react";
 import { Button, Input, SearchBox, StatusChip, PageHeader, type Status } from "@/components/ui";
 import { call } from "@/lib/api";
+import { useLive } from "@/lib/useLive";
 import { sendTodayText } from "@/lib/sendToday";
 import { matchesFollowUp, isCheckBack, countRows, tabLabel, dueNowLabel, comingUpLabel, lateLine } from "@/lib/followups";
 
@@ -36,8 +37,10 @@ const kept: { tab: "email" | "social"; scope: "due" | "week"; ticked: Set<string
 const persist = () => { try { sessionStorage.setItem("followups-state", JSON.stringify({ tab: kept.tab, scope: kept.scope, ticked: [...kept.ticked], scroll: kept.scroll, search: kept.search })); } catch { /* fine without it */ } };
 
 export default function FollowUps() {
-  const [data, setData] = useState<Listing | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const liveList = useLive<Listing>("followups", () => call<Listing>("followups.list"));
+  const data = liveList.data ?? null;
+  const [shownErr, setErr] = useState<string | null>(null);
+  const err = shownErr ?? liveList.error;
   const [tab, setTabS] = useState(kept.tab);
   const [scope, setScopeS] = useState(kept.scope);
   const [search, setSearchS] = useState(kept.search);
@@ -57,16 +60,14 @@ export default function FollowUps() {
   const setSearch = (q: string) => { kept.search = q; persist(); setSearchS(q); };
   const setTick = (next: Set<string>) => { kept.ticked = next; persist(); setTicked(next); };
 
-  async function load() {
-    try {
-      const d = await call<Listing>("followups.list");
-      setData(d);
-      if (!sentOn) setSentOn(d.today);
-      setErr(null);
-      if (!loaded.current) { loaded.current = true; setTimeout(() => window.scrollTo(0, kept.scroll), 0); }
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not load"); }
-  }
-  useEffect(() => { void load(); const onScroll = () => { kept.scroll = window.scrollY; }; window.addEventListener("scroll", onScroll); return () => { window.removeEventListener("scroll", onScroll); persist(); }; }, []);
+  const load = liveList.reload;
+  useEffect(() => {
+    if (!data) return;
+    setSentOn((v) => v || data.today);
+    setErr(null);
+    if (!loaded.current) { loaded.current = true; setTimeout(() => window.scrollTo(0, kept.scroll), 0); }
+  }, [data]);
+  useEffect(() => { const onScroll = () => { kept.scroll = window.scrollY; }; window.addEventListener("scroll", onScroll); return () => { window.removeEventListener("scroll", onScroll); persist(); }; }, []);
 
   const rows = useMemo(() => {
     const inTab = (data?.rows ?? []).filter((r) => (tab === "email" ? r.channel === "email" : r.channel !== "email"));
