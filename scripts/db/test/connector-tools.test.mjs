@@ -4,6 +4,7 @@
 // entry per call, with no bodies or addresses; on Blobs the connector answers 503. Network refused. All data is made up.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { STATS } from "../equiv/new-path.mjs";
 import { CID, DAY, ctxFor, masterKey, rpc, seed, send, signIn, tool } from "../equiv/connector-fixture.mjs";
 
 let n, mod, loadError, realFetch;
@@ -94,16 +95,20 @@ describe("/mcp", () => {
 });
 
 describe("read tools", () => {
-  test("each read tool answers within 10 seconds and writes nothing but its History entry", () => withConn(async (t, ctx, token) => {
+  test("each read tool sends a bounded number of statements (and does not hang) and writes nothing but its History entry", () => withConn(async (t, ctx, token) => {
     const args = { today: {}, plan_send: { date: DAY, campaign_id: CID }, replies_since: { since: "2026-01-01T00:00:00Z" }, sent_list: { limit: 5 }, due_follow_ups: { channel: "email" },
       search_leads: { text: "Made-up Plumbing" }, get_lead: { lead_id: "p2b-a" }, weekly_report: {}, health: {} };
     for (const name of READ_TOOLS) {
-      const t0 = performance.now();
+      const t0 = performance.now(), s0 = STATS.statements;
       const r = await tool(mod, ctx, token, name, args[name]);
-      const ms = Math.round(performance.now() - t0);
-      timings.push(`${name} ${ms} ms`);
+      const ms = Math.round(performance.now() - t0), stmts = STATS.statements - s0;
+      timings.push(`${name} ${ms} ms, ${stmts} statements`);
       assert.ok(!r.isError, `${name}: ${JSON.stringify(r.data).slice(0, 160)}`);
-      assert.ok(ms < 10_000, `${name} under 10 s`);
+      // P4 part G: the old limit was 10 s of wall clock, which measured the link and the other 21 files in the settings lane, not the tool
+      // (due_follow_ups alone is about 4 s from here and passed or failed with the load). What the tool controls is how many statements it
+      // sends (each costs a round trip, about 0.45 s from here): bound that, and keep a wide wall-clock net for a real hang.
+      assert.ok(stmts <= 20, `${name} sent ${stmts} statements (limit 20; the most today is 13)`);
+      assert.ok(ms < 60_000, `${name} under 60 s`);
     }
   }));
 

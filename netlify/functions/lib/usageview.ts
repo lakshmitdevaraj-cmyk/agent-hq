@@ -12,16 +12,18 @@ export type ServiceDef = {
   /** Shown when no limit is saved (the plan's published limit, to be confirmed by Lakshmi), or null. */
   defaultLimit?: number | null;
   note?: string;
+  /** A second row over another service's counts (AgentMail: 100 a day and 3,000 a month, both from the one count). */
+  countsAs?: string;
 };
 export const SERVICES: ServiceDef[] = [
-  { key: "apify", label: "Apify", period: "month", unit: "runs", source: "counted", url: "https://console.apify.com/billing", note: "Counts the runs we start. Spend is on the Apify billing page." },
+  { key: "apify", label: "Apify", period: "month", unit: "runs", source: "counted", url: "https://console.apify.com/billing", note: "Apify's own spend this month is read free from Apify. If that read fails, this counts the runs we start." },
   { key: "neon", label: "Neon", period: "month", unit: "compute hours", source: "site", url: "https://console.neon.tech", note: "No free usage read on this plan." },
   { key: "gemini", label: "Gemini", period: "day", unit: "calls", source: "counted", url: "https://aistudio.google.com/usage", note: "Counts our calls. Resets at midnight Pacific (1:30 pm IST in winter, 12:30 pm in summer)." },
   { key: "netlify", label: "Netlify", period: "month", unit: "credits", source: "site", url: "https://app.netlify.com", note: "Netlify's usage numbers are not in a documented API." },
-  { key: "agentmail", label: "AgentMail", period: "day", unit: "emails", source: "counted", url: "https://console.agentmail.to", defaultLimit: 100, note: "Counts the emails we send. 100 a day is the Free plan's published limit: change it if your plan differs." },
+  { key: "agentmail", label: "AgentMail (a day)", period: "day", unit: "emails", source: "counted", url: "https://console.agentmail.to", defaultLimit: 100, note: "Counts the emails we send. 100 a day is the Free plan's limit." },
+  { key: "agentmail_month", label: "AgentMail (a month)", period: "month", unit: "emails", source: "counted", countsAs: "agentmail", url: "https://console.agentmail.to", defaultLimit: 3000, note: "The same count over the billing month. 3,000 a month is the Free plan's limit." },
   { key: "instabox", label: "InstaBox", period: "month", unit: "hours", source: "site", url: "https://instabox.sh", note: "No usage read found." },
   { key: "github", label: "GitHub Actions", period: "month", unit: "minutes", source: "site", url: "https://github.com/settings/billing", note: "Needs a user-scope token we do not hold." },
-  { key: "deepseek", label: "DeepSeek", period: "month", unit: "calls", source: "counted", url: "https://platform.deepseek.com/usage", note: "Counts our calls. The balance is on the DeepSeek page." },
 ];
 
 export type Limits = Record<string, { limit?: number | null; billing_day?: number | null } | undefined>;
@@ -65,18 +67,25 @@ export function resetOf(def: ServiceDef, now: Date, billingDay: number): { on: s
   return { on: next, note: `Billing month starts on day ${Math.min(28, Math.max(1, Math.trunc(billingDay || 1)))}` };
 }
 
-export function usageRows(counts: Counts, limits: Limits, now: Date = new Date(), defs: ServiceDef[] = SERVICES): UsageRow[] {
+/** A number read from the service itself (free read), in place of our own count. */
+export type Reads = Record<string, { used: number; limit: number | null; unit: string; ends_on?: string | null } | undefined>;
+
+export function usageRows(counts: Counts, limits: Limits, now: Date = new Date(), defs: ServiceDef[] = SERVICES, reads: Reads = {}): UsageRow[] {
   return defs.map((def) => {
     const l = limits[def.key] ?? {};
     const own = typeof l.limit === "number" && l.limit > 0 ? l.limit : null;
     const limit = own ?? (def.defaultLimit ?? null);
-    const c = counts[def.key];
-    const used = def.source === "counted" ? (c ? (def.period === "day" ? c.today : c.month) : 0) : null;
-    const reset = resetOf(def, now, Number(l.billing_day) || 1);
+    const c = counts[def.countsAs ?? def.key];
+    const read = reads[def.key];
+    const used = read ? read.used : def.source === "counted" ? (c ? (def.period === "day" ? c.today : c.month) : 0) : null;
+    const reset = resetOf(def, now, Number(l.billing_day) || (def.countsAs ? Number(limits[def.countsAs]?.billing_day) || 1 : 1));
+    // A read gives the plan's own limit; a limit saved in Settings still wins.
+    const lim = read ? (own ?? read.limit) : limit;
     return {
-      key: def.key, label: def.label, unit: def.unit, period: def.period, source: def.source,
-      used, limit, limit_is_default: own == null && def.defaultLimit != null, percent: used != null && limit ? Math.min(100, (used / limit) * 100) : null,
-      level: levelOf(used, limit), resets_on: reset.on, resets_note: reset.note, url: def.url, link_text: def.source === "site" ? "check on the site" : null, note: def.note ?? "",
+      key: def.key, label: def.label, unit: read ? read.unit : def.unit, period: def.period, source: def.source,
+      used, limit: lim, limit_is_default: !read && own == null && def.defaultLimit != null, percent: used != null && lim ? Math.min(100, (used / lim) * 100) : null,
+      level: levelOf(used, lim), resets_on: read?.ends_on ?? reset.on, resets_note: read ? "Read from the service" : reset.note, url: def.url, link_text: def.source === "site" ? "check on the site" : null,
+      note: read ? "Read free from the service itself." : def.note ?? "",
     };
   });
 }

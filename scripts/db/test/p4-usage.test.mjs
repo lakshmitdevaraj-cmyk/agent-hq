@@ -24,7 +24,7 @@ describe("F4 the day of a count is the service's own day", () => {
   });
   test("the others use UTC (midnight UTC is 5:30 am IST); summer time moves Gemini's reset to 12:30 pm IST", () => {
     need();
-    for (const s of ["apify", "agentmail", "deepseek", "neon"]) {
+    for (const s of ["apify", "agentmail", "neon"]) {
       assert.equal(us.usageDay(s, IST(5, 29)), "2026-12-07", s);
       assert.equal(us.usageDay(s, IST(5, 31)), "2026-12-08", s);
     }

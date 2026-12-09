@@ -24,9 +24,11 @@ export async function analyticsSummary(q: Q): Promise<Row> {
         count(*) filter (where coalesce(e.status, '') not in ('', 'drafted'))::int as sent,
         count(*) filter (where e.status in ('delivered', 'clicked', 'replied'))::int as delivered,
         count(*) filter (where e.status = 'clicked' or coalesce(e.click_count, 0) > 0)::int as clicked,
-        count(*) filter (where e.status = 'replied' and not (
-          exists (select 1 from replies r where r.original_email_id = e.id and r.campaign_id = e.campaign_id and r.kind = 'test')
-          and not exists (select 1 from replies r where r.original_email_id = e.id and r.campaign_id = e.campaign_id and r.kind is distinct from 'test')
+        -- P4 part G: one definition of "replied" everywhere (the Replies tile, the step table, this column): an email marked replied counts when a
+        -- person answered it, or it has no reply row at all (an old import). Tests, system messages and bounce reports do not make it replied.
+        count(*) filter (where e.status = 'replied' and (
+          not exists (select 1 from replies x where x.original_email_id = e.id)
+          or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test)
         ))::int as replied,
         count(*) filter (where e.status in ('bounced', 'complained', 'failed'))::int as bounced
       from emails e group by e.campaign_id
@@ -78,7 +80,7 @@ const num = (v: unknown): number => Number(v ?? 0);
 export async function analyticsOverview(q: Q): Promise<Row> {
   const [[r], summary] = await Promise.all([q`
     with e as (
-      select e.id, e.campaign_id, coalesce(e.step, 1) as step, e.status, e.sent_at, e.bounce_type, e.bounce_sub_type, e.bounce_code,
+      select e.id, e.campaign_id, e.lead_id, e.sent_at as sent_on, coalesce(e.step, 1) as step, e.status, e.sent_at, e.bounce_type, e.bounce_sub_type, e.bounce_code,
         -- F3: answered by a person, the same rule as the Replies tile (rep): an email marked replied counts when it has a person's reply, or no reply row at all
         -- (an old import); one whose only replies are tests, system messages or a bounce report does not.
         (e.status = 'replied' and (
@@ -86,9 +88,17 @@ export async function analyticsOverview(q: Q): Promise<Row> {
           or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test))) as answered
       from emails e where coalesce(e.status, '') not in ('', 'drafted')
     ),
+    -- P4 part G: one row per ANSWERED email (the step table's rule), so the tile, the split, the campaign column and the weeks agree with it.
+    -- r mimics a reply row for leadStatusSql: opt_out is true when any reply to the email was an opt-out; the time is the first person reply, else the send time.
     rep as (
       select r.campaign_id, r.received_at, ${leadStatusSql(q)} as st
-      from replies r left join leads l on l.id = r.lead_id where r.kind = 'person' and not r.is_test
+      from (
+        select e.campaign_id, e.lead_id,
+               coalesce(min(x.received_at) filter (where x.kind = 'person' and not x.is_test), e.sent_on) as received_at,
+               coalesce(bool_or(x.opt_out) filter (where x.kind = 'person' and not x.is_test), false) as opt_out
+        from e left join replies x on x.original_email_id = e.id
+        where e.answered group by e.id, e.campaign_id, e.lead_id, e.sent_on
+      ) r left join leads l on l.id = r.lead_id
     ),
     e_by as (select campaign_id, count(*)::int as sent, count(*) filter (where status = 'bounced')::int as bounced from e group by campaign_id),
     rep_by as (select campaign_id, count(*)::int as replied from rep group by campaign_id),

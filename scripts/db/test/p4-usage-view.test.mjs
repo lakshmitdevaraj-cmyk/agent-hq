@@ -7,11 +7,11 @@ const NOW = new Date("2026-12-08T10:00:00Z"); // 15:30 IST, 02:00 Pacific on 8 D
 const row = (rows, k) => rows.find((r) => r.key === k);
 
 describe("F4 usage card rows", () => {
-  test("one row for each of the eight services, in the list order; Retell would be one more entry", () => {
+  test("one row for each service (DeepSeek is not used, AgentMail has a day row and a month row), in the list order; Retell would be one more entry", () => {
     const rows = uv.usageRows({}, {}, NOW);
-    assert.deepEqual(rows.map((r) => r.key), ["apify", "neon", "gemini", "netlify", "agentmail", "instabox", "github", "deepseek"]);
+    assert.deepEqual(rows.map((r) => r.key), ["apify", "neon", "gemini", "netlify", "agentmail", "agentmail_month", "instabox", "github"]);
     const more = uv.usageRows({}, {}, NOW, [...uv.SERVICES, { key: "retell", label: "Retell", period: "month", unit: "minutes", source: "counted", url: "https://retellai.com" }]);
-    assert.equal(more.length, 9); assert.equal(row(more, "retell").used, 0);
+    assert.equal(more.length, 9); assert.ok(!rows.some((r) => r.key === "deepseek")); assert.equal(row(more, "retell").used, 0);
   });
   test("the bar is amber from 80 % and red from 95 %, nothing below; no limit gives no colour", () => {
     assert.equal(uv.levelOf(79, 100), "ok"); assert.equal(uv.levelOf(80, 100), "amber"); assert.equal(uv.levelOf(94, 100), "amber");
@@ -47,5 +47,20 @@ describe("F4 usage card rows", () => {
     assert.deepEqual([r.limit, r.limit_is_default], [100, true]);
     const own = row(uv.usageRows({}, { agentmail: { limit: 1000 } }, NOW), "agentmail");
     assert.deepEqual([own.limit, own.limit_is_default], [1000, false]);
+  });
+  test("AgentMail also shows 3,000 a month, from the same count over the billing month", () => {
+    const rows = uv.usageRows({ agentmail: { today: 12, month: 420, bytes_today: 0 } }, {}, NOW);
+    const d = row(rows, "agentmail"), m = row(rows, "agentmail_month");
+    assert.deepEqual([d.used, d.limit, m.used, m.limit, m.limit_is_default], [12, 100, 420, 3000, true]);
+    assert.equal(m.period, "month");
+  });
+  test("Apify: a free read from Apify (USD used and its monthly cap) replaces our run count; a limit saved in Settings still wins; no read = our count", () => {
+    const reads = { apify: { used: 3.5, limit: 5, unit: "USD this month", ends_on: "2026-12-20" } };
+    const a = row(uv.usageRows({ apify: { today: 1, month: 9, bytes_today: 0 } }, {}, NOW, uv.SERVICES, reads), "apify");
+    assert.deepEqual([a.used, a.limit, a.unit, a.resets_on, a.level], [3.5, 5, "USD this month", "2026-12-20", "ok"]);
+    const own = row(uv.usageRows({}, { apify: { limit: 3.6 } }, NOW, uv.SERVICES, reads), "apify");
+    assert.equal(own.limit, 3.6); assert.equal(own.level, "red");
+    const none = row(uv.usageRows({ apify: { today: 1, month: 9, bytes_today: 0 } }, {}, NOW), "apify");
+    assert.deepEqual([none.used, none.unit], [9, "runs"]);
   });
 });

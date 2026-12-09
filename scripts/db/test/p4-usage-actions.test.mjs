@@ -22,7 +22,7 @@ describe("F4 usage actions", () => {
     assert.equal(ac.actionClass("outreach.usage.set_limit"), "master");
     assert.ok(ra.RUNNER_ACTIONS.includes("outreach.usage.read") && ra.RUNNER_ACTIONS.includes("outreach.usage.set_limit"));
   });
-  test("read: today's count on each service's own day, the billing month's count, eight rows, and no outside call", async () => {
+  test("read: today's count on each service's own day, the billing month's count, eight rows, and no outside call without an Apify key", async () => {
     await n.callWrite(async (tx) => {
       await tx`delete from usage_counts`; // this transaction only (rolled back): the made-up counts below are all that exists
       await add(tx, "gemini", "2026-12-07", 4); await add(tx, "gemini", "2026-12-08", 10); await add(tx, "gemini", "2026-12-08", 5);
@@ -31,12 +31,41 @@ describe("F4 usage actions", () => {
       await set(tx, { service: "apify", limit: 20, billing_day: 15 });
       const r = await read(tx);
       const row = (k) => r.rows.find((x) => x.key === k);
-      assert.equal(r.rows.length, 8);
+      assert.equal(r.rows.length, 8); assert.ok(!r.rows.some((x) => x.key === "deepseek"));
       assert.deepEqual([row("gemini").used, row("gemini").limit, row("gemini").level], [15, 12, "red"], "Gemini's 8 Dec (Pacific) day only");
       assert.equal(row("apify").used, 5, "billing month 15 Nov to 14 Dec: 3 + 2, not the 50 of 31 Oct");
       assert.equal(row("apify").resets_on, "2026-12-15");
       assert.equal(row("neon").link_text, "check on the site");
       assert.equal(fetched.length, 0, "reading usage calls no outside service");
+    });
+  });
+  test("Apify read: with a key the card shows Apify's own USD used and cap (one GET, token in a header, never in the URL); a failed read falls back to our count", async () => {
+    await n.callWrite(async (tx) => {
+      await tx`delete from usage_counts`;
+      await add(tx, "apify", "2026-12-02", 2);
+      const seen = [];
+      const body = { data: { monthlyUsageCycle: { startAt: "2026-11-20T00:00:00.000Z", endAt: "2026-12-20T23:59:59.999Z" }, limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: 1.25 } } };
+      const good = async (u, init) => { seen.push([String(u), init]); return new Response(JSON.stringify(body), { status: 200 }); };
+      const key = "TEST-ONLY-not-an-apify-key-1";
+      const was = (await tx`select data from service_config where service = 'apify'`)[0];
+      await tx`delete from service_config where service = 'apify'`;
+      // no key saved: no call at all, our own run count
+      let r = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: good });
+      assert.equal(seen.length, 0); assert.equal(r.rows.find((x) => x.key === "apify").unit, "runs");
+      await tx`insert into service_config (service, updated_at, data) values ('apify', now(), ${tx.json({ key })})`;
+      r = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: good });
+      const a = r.rows.find((x) => x.key === "apify");
+      assert.deepEqual([a.used, a.limit, a.unit, a.resets_on], [1.25, 5, "USD this month", "2026-12-20"]);
+      assert.equal(seen.length, 1); assert.equal(seen[0][0], "https://api.apify.com/v2/users/me/limits");
+      assert.ok(!seen[0][0].includes(key), "the token is not in the URL"); assert.equal(seen[0][1].headers.Authorization, `Bearer ${key}`);
+      assert.equal(String(seen[0][1].method ?? "GET").toUpperCase(), "GET");
+      for (const bad of [async () => new Response("no", { status: 401 }), async () => { throw new Error("down"); }, async () => new Response("{}", { status: 200 }), async () => new Response(JSON.stringify({ data: { limits: {}, current: {} } }), { status: 200 })]) {
+        const f = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: bad });
+        const x = f.rows.find((y) => y.key === "apify");
+        assert.deepEqual([x.used, x.unit], [2, "runs"], "a failed or odd read never breaks the card");
+        assert.ok(!JSON.stringify(f).includes(key), "the token is never in the answer");
+      }
+      void was;
     });
   });
   test("set_limit: saves a limit and a billing day, clears with null, refuses unknown services and bad numbers", async () => {
@@ -46,6 +75,8 @@ describe("F4 usage actions", () => {
       await set(tx, { service: "agentmail", limit: null });
       const a = (await read(tx)).rows.find((x) => x.key === "agentmail");
       assert.deepEqual([a.limit, a.limit_is_default], [100, true], "back to the published Free default");
+      await set(tx, { service: "agentmail_month", limit: 2500 });
+      assert.equal((await read(tx)).rows.find((x) => x.key === "agentmail_month").limit, 2500);
       for (const bad of [{ service: "nosuch", limit: 1 }, { service: "gemini", limit: -1 }, { service: "gemini", limit: "many" }, { service: "apify", billing_day: 0 }, { service: "apify", billing_day: 29 }, {}]) {
         await assert.rejects(set(tx, bad), (e) => e.status === 400, JSON.stringify(bad));
       }

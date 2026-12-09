@@ -8,7 +8,7 @@ import type { Q } from "./leads.ts";
 import { changeNumber, enqueue, list, resume } from "./runnerjobs.ts";
 import { RULES_VERSION } from "../messagerules.ts";
 import { startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
-import { cycleOf, SERVICES, usageRows, type Counts, type Limits } from "../usageview.ts";
+import { cycleOf, SERVICES, usageRows, type Counts, type Limits, type Reads } from "../usageview.ts";
 import { usageDay } from "../usage.ts";
 
 type Row = Record<string, unknown>;
@@ -23,6 +23,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const WAKE_WAIT_MS = 8000;
 
 const fail = (status: number, message: string, code?: string): never => { throw new CampaignError(status, message, code ? { code } : undefined); };
+
+/** Apify's own numbers: one free GET (the token in a header, never in the URL). Any failure or odd answer is null: the card then shows our own run count. */
+async function readApify(q: Q, f: typeof fetch): Promise<Reads["apify"] | null> {
+  try {
+    const [k] = await q`select data->>'key' as key from service_config where service = 'apify'`;
+    if (!k?.key) return null;
+    const r = await f("https://api.apify.com/v2/users/me/limits", { method: "GET", headers: { Authorization: `Bearer ${k.key}` }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const d = ((await r.json()) as { data?: { limits?: { maxMonthlyUsageUsd?: unknown }; current?: { monthlyUsageUsd?: unknown }; monthlyUsageCycle?: { endAt?: unknown } } })?.data;
+    const used = d?.current?.monthlyUsageUsd, cap = d?.limits?.maxMonthlyUsageUsd;
+    if (typeof used !== "number" || !Number.isFinite(used)) return null;
+    const end = typeof d?.monthlyUsageCycle?.endAt === "string" ? d.monthlyUsageCycle.endAt.slice(0, 10) : null;
+    return { used: Math.round(used * 100) / 100, limit: typeof cap === "number" && cap > 0 ? cap : null, unit: "USD this month", ends_on: end };
+  } catch { return null; }
+}
 
 export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: WakeDeps & { now?: () => Date } = {}): Promise<unknown> {
   switch (action) {
@@ -63,15 +78,17 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
       const rows = await q`select service, day::text as day, sum(calls)::int as calls, sum(bytes)::bigint as bytes from usage_counts where day >= (${usageDay("gemini", now)}::date - 70) group by 1, 2`;
       const counts: Counts = {};
       for (const def of SERVICES) {
-        const today = usageDay(def.key, now), start = cycleOf(today, Number(limits[def.key]?.billing_day) || 1).start;
-        const mine = rows.filter((r) => r.service === def.key);
-        counts[def.key] = {
+        const src = def.countsAs ?? def.key;
+        const today = usageDay(src, now), start = cycleOf(today, Number(limits[def.key]?.billing_day ?? limits[src]?.billing_day) || 1).start;
+        const mine = rows.filter((r) => r.service === src);
+        counts[src] = {
           today: mine.filter((r) => r.day === today).reduce((x, r) => x + Number(r.calls), 0),
           month: mine.filter((r) => (r.day as string) >= start && (r.day as string) <= today).reduce((x, r) => x + Number(r.calls), 0),
           bytes_today: mine.filter((r) => r.day === today).reduce((x, r) => x + Number(r.bytes), 0),
         };
       }
-      return { rows: usageRows(counts, limits, now), note: "Counted by this app, so it can be a little behind the service's own page. Bytes are approximate." };
+      const apify = await readApify(q, deps.fetch ?? fetch);
+      return { rows: usageRows(counts, limits, now, SERVICES, apify ? { apify } : {}), note: "Counted by this app, so it can be a little behind the service's own page. Bytes are approximate." };
     }
     case "outreach.usage.set_limit": {
       const service = typeof p.service === "string" ? p.service : "";

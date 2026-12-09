@@ -187,6 +187,36 @@ describe("one statement for the page, not one per campaign (F4)", () => {
   });
 });
 
+// P4 part G: ONE definition of "replied": an email answered by a person (or marked replied with no reply row at all, an old import).
+// The tile, the step table, the per-campaign column, the split and the weeks all count emails, so a person who writes twice is one.
+describe("G the Replies tile counts the same as the emails table", () => {
+  test("two replies to one email, and an old 'replied' email with no reply row: tile = step table = campaign column = split = weeks", async () => {
+    await n.callWrite(async (tx) => {
+      await seed(tx);
+      const b = await overview(tx);
+      const em = (id, lead, status) => tx`insert into emails (id, blob_key, campaign_id, lead_id, to_email, to_key, subject, body_text, step, sequence_total, framework, status, sent_at, created_at, updated_at, data)
+        values (${id}, ${id}, ${CID}, ${lead}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'plumbing', 'x', 1, 4, 'four-step', ${status}, now() - interval '1 day', now(), now(), '{}')`;
+      const rp = (id, lead, email) => tx`insert into replies (id, blob_key, campaign_id, lead_id, original_email_id, from_address, from_key, subject, body_text, received_at, handled, opt_out, is_test, kind, data)
+        values (${id}, ${`${CID}/${id}`}, ${CID}, ${lead}, ${email}, ${`owner@${lead}.test`}, ${`owner@${lead}.test`}, 'Re: plumbing', 'text', now() - interval '12 hours', false, false, false, 'person', '{}')`;
+      for (const k of ["k", "l"]) await tx`insert into leads (id, campaign_id, blob_key, name, email, email_key, category, stop_state, do_not_contact, created_at, data)
+        values (${`rjg-${k}`}, ${CID}, ${`rjg-${k}`}, ${`Made-up Plumbing ${k}`}, ${`owner@rjg-${k}.test`}, ${`owner@rjg-${k}.test`}, 'Plumber', 'none', false, now(), '{}')`;
+      await em("rjg-k1", "rjg-k", "replied"); await rp("rjg-r-k1", "rjg-k", "rjg-k1"); await rp("rjg-r-k2", "rjg-k", "rjg-k1"); // one person, two replies
+      await em("rjg-l1", "rjg-l", "replied");                                                                                  // no reply row (old import)
+      const a = await overview(tx);
+      const sumSteps = (o) => o.by_step.reduce((x, s) => x + s.replied, 0);
+      assert.equal(a.totals.replies - b.totals.replies, 2, "two emails answered, not three replies");
+      assert.equal(a.totals.replies - b.totals.replies, sumSteps(a) - sumSteps(b), "tile = step table");
+      assert.equal(a.totals.replies, sumSteps(a), "and in total, not only the change");
+      const split = (o) => o.replies_split.interested + o.replies_split.not_now + o.replies_split.do_not_contact + o.replies_split.replied;
+      assert.equal(split(a), a.totals.replies, "the split adds up to the tile");
+      const camp = a.campaigns.find((c) => c.id === CID);
+      assert.equal(camp.emails_replied - b.campaigns.find((c) => c.id === CID).emails_replied, 2, "the campaign column");
+      const weeks = a.by_week.reduce((x, w) => x + w.replies, 0) - b.by_week.reduce((x, w) => x + w.replies, 0);
+      assert.equal(weeks, 2, "the weeks");
+    });
+  });
+});
+
 // F3 (part F): the Replies tile and "Email 1 replied" count the same way, a person's replies only. An email marked replied whose only
 // replies are system messages or a bounce report is not answered by a person, so it is not in the step table either.
 describe("F3 the Replies tile and Email 1 replied agree", () => {
