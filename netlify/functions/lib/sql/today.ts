@@ -202,6 +202,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
       // Every Ready email that could go today (plan_send's `eligible`, since migration 0025), not only the ones that fit the daily room.
       emails_ready: typeof plan.eligible === "number" ? plan.eligible : ready.length,
       emails_waiting_check: total("not_ready"),
+      emails_today: ready.length, daily_limit: typeof plan.limit === "number" ? plan.limit : undefined, // UAT 2: what the plan lets go today
       email_followups_due: fc.email_due,
       email_followups_late: fc.email_late,
       social_due,

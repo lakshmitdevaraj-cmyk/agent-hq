@@ -76,18 +76,21 @@ export function isQuiet(t: Today): boolean {
 // Every tile's name says what is counted and whether it is leads or emails. Short, with numbers ("Email 1 sent").
 
 export type TodayTilesIn = {
-  replies_to_answer: number; emails_ready: number; emails_waiting_check: number;
+  replies_to_answer: number; emails_ready: number; emails_waiting_check: number; emails_today?: number; daily_limit?: number;
   email_followups_due: number; email_followups_late: number;
   social_due: { total: number; facebook: number; instagram: number; linkedin: number };
 };
-export type Tile = { name: string; value: number; small: string | null; to?: string };
+export type Tile = { name: string; value: number; small: string | null; to?: string; text?: string };
 
 /** The four Today tiles. "Late" shows only when something is late; LinkedIn shows only when it has some. */
 export function todayTiles(k: TodayTilesIn): Tile[] {
   const s = k.social_due;
   return [
     { name: "Replies to answer", value: k.replies_to_answer, small: null, to: "/inbox" },
-    { name: "Emails ready to send", value: k.emails_ready, small: `${k.emails_waiting_check} waiting for your check` },
+    // UAT 2: more are Ready than may go today: say both numbers ("30 of 74"), so the tile and the plan agree.
+    k.emails_today !== undefined && k.emails_today < k.emails_ready
+      ? { name: "Emails ready to send", value: k.emails_ready, text: `${k.emails_today} of ${k.emails_ready}`, small: `daily limit ${k.daily_limit ?? k.emails_today} · ${k.emails_waiting_check} waiting for your check` }
+      : { name: "Emails ready to send", value: k.emails_ready, small: `${k.emails_waiting_check} waiting for your check` },
     { name: "Email follow-ups due", value: k.email_followups_due, small: k.email_followups_late > 0 ? `${k.email_followups_late} late` : null, to: "/followups" },
     { name: "Social messages due", value: s.total, small: `${s.facebook} Facebook · ${s.instagram} Instagram${s.linkedin > 0 ? ` · ${s.linkedin} LinkedIn` : ""}`, to: "/followups" },
   ];

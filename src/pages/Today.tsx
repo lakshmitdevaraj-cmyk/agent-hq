@@ -42,7 +42,7 @@ function Section({ title, children, right }: { title: string; children: ReactNod
   );
 }
 
-function Tile({ label, value, to, small }: { label: string; value: number; to?: string; small?: ReactNode }) {
+function Tile({ label, value, to, small }: { label: string; value: ReactNode; to?: string; small?: ReactNode }) {
   const body = (
     <>
       <div className="text-sm text-fg2">{label}</div>
@@ -144,7 +144,7 @@ export default function Today() {
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {todayTiles(t.tiles).map((k) => (
-            <Tile key={k.name} label={k.name} value={k.value} to={k.to} small={k.small ?? undefined} />
+            <Tile key={k.name} label={k.name} value={k.text ?? k.value} to={k.to} small={k.small ?? undefined} />
           ))}
         </div>
 

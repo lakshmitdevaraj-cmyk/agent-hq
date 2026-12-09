@@ -22,6 +22,16 @@ test("Today: small lines. Waiting for your check, late only when there are any, 
   assert.ok(!t.some((x) => /room for|limit/i.test(String(x.small))));
 });
 
+test("UAT 2: the ready tile says how many can go today out of how many are ready ('30 of 74', daily limit 30), plain when all fit", () => {
+  const t = todayTiles({ ...tilesIn, emails_ready: 74, emails_today: 30, daily_limit: 30 });
+  assert.equal(t[1].text, "30 of 74");
+  assert.equal(t[1].small, "daily limit 30 · 5 waiting for your check");
+  assert.equal(t[1].value, 74);
+  const all = todayTiles({ ...tilesIn, emails_ready: 12, emails_today: 12, daily_limit: 30 });
+  assert.equal(all[1].text, undefined);
+  assert.equal(all[1].small, "5 waiting for your check");
+});
+
 test("Today: the tiles link where the work is", () => {
   const t = todayTiles(tilesIn);
   assert.equal(t[0].to, "/inbox");
