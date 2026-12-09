@@ -37,6 +37,9 @@ export const BANNED: Rule[] = [
   R("false-familiarity", "hard", "Claims a past talk that never happened", "Nothing was discussed yet: this is a first contact. Never write \"we discussed\", \"our chat\", \"our conversation\", \"great talking with you\" or \"as promised\".", /\b(?:we|i)(?:'ve| have)? (?:discussed|talked|spoke|chatted)\b|\bour (?:earlier |previous |last |recent )?(?:chat|conversation|talk|call|discussion|meeting)\b|\bas (?:we|i) (?:discussed|talked|spoke|mentioned)\b|\b(?:calls?|things?|topics?) (?:we|that we) (?:discussed|talked about|covered)\b|\bwhen (?:we|i) (?:spoke|talked|chatted)\b|\bgood (?:chatting|talking|speaking) (?:with|to) you\b|\b(?:great|nice|good|lovely) (?:to )?(?:talk(?:ing)?|speak(?:ing)?|chat(?:ting)?)\b|\bas promised\b|\bfollowing up on (?:our|the|my) (?:call|chat|conversation|talk)\b/i),
   R("website-messages", "hard", "Claim about website messages, chat or forms", "The assistant answers phone calls only. Say nothing about website messages, chat or forms.", /\b(?:website|web|online) (?:messages?|chats?|enquir(?:y|ies)|inquir(?:y|ies))\b|\bwebsite and (?:phone )?calls\b|\bcalls and (?:website |web |online )?(?:messages|chats|texts)\b/i),
   R("same-assistant", "hard", "\"The same assistant\" claim", "Say what the proof line says: an assistant was built for the agency's website. Never \"the same assistant\" as theirs.", /\bsame (?:ai |virtual )?(?:assistant|receptionist|system|tool)\b/i),
+  // 10 Dec (UAT 1): rules the writing rules (docs/writing-rules.md section 3) always had but the code did not check. Soft: "Check this", never Blocked.
+  R("noticed-opener", "soft", "Opens with \"I noticed\"", "The writing rules ban this opener. Start with the plain fact about them.", /\bI noticed\b/i),
+  R("your-assistant", "soft", "\"Your assistant\"", "They do not have one. Say \"an assistant\" or \"it\".", /\byour (?:ai |virtual |new )?assistant\b/i),
   R("ai-filler", "soft", "Template filler", "Filler that signals a template.", /\b(?:in today(?:'|’)?s (?:fast[- ]paced|digital)|delve into|leverage synerg\w+|it(?:'|’)?s worth noting)\b/i),
   R("emoji", "hard", "Emoji", "Wrong register for a first message and a spam signal.", /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u),
   R("claimed-memory", "soft", "Claiming they said something", "Only true if they actually said it. Check this.", /\b(?:as you (?:mentioned|said|told me)|you told me|like you said|you mentioned (?:that|in))\b/i),
@@ -163,6 +166,8 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   if (UNSOURCED_RE.test(t) && !(ctx.namedSources ?? "").trim()) hits.push(H("unsourced-figure", "hard", "A demo or statistic figure with no named source", "Demo figures and chatbot statistics are not results. Add a named source in Settings or leave them out."));
   if (CRITICISM_RE.test(t) || SITE_LACKS_RE.test(t)) hits.push(H("site-criticism", "hard", "Criticises their website", "Describe the problem as lost calls or customers, never as what their website, form, chat or booking lacks."));
   if ((t.match(/\?/g) ?? []).length > 1) hits.push(H("one-ask", "soft", "More than one question", "One ask only."));
+  // 10 Dec (UAT 1): writing rules section 3: an email never mentions their rating or reviews (social messages may, once: see socialseq.ts).
+  if (email && RATING_RE.test(ratingText(t, ctx.businessName))) hits.push(H("rating-in-email", "soft", "Mentions their rating or reviews", "The writing rules: never mention their rating or reviews in an email."));
   if (RATING_RE.test(ratingText(t, ctx.businessName)) && ctx.ratingAlready) hits.push(H("rating-twice", "hard", "Rating or review count repeated", "State the rating or review count at most once across all of a lead's messages (email and every social channel). Use a different true detail."));
 
   // A claim that the sender built or uses the assistant must stay close to the Settings proof line (their own website, never "my business").
@@ -246,7 +251,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 7; // 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 8; // 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.
