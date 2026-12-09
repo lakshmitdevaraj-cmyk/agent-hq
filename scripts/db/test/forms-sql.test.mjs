@@ -276,3 +276,17 @@ describe("A2: through the real form-submit.ts handler on dev (DATA_BACKEND=sql)"
     }
   });
 });
+
+describe("UAT 7 the Get your free demo form", () => {
+  test("the form the seed script makes is valid, public (five fields, three required)", async () => {
+    need();
+    const { DEMO_FORM } = await import("../seed-demo-form.mjs");
+    await n.callWrite(async (tx) => {
+      const made = await act(tx, "form.create", DEMO_FORM);
+      assert.equal(made.title, "Get your free demo");
+      assert.deepEqual(made.fields.map((f) => f.name), ["name", "business", "phone", "best_time", "need"]);
+      assert.deepEqual(made.fields.filter((f) => f.required).map((f) => f.name), ["name", "business", "phone"]);
+      await assert.rejects(() => act(tx, "form.create", DEMO_FORM), (e) => e.status === 409, "a second run clashes (the script checks first and changes nothing)");
+    });
+  });
+});
