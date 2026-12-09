@@ -282,6 +282,7 @@ describe("UAT 7 the Get your free demo form", () => {
     need();
     const { DEMO_FORM } = await import("../seed-demo-form.mjs");
     await n.callWrite(async (tx) => {
+      await tx`delete from lead_forms where slug = ${DEMO_FORM.slug}`; // alcance-test may already hold the real one (the seed script was run there); this transaction is rolled back
       const made = await act(tx, "form.create", DEMO_FORM);
       assert.equal(made.title, "Get your free demo");
       assert.deepEqual(made.fields.map((f) => f.name), ["name", "business", "phone", "best_time", "need"]);
