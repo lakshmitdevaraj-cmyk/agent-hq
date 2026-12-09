@@ -536,4 +536,21 @@ All writer tests 31/31 together plus `social-sql` pass; `tsc -b` clean. Real Gem
   1. The import must carry the hand-logged touches across: every `touches` row with `source = 'manual'` (date, channel, text), with its lead. Count them before and after the import and compare; follow-ups depend on them now.
   2. Recheck the delivered rate on live data (the Analytics tile and by-step table are worked out from email statuses).
   3. Every database step names the Neon PROJECT: the live app goes into the new project `alcance-live`; the old project `alcance` is never touched, not even to read (see the go-live runbook, part G).
-- F4: migration `db/migrations/0032_usage_counts.sql` written, NOT applied (waiting for Lakshmi's yes after she sees the SQL).
+- F4 (`d772f1b`, `9a7253e`): migration 0032 `usage_counts` APPLIED on alcance-test only (sharded counter; `usage_add(service, day, calls, bytes, source)`, day worked out in the app in the service's reset zone: Gemini America/Los_Angeles, others UTC). `lib/usage.ts` (countUsage), `lib/usageview.ts` (8 services as data, levels amber 80 / red 95, billing cycle), actions `outreach.usage.read` (read) and `outreach.usage.set_limit` (master), counting hooks (Gemini every request, Apify started runs, AgentMail sends, DeepSeek calls; a count never fails the work), card `src/pages/settings/UsageCard.tsx` at the top of Settings > History. Tests `p4-usage`, `p4-usage-view`, `p4-usage-actions`; area run on InstaBox at `9a7253e`: 79/79, 2 min 48 s, 0.5 MB.
+
+## P4 status at close of 8-9 Dec: part F DONE, part G NEXT
+Part F (F0-F5) is finished and pushed on `rebuild/p3-screens`. Part G, in order:
+1. ONE full suite via `npm run test:box` (stop limit 42 min, expected about 32 min; bytes under 150 MB); read the log once.
+2. Screenshots light and dark at 1280 and 768 into `~/Documents/ShiftForge HQ/p4-reports/p4-screens/`, including the usage card (not shot yet), the F24 warning, Take again / job lines.
+3. Go-live runbook `p4-reports/golive-runbook.md`: command, expected time, how we know it worked, when to stop; every database step names the Neon PROJECT (`alcance-live`; old `alcance` never touched); rehearsed end to end on InstaBox / alcance-test before 13 Dec with each step's real time.
+4. `p4-reports/p4-report.md`: every place each key lives, storage per 100 leads (about 5.7 MB), Apify cost per page, what moves to alcance-live at P5, anything hidden at the 12 Dec checkpoint; log scan per job kind; tsc, vite build, UI tests.
+5. Ask Lakshmi before moving `postgres` to dependencies.
+Deadlines: P4 proven by 11 Dec, checkpoint 12 Dec (anything not passing is hidden). Her actions: delete the old `p4-reports/runner-check/.env` copy; the GitHub token expires about 12 Dec.
+
+Open items (not built or unresolved):
+- Neon, Netlify, InstaBox, GitHub Actions rows show "check on the site" (no free usage read with the keys we hold). Free reads for Apify limits (`GET /v2/users/me/limits`) and DeepSeek balance (`GET /user/balance`) are not wired; her call.
+- AgentMail default limit 100/day is the Free plan's published figure: she should confirm or set it on the card.
+- lane-settings takes 17.8 min (22 files contend on shared settings rows); no cheap fix, decision with her. Stop limit stays 42 min.
+- `connector-tools` 10 s read-tool limit flake (passes alone).
+- Replies tile (a person's replies) vs the emails table count differently; not unified.
+- Usage-card screenshots not taken.
