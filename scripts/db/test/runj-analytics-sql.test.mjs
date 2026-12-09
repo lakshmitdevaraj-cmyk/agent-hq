@@ -217,6 +217,29 @@ describe("G the Replies tile counts the same as the emails table", () => {
   });
 });
 
+// UAT 3: Analytics leaves out test leads and their emails, as the Outreach page does (it showed 587/166/12 where Outreach showed 571/153/10).
+describe("UAT 3 test leads are left out of Analytics", () => {
+  test("a test lead, its sent, delivered and bounced emails and its reply change no total", async () => {
+    await n.callWrite(async (tx) => {
+      await seed(tx);
+      const b = await overview(tx), bs = await tx`select 1`;
+      assert.ok(bs);
+      await tx`insert into leads (id, campaign_id, blob_key, name, email, email_key, category, stop_state, do_not_contact, is_test, created_at, data)
+        values ('rjt-lead', ${CID}, 'rjt-lead', 'Made-up Test Lead', 'owner@rjt.test', 'owner@rjt.test', 'Plumber', 'none', false, true, now(), '{}')`;
+      const em = (id, status, step) => tx`insert into emails (id, blob_key, campaign_id, lead_id, to_email, to_key, subject, body_text, step, sequence_total, framework, status, sent_at, created_at, updated_at, data)
+        values (${id}, ${id}, ${CID}, 'rjt-lead', 'owner@rjt.test', 'owner@rjt.test', 'plumbing', 'x', ${step}, 4, 'four-step', ${status}, now() - interval '1 day', now(), now(), '{}')`;
+      await em("rjt-1", "delivered", 1); await em("rjt-2", "bounced", 2); await em("rjt-3", "replied", 3);
+      await tx`insert into replies (id, blob_key, campaign_id, lead_id, original_email_id, from_address, from_key, subject, body_text, received_at, handled, opt_out, is_test, kind, data)
+        values ('rjt-r', 'rjt-r', ${CID}, 'rjt-lead', 'rjt-3', 'owner@rjt.test', 'owner@rjt.test', 'Re: x', 'text', now(), false, false, false, 'person', '{}')`;
+      const a = await overview(tx);
+      assert.deepEqual(a.totals, b.totals, "totals (leads, sent, delivered, bounced, replies) are the same with the test lead present");
+      assert.deepEqual(a.by_step, b.by_step);
+      const camp = (o) => o.campaigns.find((c) => c.id === CID);
+      assert.deepEqual([camp(a).emails_sent, camp(a).emails_replied], [camp(b).emails_sent, camp(b).emails_replied], "the campaign list too");
+    });
+  });
+});
+
 // F3 (part F): the Replies tile and "Email 1 replied" count the same way, a person's replies only. An email marked replied whose only
 // replies are system messages or a bounce report is not answered by a person, so it is not in the step table either.
 describe("F3 the Replies tile and Email 1 replied agree", () => {

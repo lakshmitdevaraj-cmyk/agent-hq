@@ -31,9 +31,9 @@ export async function analyticsSummary(q: Q): Promise<Row> {
           or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test)
         ))::int as replied,
         count(*) filter (where e.status in ('bounced', 'complained', 'failed'))::int as bounced
-      from emails e group by e.campaign_id
+      from emails e left join leads tl on tl.id = e.lead_id where not coalesce(tl.is_test, false) and not e.is_duplicate group by e.campaign_id -- UAT 3: no test leads, as Outreach
     ),
-    ld as (select campaign_id, count(*)::int as n from leads where merged_into is null group by campaign_id)
+    ld as (select campaign_id, count(*)::int as n from leads where merged_into is null and not is_test group by campaign_id)
     select c.id, c.name, c.created_at,
       case when coalesce(ld.n, 0) > 0 then ld.n
            when lj.data->>'leads_imported' ~ '^[0-9]+$' then (lj.data->>'leads_imported')::int
@@ -86,7 +86,9 @@ export async function analyticsOverview(q: Q): Promise<Row> {
         (e.status = 'replied' and (
           not exists (select 1 from replies x where x.original_email_id = e.id)
           or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test))) as answered
-      from emails e where coalesce(e.status, '') not in ('', 'drafted')
+      from emails e left join leads tl on tl.id = e.lead_id left join campaigns tc on tc.id = e.campaign_id
+      -- UAT 3: the same rules as the Outreach tiles: no test leads, no duplicates, no archived campaigns.
+      where coalesce(e.status, '') not in ('', 'drafted') and not coalesce(tl.is_test, false) and not e.is_duplicate and tc.archived_at is null
     ),
     -- P4 part G: one row per ANSWERED email (the step table's rule), so the tile, the split, the campaign column and the weeks agree with it.
     -- r mimics a reply row for leadStatusSql: opt_out is true when any reply to the email was an opt-out; the time is the first person reply, else the send time.
@@ -102,7 +104,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
     ),
     e_by as (select campaign_id, count(*)::int as sent, count(*) filter (where status = 'bounced')::int as bounced from e group by campaign_id),
     rep_by as (select campaign_id, count(*)::int as replied from rep group by campaign_id),
-    ld_by as (select campaign_id, count(*)::int as leads from leads where merged_into is null group by campaign_id),
+    ld_by as (select campaign_id, count(*)::int as leads from leads where merged_into is null and not is_test group by campaign_id),
     camp as (
       select c.name, c.niche, c.area,
              coalesce(ld_by.leads, 0) as leads, coalesce(e_by.sent, 0) as sent, coalesce(rep_by.replied, 0) as replied, coalesce(e_by.bounced, 0) as bounced
@@ -114,7 +116,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
            from rep where received_at >= date_trunc('week', now()) - interval '11 weeks' group by 1)
     select
       (select count(*)::int from campaigns) as campaigns,
-      (select count(*)::int from leads where merged_into is null) as leads,
+      (select count(*)::int from leads l2 join campaigns c2 on c2.id = l2.campaign_id where l2.merged_into is null and not l2.is_test and c2.archived_at is null) as leads,
       (select count(*)::int from e) as sent,
       (select count(*)::int from e where status in ('delivered', 'clicked', 'replied')) as delivered,
       (select count(*)::int from e where status = 'bounced') as bounced,
