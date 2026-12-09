@@ -48,7 +48,7 @@ describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped
   let sq;
   before(async () => { sq = await import("../../../netlify/functions/lib/socialseq.ts"); });
   const GOOD = {
-    first: "Hi there, Made-up Plumbing has been serving Katy for years. When the crew is out on a job the phone goes to voicemail and the next company gets the work. Does that happen to you?",
+    first: "Hi there, Made-up Plumbing has been serving Katy for years, and a crew that busy is often out on a job when the phone rings. The call goes to voicemail, the caller tries the next company on the list, and that job is gone for good. Does that happen to you?",
     follow_up: "Hi there, I messaged you last week about missed calls. " + PROOF + " Want a 2-minute recording of one answering a call for Made-up Plumbing?",
     last: "Hi there, this is my last message. Who handles new customer calls? A simple no is fine.",
   };
@@ -59,8 +59,8 @@ describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped
     assert.doesNotMatch(p, /my agency|never "my own website"/);
   });
   test("a Gemini-shaped answer that states a rating (and says I noticed) is flagged", () => {
-    const bad = { ...GOOD, first: "Hi there, I noticed Made-up Plumbing has a 5.0 rating from 85 Google reviews. When the crew is out the phone goes to voicemail. Does that happen to you?" };
-    const out = sq.checkSocialSeq("facebook", bad, inp);
+    const bad = { ...GOOD, message: "Hi there, I noticed Made-up Plumbing has a 5.0 rating from 85 Google reviews. When the crew is out the phone goes to voicemail. Does that happen to you?" };
+    const out = sq.checkSocialSeq("facebook", { message: bad.message, follow_up: bad.follow_up, last: bad.last }, inp);
     const ids = out.find((c) => c.key === "message").hits.map((h) => h.id);
     assert.ok(ids.includes("rating-mentioned") && ids.includes("noticed-opener"), ids.join(","));
     assert.notEqual(out.find((c) => c.key === "message").status, "ready");
