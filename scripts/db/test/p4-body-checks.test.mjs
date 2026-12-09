@@ -17,7 +17,7 @@ describe("the free body checks flag every item on the list", () => {
   test("one draft with all of them: each is named, none blocks, and it is not Ready", () => n.callWrite(async (tx) => {
     const r = await checks.codeCheckDraft(tx, row(1, ALL_BAD));
     const ids = new Set(r.hits.map((h) => h.id));
-    for (const id of ["noticed-opener", "rating-in-email", "your-assistant", "too-long", "offer_step1_wrong"]) assert.ok(ids.has(id), `${id} flagged, got ${[...ids].join(", ")}`);
+    for (const id of ["noticed-opener", "rating-mentioned", "your-assistant", "too-long", "offer_step1_wrong"]) assert.ok(ids.has(id), `${id} flagged, got ${[...ids].join(", ")}`);
     assert.equal(r.hard.length, 0, "all of them are soft: Check this, not Blocked");
     assert.equal(r.status, "check");
   }));
@@ -27,12 +27,17 @@ describe("the free body checks flag every item on the list", () => {
   }));
   test("a clean email 1 has none of the new flags", () => n.callWrite(async (tx) => {
     const r = await checks.codeCheckDraft(tx, row(1, CLEAN1));
-    assert.ok(!r.hits.some((h) => ["noticed-opener", "rating-in-email", "your-assistant", "offer_step1_wrong"].includes(h.id)), r.hits.map((h) => h.id).join(", "));
+    assert.ok(!r.hits.some((h) => ["noticed-opener", "rating-mentioned", "your-assistant", "offer_step1_wrong"].includes(h.id)), r.hits.map((h) => h.id).join(", "));
   }));
-  test("a social message: 'I noticed' is flagged, a rating is not (the social rules put it in the first message), and the rules version moved", () => {
-    const ids = (t) => rules.checkStep("social_first", t, { channel: "facebook" }).map((h) => h.id);
-    assert.ok(ids("I noticed your plumbing crew covers Katy. Who answers when the crew is out?").includes("noticed-opener"));
-    assert.ok(!ids("Your 4.8 star rating from 200 reviews says callers trust you. Who answers when the crew is out?").includes("rating-in-email"));
+  test("a social message gets the same checks: 'I noticed', a rating or reviews, 'your assistant', a follow-up that does not refer back, a new offer in the last message", () => {
+    const ids = (kind, t) => rules.checkStep(kind, t, { channel: "facebook", freeAsset1: "a short recording" }).map((h) => h.id);
+    assert.ok(ids("social_first", "I noticed your plumbing crew covers Katy. Who answers when the crew is out?").includes("noticed-opener"));
+    assert.ok(ids("social_first", "Your 5.0 rating from 85 Google reviews says callers trust you. Who answers when the crew is out?").includes("rating-mentioned"), "a rating in a social message is flagged now");
+    assert.ok(ids("social_first", "Who answers when your assistant is busy and the crew is out?").includes("your-assistant"));
+    assert.ok(!ids("social_first", "Who answers when the crew is out on a job?").some((x) => ["noticed-opener", "rating-mentioned", "your-assistant"].includes(x)), "a clean one has none");
+    assert.ok(ids("social_follow_up", "A new angle: callers try the next company. Would you like a short recording?").includes("no_look_back"));
+    assert.ok(!ids("social_follow_up", "I messaged you last week about missed calls. Would you like a short recording?").includes("no_look_back"));
+    assert.ok(ids("social_last", "This is my last message. Would you like a short recording of an assistant answering? Who is the right person?").includes("new-offer"));
     assert.ok(rules.RULES_VERSION >= 8);
   });
 });

@@ -284,6 +284,35 @@ describe("chunk 8 social and touches on SQL", () => {
     });
   });
 
+  test("UAT round 2: a Ready Facebook first message with a rating stops being Ready on verify and on the re-check; a saved edit with 'I noticed' or a rating keeps its findings (single message and sequence)", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      await seed(tx);
+      const RATED = "Your 5.0 rating from 85 Google reviews says callers trust you. Who answers when the crew is out on a job?";
+      await tx`update social_messages set body = ${RATED} where record_id = 's8-lead-facebook' and step_key = 'message'`;
+      const before = (await rowsOf(tx, "s8-lead-facebook")).map((r) => r.review_status);
+      assert.deepEqual(before, ["ready", "ready", "ready"]);
+      // re-check (dry run first, then apply): the rated first message is no longer Ready
+      const dry = await so.recheckReadySocial(tx, { apply: false });
+      assert.ok(dry.downgraded >= 1, JSON.stringify(dry));
+      await act(tx, "outreach.social.verify", { campaign_id: CID, lead_id: "s8-lead", channel: "facebook" });
+      const after = await rowsOf(tx, "s8-lead-facebook");
+      const first = after.find((r) => r.step_key === "message");
+      assert.notEqual(first.review_status, "ready", "verify moved it out of Ready");
+      const [reasonRow] = await tx`select review_reasons from social_messages where record_id = 's8-lead-facebook' and step_key = 'message'`;
+      assert.ok(reasonRow.review_reasons.some((r) => /rating/i.test(r)), JSON.stringify(reasonRow.review_reasons));
+      // a saved edit on the single Instagram message: findings are kept
+      const ed = await act(tx, "outreach.social.update", { campaign_id: CID, lead_id: "s8-lead", channel: "instagram", parts: { message: "I noticed your 4.9 star rating from 120 reviews. Who answers when your assistant is busy?" } });
+      assert.equal(ed.review_status, "check");
+      const txt = ed.review_reasons.join(" | ");
+      assert.match(txt, /I noticed/i); assert.match(txt, /rating/i); assert.match(txt, /your assistant/i);
+      // a sequence edit: findings too
+      const sq = await act(tx, "outreach.social.update", { campaign_id: CID, lead_id: "s8-lead", channel: "facebook", parts: { follow_up: "A new angle: callers try the next company. Would you like a short recording?" } });
+      const fu = sq.parts.find((p) => p.key === "follow_up");
+      assert.ok(fu.review_reasons.some((r) => /refer back/i.test(r)), JSON.stringify(fu.review_reasons));
+    });
+  });
+
   test("F14: a manual link is never replaced by a site check's link", async () => {
     await n.callWrite(async (tx) => {
       await seed(tx);

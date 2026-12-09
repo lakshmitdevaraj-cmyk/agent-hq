@@ -122,6 +122,7 @@ const CRITICISM_RE = /\byour (?:web ?site|site|page|contact form|form|live chat|
 const SITE_LACKS_RE = /\b(?:your|their)\s+(?:web ?site|site|page|contact form|form|call-?back form)\b[^.?!]{0,90}\b(?:but|though|however|and|with)\s+(?:no|not|without|nothing|only)\b|\b(?:no|without|lacks?|missing|doesn(?:'|’)?t (?:have|offer|show|list)|does not (?:have|offer|show|list))\s+(?:a |an |any )?(?:live[- ]?chat|chat(?: ?bot| widget| box)?|online (?:booking|scheduling)|booking (?:tool|form|page|widget|system)|scheduling (?:tool|page)|contact form|web ?form|call-?back form)\b|\b(?:phone[- ]only|only (?:a |an )?(?:phone number|contact form|call-?back form))\b|\b(?:site|web ?site|page) (?:offers|has|shows|lists|only) [^.?!]{0,60}\bbut no\b/i;
 const UNSOURCED_RE = /\bapex cooling\b|\+\s?38\s?%|\b38\s?%|\$\s?30\s?k\b|\$\s?45\s?k\b|\b27\s?%\s+of (?:all )?(?:calls|phone calls)\b|\$\s?81\.9\s?k\b|\b81\.9\s?k\b/i;
 const ASSET_ASK_RE = /\b(?:want|would you (?:still |also )?(?:like|(?:be )?interested)|are you (?:still )?interested|shall i|should i|can i|may i|ok if i|okay if i|happy to|glad to|care to|like me to|up for)\b[^.?!]{0,60}\b(?:send|share|record|recording|number|hear|listen|try|demo|sample)\b/i;
+const SOCIAL_LOOK_BACK = /\bI (?:wrote|sent|emailed|messaged|mentioned|reached out)\b|\b(?:my|the) (?:last|earlier|first|previous) (?:email|message|note|dm)\b|\blast (?:week|time)\b|\bthe other day\b|\bearlier\b/i;
 const REDIRECT_RE = /\b(?:right person|someone else|who (?:else )?(?:handles|looks after|manages|should)|point me to|pass (?:this|it) (?:on|along))\b/i;
 const LAST_RE = /\b(?:last (?:message|note|email|one)|won(?:'|’)?t (?:message|write|email|bother) (?:you )?again|closing (?:the|this) (?:file|loop)|close (?:the|this) (?:file|loop))\b/i;
 
@@ -166,8 +167,8 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   if (UNSOURCED_RE.test(t) && !(ctx.namedSources ?? "").trim()) hits.push(H("unsourced-figure", "hard", "A demo or statistic figure with no named source", "Demo figures and chatbot statistics are not results. Add a named source in Settings or leave them out."));
   if (CRITICISM_RE.test(t) || SITE_LACKS_RE.test(t)) hits.push(H("site-criticism", "hard", "Criticises their website", "Describe the problem as lost calls or customers, never as what their website, form, chat or booking lacks."));
   if ((t.match(/\?/g) ?? []).length > 1) hits.push(H("one-ask", "soft", "More than one question", "One ask only."));
-  // 10 Dec (UAT 1): writing rules section 3: an email never mentions their rating or reviews (social messages may, once: see socialseq.ts).
-  if (email && RATING_RE.test(ratingText(t, ctx.businessName))) hits.push(H("rating-in-email", "soft", "Mentions their rating or reviews", "The writing rules: never mention their rating or reviews in an email."));
+  // 10 Dec (Lakshmi, UAT round 2): social messages follow the same rule as emails (one rule everywhere).
+  if (RATING_RE.test(ratingText(t, ctx.businessName))) hits.push(H("rating-mentioned", "soft", "Mentions their rating or reviews", "The writing rules: never mention their rating or reviews, in an email or a social message."));
   if (RATING_RE.test(ratingText(t, ctx.businessName)) && ctx.ratingAlready) hits.push(H("rating-twice", "hard", "Rating or review count repeated", "State the rating or review count at most once across all of a lead's messages (email and every social channel). Use a different true detail."));
 
   // A claim that the sender built or uses the assistant must stay close to the Settings proof line (their own website, never "my business").
@@ -221,11 +222,13 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
       if (!/\?/.test(t)) hits.push(H("no-question", "soft", "No closing question", "Close on one easy question."));
     } else if (kind === "social_follow_up") {
       if (earlierMin !== null && chars >= earlierMin) hits.push(H("not-shorter", "soft", "Not shorter than the first message", "A follow-up should be shorter than the first message."));
+      if (!SOCIAL_LOOK_BACK.test(t)) hits.push(H("no_look_back", "soft", "The follow-up does not refer back", "Refer back to your earlier message in one clause, for example \"I messaged you last week about missed calls.\""));
       if (!ctx.freeAsset?.trim()) hits.push(H("no-asset", "soft", "No free asset in Settings", "Check this: add a free asset in Settings."));
       else if (!ASSET_ASK_RE.test(t)) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Offer to send the free asset so that \"yes\" is the whole reply."));
     } else {
       if (!REDIRECT_RE.test(t)) hits.push(H("no-redirect", "soft", "No \"who is the right person\" question", "Ask who else is the right person."));
       if (!LAST_RE.test(t)) hits.push(H("not-last", "soft", "Does not say it is the last message", "Say plainly that this is the last message."));
+      if (ASSET_ASK_RE.test(t)) hits.push(H("new-offer", "soft", "A new offer in the last message", "The wrong offer for this step: no new offer or argument in the last message."));
     }
   }
   void email;
@@ -251,7 +254,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 8; // 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 9; // 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.
