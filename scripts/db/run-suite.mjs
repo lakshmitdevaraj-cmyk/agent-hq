@@ -3,6 +3,7 @@
 //   npm run test:full                     (the whole suite; about 32 minutes on InstaBox)
 //   npm run test:area -- file [file ...]  (only those files, same grouping)
 //   npm run test:box                      (the whole suite on InstaBox; npm run test:full refuses to run on the Mac unless --local)
+//   (database files named on the command line are refused on the Mac unless --local: use npm run test:box -- --area <files>)
 //   node scripts/db/run-suite.mjs [--out DIR] [--local] [--parallel N] [--serial] [--max-minutes N] [--stats] [--area] [file ...]
 // Everything one after another (--serial) took over 2 hours on 8 Dec 2026, so it is refused for the whole suite unless --serial is
 // given (--sequential is the old name and is refused too). A run that passes 42 minutes is stopped (--max-minutes) with the slowest files.
@@ -31,6 +32,9 @@ if (oldName) refuse("--sequential is the slow way and its name is retired. Use -
 if (area && !args.length) refuse("test:area needs file names: npm run test:area -- scripts/db/test/<file>.test.mjs");
 if (!args.length && width === 1 && !serialFlag) refuse("--parallel 1 would run every file one at a time. Add --serial if you really want that.");
 if (!area && !args.length && !local && !process.env.ALCANCE_TEST_BOX) refuse("the whole suite does not fit 25 minutes from this Mac (Neon is far away). Run: npm run test:box   (add --local only if you really mean to run it here).");
+// 10 Dec: a file under scripts/db/ touches the database, and Neon is far from this Mac (a lane did not finish in 25 minutes). Named database files run on InstaBox.
+const dbNamed = args.map((a) => a.replace(/^\.\//, "")).filter((a) => a.startsWith("scripts/db/"));
+if (dbNamed.length && !local && !process.env.ALCANCE_TEST_BOX) refuse(`${dbNamed.length} of these files touch the database and do not run from this Mac (${dbNamed.slice(0, 3).join(", ")}${dbNamed.length > 3 ? ", ..." : ""}). Nothing was run. Please use: npm run test:box -- --area <files>   (add --local only if you really mean to run them here; screen tests under scripts/ui/test run here as they are).`);
 mkdirSync(out, { recursive: true });
 
 const all = ["scripts/db/test", "scripts/ui/test"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => `${d}/${f}`));
