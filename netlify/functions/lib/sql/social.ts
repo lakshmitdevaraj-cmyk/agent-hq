@@ -187,6 +187,43 @@ async function verifyAndSave(q: Q, rec: Rec): Promise<{ rec: Rec; blocked: Array
   return { rec: socialRecord(await stepRows(q, rec.campaign_id, rec.lead_id, rec.channel)), blocked };
 }
 
+/**
+ * UAT 1: re-check every unsent social draft that shows Ready (old Facebook drafts came in Ready with a rating or "I noticed" in them).
+ * Same free checks as a save (precheckSocial for a single message, checkSocialSeq for a sequence). A draft that fails is no longer Ready:
+ * "check" (a sequence step that has a hard hit: "blocked"). Nothing is sent or deleted; `apply: false` only counts. Safe to run again.
+ */
+export async function recheckReadySocial(q: Q, opts: { apply: boolean }): Promise<{ looked: number; downgraded: number; blocked: number }> {
+  const keys = await q`select distinct campaign_id, lead_id, channel from social_messages where review_status = 'ready' and status <> 'sent' and sent_at is null and not is_duplicate`;
+  const inp = resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "");
+  let downgraded = 0, blockedN = 0;
+  const now = new Date().toISOString();
+  for (const k of keys) {
+    const rec = await readRecord(q, k.campaign_id as string, k.lead_id as string, k.channel as string, opts.apply);
+    if (!rec) continue;
+    if (rec.type === "sequence") {
+      const checks = checkSocialSeq(rec.channel, partsMap(rec.parts), inp, { ratingElsewhere: await ratingElsewhere(q, rec.campaign_id, rec.lead_id, rec.channel) });
+      let changed = false, anyBlocked = false;
+      const parts = rec.parts.map((p0) => {
+        if (p0.sent_at || p0.skipped || p0.review_status !== "ready") return p0;
+        const ck = checks.find((x) => x.key === p0.key);
+        if (!ck || ck.status === "ready") return p0;
+        changed = true; if (ck.status === "blocked") anyBlocked = true;
+        return { ...p0, review_status: ck.status as RS, review_reasons: dedupeReasons(["Re-checked with the current rules: not Ready.", ...ck.reasons]) };
+      });
+      if (!changed) continue;
+      downgraded++; if (anyBlocked) blockedN++;
+      if (opts.apply) await saveRecord(q, { ...rec, parts, review_status: worst(parts), reviewed_by: "code checks", updated_at: now } as Rec);
+    } else {
+      const type = (rec.type ?? "first") as SocialType;
+      const found = precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]);
+      if (!found.length) continue;
+      downgraded++;
+      if (opts.apply) await saveRecord(q, { ...rec, review_status: "check", review_reasons: dedupeReasons(["Re-checked with the current rules: not Ready.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "code checks", updated_at: now } as Rec);
+    }
+  }
+  return { looked: keys.length, downgraded, blocked: blockedN };
+}
+
 // ── Touches ────────────────────────────────────────────────────────────────
 
 const touchOf = (t: Row): Touch & { snapshot?: Rec } => ({ ...((t.data as Row) ?? {}), id: t.id as string, lead_id: t.lead_id as string, campaign_id: (t.campaign_id as string | null) ?? null, channel: t.channel as TouchChannel,

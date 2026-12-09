@@ -262,6 +262,28 @@ describe("chunk 8 social and touches on SQL", () => {
     });
   });
 
+  test("UAT 1: re-check of unsent social drafts that show Ready: the ones that fail stop being Ready; a dry run changes nothing; a second run finds nothing", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      await seed(tx);
+      const BAD = "Hi, I noticed your 4.8 star rating and 200 reviews on Google. Would your assistant like a 30-minute free call? Best, Lakshmi";
+      await tx`update social_messages set body = ${BAD} where record_id = 's8-lead-facebook' and step_key = 'message'`;
+      await tx`update social_messages set review_status = 'ready', review_reasons = '[]', body = ${BAD} where record_id = 's8-lead-instagram'`;
+      const before = await tx`select step_key, review_status from social_messages where lead_id = 's8-lead' order by record_id, step`;
+      const dry = await so.recheckReadySocial(tx, { apply: false });
+      assert.ok(dry.looked >= 2 && dry.downgraded >= 2, JSON.stringify(dry));
+      assert.deepEqual(await tx`select step_key, review_status from social_messages where lead_id = 's8-lead' order by record_id, step`, before, "dry run changes nothing");
+      const done = await so.recheckReadySocial(tx, { apply: true });
+      assert.equal(done.downgraded, dry.downgraded);
+      const [ig] = await tx`select review_status, review_reasons from social_messages where record_id = 's8-lead-instagram'`;
+      assert.notEqual(ig.review_status, "ready");
+      assert.ok(ig.review_reasons.some((r) => /Re-checked/.test(r)) && ig.review_reasons.length >= 2, JSON.stringify(ig.review_reasons));
+      const [fb] = await tx`select review_status from social_messages where record_id = 's8-lead-facebook' and step_key = 'message'`;
+      assert.notEqual(fb.review_status, "ready");
+      assert.deepEqual(await so.recheckReadySocial(tx, { apply: true }), { looked: (await so.recheckReadySocial(tx, { apply: false })).looked, downgraded: 0, blocked: 0 }, "nothing left to change");
+    });
+  });
+
   test("F14: a manual link is never replaced by a site check's link", async () => {
     await n.callWrite(async (tx) => {
       await seed(tx);
