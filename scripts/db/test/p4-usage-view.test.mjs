@@ -54,13 +54,16 @@ describe("F4 usage card rows", () => {
     assert.deepEqual([d.used, d.limit, m.used, m.limit, m.limit_is_default], [12, 100, 420, 3000, true]);
     assert.equal(m.period, "month");
   });
-  test("Apify: a free read from Apify (USD used and its monthly cap) replaces our run count; a limit saved in Settings still wins; no read = our count", () => {
+  test("Apify: a free read from Apify (USD used and its monthly cap) replaces our run count; a limit saved in Settings still wins; no read = the plan defaults ($5, the 24th)", () => {
     const reads = { apify: { used: 3.5, limit: 5, unit: "USD this month", ends_on: "2026-12-20" } };
     const a = row(uv.usageRows({ apify: { today: 1, month: 9, bytes_today: 0 } }, {}, NOW, uv.SERVICES, reads), "apify");
     assert.deepEqual([a.used, a.limit, a.unit, a.resets_on, a.level], [3.5, 5, "USD this month", "2026-12-20", "ok"]);
     const own = row(uv.usageRows({}, { apify: { limit: 3.6 } }, NOW, uv.SERVICES, reads), "apify");
     assert.equal(own.limit, 3.6); assert.equal(own.level, "red");
     const none = row(uv.usageRows({ apify: { today: 1, month: 9, bytes_today: 0 } }, {}, NOW), "apify");
-    assert.deepEqual([none.used, none.unit], [9, "runs"]);
+    // UAT 6: with no read and no limit of your own, Apify shows the plan's defaults: $5 a month, resets on the 24th; no number is made up from run counts.
+    assert.deepEqual([none.used, none.unit, none.limit, none.limit_is_default, none.resets_on, none.level], [null, "USD this month", 5, true, "2026-12-24", "unknown"]);
+    assert.equal(row(uv.usageRows({}, {}, new Date("2026-12-25T10:00:00Z")), "apify").resets_on, "2027-01-24");
+    assert.equal(row(uv.usageRows({}, { apify: { billing_day: 15 } }, NOW), "apify").resets_on, "2026-12-15", "a day saved in Settings wins");
   });
 });

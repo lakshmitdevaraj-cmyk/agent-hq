@@ -50,9 +50,9 @@ describe("F4 usage actions", () => {
       const key = "TEST-ONLY-not-an-apify-key-1";
       const was = (await tx`select data from service_config where service = 'apify'`)[0];
       await tx`delete from service_config where service = 'apify'`;
-      // no key saved: no call at all, our own run count
+      // no key saved: no call at all, the plan defaults ($5 a month, the 24th)
       let r = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: good });
-      assert.equal(seen.length, 0); assert.equal(r.rows.find((x) => x.key === "apify").unit, "runs");
+      assert.equal(seen.length, 0); assert.equal(r.rows.find((x) => x.key === "apify").unit, "USD this month");
       await tx`insert into service_config (service, updated_at, data) values ('apify', now(), ${tx.json({ key })})`;
       r = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: good });
       const a = r.rows.find((x) => x.key === "apify");
@@ -63,7 +63,7 @@ describe("F4 usage actions", () => {
       for (const bad of [async () => new Response("no", { status: 401 }), async () => { throw new Error("down"); }, async () => new Response("{}", { status: 200 }), async () => new Response(JSON.stringify({ data: { limits: {}, current: {} } }), { status: 200 })]) {
         const f = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: bad });
         const x = f.rows.find((y) => y.key === "apify");
-        assert.deepEqual([x.used, x.unit], [2, "runs"], "a failed or odd read never breaks the card");
+        assert.deepEqual([x.used, x.unit, x.limit, x.resets_on], [null, "USD this month", 5, "2026-12-24"], "a failed or odd read never breaks the card: the plan defaults show");
         assert.ok(!JSON.stringify(f).includes(key), "the token is never in the answer");
       }
       void was;

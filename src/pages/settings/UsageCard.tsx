@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import GlassCard from "@/components/GlassCard";
 import { Button, Input } from "@/components/ui";
 import { call } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { cn, formatDay } from "@/lib/utils";
 
 // P4 part F4 (F29): what we use of each outside service. Counted by this app, so it can be a little behind the service's own page.
 type Row = {
@@ -45,7 +45,7 @@ export default function UsageCard() {
               </div>
             )}
             <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted mt-1">
-              <span>Resets {r.resets_on}. {r.resets_note}</span>
+              <span>Resets {formatDay(r.resets_on)}. {r.resets_note}</span>
               {r.link_text && <a className="text-primary underline" href={r.url} target="_blank" rel="noreferrer">{r.link_text}</a>}
               {edit?.key === r.key ? (
                 <span className="flex items-end gap-2">

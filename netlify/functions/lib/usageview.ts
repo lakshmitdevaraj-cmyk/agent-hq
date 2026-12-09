@@ -14,9 +14,13 @@ export type ServiceDef = {
   note?: string;
   /** A second row over another service's counts (AgentMail: 100 a day and 3,000 a month, both from the one count). */
   countsAs?: string;
+  /** UAT 6: what to show when nothing could be read from the service and no limit is saved (Apify: the free plan's $5 a month). */
+  noRead?: { unit: string; limit: number };
+  /** The billing day to use when none is saved in Settings (Apify's cycle starts on the 24th). */
+  defaultBillingDay?: number;
 };
 export const SERVICES: ServiceDef[] = [
-  { key: "apify", label: "Apify", period: "month", unit: "runs", source: "counted", url: "https://console.apify.com/billing", note: "Apify's own spend this month is read free from Apify. If that read fails, this counts the runs we start." },
+  { key: "apify", label: "Apify", period: "month", unit: "runs", source: "counted", noRead: { unit: "USD this month", limit: 5 }, defaultBillingDay: 24, url: "https://console.apify.com/billing", note: "Apify's own spend this month is read free from Apify. If that read is not possible, the free plan's $5 a month is shown and you check the site." },
   { key: "neon", label: "Neon", period: "month", unit: "compute hours", source: "site", url: "https://console.neon.tech", note: "No free usage read on this plan." },
   { key: "gemini", label: "Gemini", period: "day", unit: "calls", source: "counted", url: "https://aistudio.google.com/usage", note: "Counts our calls. Resets at midnight Pacific (1:30 pm IST in winter, 12:30 pm in summer)." },
   { key: "netlify", label: "Netlify", period: "month", unit: "credits", source: "site", url: "https://app.netlify.com", note: "Netlify's usage numbers are not in a documented API." },
@@ -77,14 +81,16 @@ export function usageRows(counts: Counts, limits: Limits, now: Date = new Date()
     const limit = own ?? (def.defaultLimit ?? null);
     const c = counts[def.countsAs ?? def.key];
     const read = reads[def.key];
-    const used = read ? read.used : def.source === "counted" ? (c ? (def.period === "day" ? c.today : c.month) : 0) : null;
-    const reset = resetOf(def, now, Number(l.billing_day) || (def.countsAs ? Number(limits[def.countsAs]?.billing_day) || 1 : 1));
+    // UAT 6: no read and no limit of your own: the plan's defaults, no number made up from our run count (it counts runs, the limit is dollars).
+    const planDefault = !read && own == null && def.noRead != null;
+    const used = read ? read.used : planDefault ? null : def.source === "counted" ? (c ? (def.period === "day" ? c.today : c.month) : 0) : null;
+    const reset = resetOf(def, now, Number(l.billing_day) || (def.countsAs ? Number(limits[def.countsAs]?.billing_day) || 1 : def.defaultBillingDay ?? 1));
     // A read gives the plan's own limit; a limit saved in Settings still wins.
-    const lim = read ? (own ?? read.limit) : limit;
+    const lim = read ? (own ?? read.limit) : planDefault ? def.noRead!.limit : limit;
     return {
-      key: def.key, label: def.label, unit: read ? read.unit : def.unit, period: def.period, source: def.source,
-      used, limit: lim, limit_is_default: !read && own == null && def.defaultLimit != null, percent: used != null && lim ? Math.min(100, (used / lim) * 100) : null,
-      level: levelOf(used, lim), resets_on: read?.ends_on ?? reset.on, resets_note: read ? "Read from the service" : reset.note, url: def.url, link_text: def.source === "site" ? "check on the site" : null,
+      key: def.key, label: def.label, unit: read ? read.unit : planDefault ? def.noRead!.unit : def.unit, period: def.period, source: def.source,
+      used, limit: lim, limit_is_default: !read && own == null && (def.defaultLimit != null || planDefault), percent: used != null && lim ? Math.min(100, (used / lim) * 100) : null,
+      level: levelOf(used, lim), resets_on: read?.ends_on ?? reset.on, resets_note: read ? "Read from the service" : reset.note, url: def.url, link_text: def.source === "site" || planDefault ? "check on the site" : null,
       note: read ? "Read free from the service itself." : def.note ?? "",
     };
   });
