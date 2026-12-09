@@ -69,4 +69,12 @@ describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped
     const out = sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: GOOD.follow_up, last: GOOD.last }, inp);
     for (const c of out) assert.deepEqual(c.hits.map((h) => h.id), [], `${c.key}: ${c.hits.map((h) => h.id).join(",")}`);
   });
+  test("a draft that still says 'my agency's website' is flagged once Settings holds the v2 proof line, in a follow-up and in an email", async () => {
+    const OLD = "Hi there, I messaged you last week about missed calls. I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call. Want a 2-minute recording of one answering a call for Made-up Plumbing?";
+    const f = sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: OLD, last: GOOD.last }, inp).find((c) => c.key === "follow_up");
+    assert.ok(f.hits.some((h) => h.id === "proof-drift") && f.status === "check", f.hits.map((h) => h.id).join(","));
+    const e = rules.checkStep("email3", OLD, { channel: "email", proofLine: PROOF, freeAsset: inp.freeAsset1 });
+    assert.ok(e.some((h) => h.id === "proof-drift"));
+    assert.ok(!sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: GOOD.follow_up, last: GOOD.last }, inp).some((c) => c.hits.some((h) => h.id === "proof-drift")));
+  });
 });

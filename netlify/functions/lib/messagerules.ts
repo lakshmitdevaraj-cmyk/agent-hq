@@ -176,6 +176,8 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
     const claims = /\bI(?:'ve| have)? (?:built|made|created|use|run|put together)\b/i.test(t);
     if ((claims || kind === "email3") && (proofOverlap(t, ctx.proofLine) < proofWordCount(ctx.proofLine) || (!/\bmy own\b/i.test(ctx.proofLine) && /\bmy own\b|\bown website\b/i.test(t)))) hits.push(H("proof-drift", "soft", "The proof sentence strays from your Settings proof line", "Say the proof the way the Settings proof line says it; do not add or change what was built."));
   }
+  // 10 Dec (Lakshmi): drafts written with the old default proof line ("my agency's website") are flagged once Settings holds a proof line that does not say it.
+  if (ctx.proofLine?.trim() && !/\bagency\b/i.test(ctx.proofLine) && /\bmy agency\b|\bagency'?s website\b/i.test(t)) hits.push(H("proof-drift", "soft", "Old proof line (\"my agency's website\")", "Your Settings proof line says it differently now; use the Settings proof line word for word."));
   const earlierMin = (ctx.earlierChars ?? []).length ? Math.min(...(ctx.earlierChars ?? [])) : null;
 
   if (kind === "email1") {
