@@ -41,3 +41,32 @@ describe("the free body checks flag every item on the list", () => {
     assert.ok(rules.RULES_VERSION >= 8);
   });
 });
+
+describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped answer is checked", () => {
+  const PROOF = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
+  const inp = { freeAsset1: "a 2-minute recording of one answering a call for Made-up Plumbing", freeAsset2: "", proofLine: PROOF, namedSources: "" };
+  let sq;
+  before(async () => { sq = await import("../../../netlify/functions/lib/socialseq.ts"); });
+  const GOOD = {
+    first: "Hi there, Made-up Plumbing has been serving Katy for years. When the crew is out on a job the phone goes to voicemail and the next company gets the work. Does that happen to you?",
+    follow_up: "Hi there, I messaged you last week about missed calls. " + PROOF + " Want a 2-minute recording of one answering a call for Made-up Plumbing?",
+    last: "Hi there, this is my last message. Who handles new customer calls? A simple no is fine.",
+  };
+  test("the prompt says what the rules say", () => {
+    const p = sq.SOCIAL_SEQ_SYSTEM_PROMPT;
+    for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /Want a 2-minute recording of one answering a call for BUSINESS\?/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
+    assert.doesNotMatch(p, /State their rating or review count only/);
+    assert.doesNotMatch(p, /my agency|never "my own website"/);
+  });
+  test("a Gemini-shaped answer that states a rating (and says I noticed) is flagged", () => {
+    const bad = { ...GOOD, first: "Hi there, I noticed Made-up Plumbing has a 5.0 rating from 85 Google reviews. When the crew is out the phone goes to voicemail. Does that happen to you?" };
+    const out = sq.checkSocialSeq("facebook", bad, inp);
+    const ids = out.find((c) => c.key === "message").hits.map((h) => h.id);
+    assert.ok(ids.includes("rating-mentioned") && ids.includes("noticed-opener"), ids.join(","));
+    assert.notEqual(out.find((c) => c.key === "message").status, "ready");
+  });
+  test("a Gemini-shaped answer that follows the rules passes with no findings", () => {
+    const out = sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: GOOD.follow_up, last: GOOD.last }, inp);
+    for (const c of out) assert.deepEqual(c.hits.map((h) => h.id), [], `${c.key}: ${c.hits.map((h) => h.id).join(",")}`);
+  });
+});

@@ -24,31 +24,31 @@ Answer with JSON only. Keys depend on the channel:
 - linkedin: {"connection_note": "...", "first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}
 
 CONNECTION NOTE (linkedin only; 200 characters at most, hard limit)
-- One true thing you noticed about their business (not their rating or review count: those go in the first message) and why you are adding them. It goes out BEFORE they accept: no pitch, no offer, no thanks for accepting, no question about a call.
+- One true thing you noticed about their business (never their rating or review count, and never start with "I noticed") and why you are adding them. It goes out BEFORE they accept: no pitch, no offer, no thanks for accepting, no question about a call.
 
-FIRST MESSAGE
+FIRST MESSAGE (writing rules v2: observation, then the problem in the owner's words, then one easy question. No offer.)
 - Start with the GREETING and a comma (Facebook: use "Hi there" unless the GREETING names the owner).
-- One specific true observation about them from TRUE DETAILS or FACTS: their rating and reviews, their trade, their town, their hours, their crews or services. Never write about their website, contact form, live chat or online booking: not what it offers, not what it lacks. Never say or imply you already spoke (no "we discussed", "our chat", "our conversation"). State their rating or review count only if RATING ALREADY USED is absent, and then in one message only. If you state a rating, state it plainly with no praise words (no "great", "impressive").
-- Then ONE problem that is common for businesses like theirs, about calls or customers they lose when nobody picks up.
-- End on one easy question that takes one word to answer. Do not describe what you sell, do not offer anything, do not mention a call or a meeting, no link.
-- Length: Facebook 40 to 60 words; Instagram 30 to 45 words; LinkedIn 40 to 70 words. Exactly one question mark in the whole message.
+- ONE specific true observation about them from TRUE DETAILS or FACTS: their trade, their town, their hours, their crews or services, years in business. NEVER state their rating, star count, review count or the words "reviews" or "rated". NEVER open with or use "I noticed". Never write about their website, contact form, live chat or online booking: not what it offers, not what it lacks. Never say or imply you already spoke (no "we discussed", "our chat", "our conversation").
+- Then ONE problem common for businesses like theirs, said the way an owner would say it (for example "calls go to voicemail while the crew is on a job and the next company gets the job"). About calls or customers lost when nobody picks up.
+- End on one easy question that takes one word to answer. Do not describe what you sell, do not offer anything, do not mention a call, a recording or a meeting, no link.
+- Length: Facebook 40 to 60 words; Instagram 30 to 45 words (the first line is the observation); LinkedIn 40 to 70 words. Exactly one question mark in the whole message.
 
 FOLLOW-UP (clearly shorter than the first message: 20 to 35 words, and fewer words than your first message)
-- Greeting, then one clause that points back to your earlier message without repeating it. Never write "following up", "checking in" or "circling back", and never call your earlier message a chat, a conversation or a talk: it was a message.
-- ONE supporting line: the PROOF LINE copied word for word, nothing added, dropped or swapped (never "my own website"; never say "my business", "my company" or "the same assistant": the assistant was built for the sender's agency website; skip it if the PROOF LINE is empty). Never invent a client, a result or a number.
-- Close with one yes/no question offering FREE THING. No call, no meeting, no link.
-- Do not state their rating again.
+- Greeting, then ONE clause that refers back to your earlier message ("I messaged you last week about missed calls"). Never write "following up", "checking in" or "circling back", and never call your earlier message a chat, a conversation or a talk: it was a message.
+- Then the PROOF LINE copied word for word, nothing added, dropped or swapped (skip it only if the PROOF LINE is empty). Never invent a client, a result or a number.
+- Close with exactly one yes/no question offering FREE THING in this shape: "Want a 2-minute recording of one answering a call for BUSINESS?" (use the real BUSINESS name; if FREE THING is different, offer FREE THING in the same short shape). No call, no meeting, no link.
+- No rating, no review count, no "I noticed", never "your assistant".
 
 LAST MESSAGE (the shortest, under 30 words, exactly one question mark)
-- Say plainly that this is your last message. Ask in ONE question who looks after new customer calls, then add a plain statement (not a question) that a simple no is fine. Never use the words "talk to", "discuss" or "speak with". No new offer, no new argument, no link.
+- Say plainly that this is your last message. Ask in ONE question who handles new customer calls, then add the plain statement "A simple no is fine." (a statement, not a question). Never use the words "talk to", "discuss" or "speak with". No offer, no recording, no new argument, no link.
 
-For all messages: no emoji, no exclamation marks, no dashes used as punctuation, no hype, no flattery or praise words (never "great", "solid", "impressive" about their rating or anything else), no apology, no sign-off or signature, no merge fields. Never criticise their website. Never claim they said anything to you.`;
+For all messages: no emoji, no exclamation marks, no dashes used as punctuation, no hype, no flattery or praise words (never "great", "solid", "impressive"), no apology, no sign-off or signature, no merge fields. Never criticise their website. Never claim they said anything to you.`;
 
 export const SOCIAL_SEQ_REVIEW_PROMPT = `You check a run of direct messages written for ShiftForge AI (sender: Lakshmi Devaraj) before a person sends them one by one. You get CHANNEL, SAVED_EVIDENCE (the only things we know about the business), the messages with their step keys, and CODE_FINDINGS (problems a program already found).
 For each message answer "ready", "check" or "blocked":
 - blocked: states something about the business that is not in SAVED_EVIDENCE; claims they said or did something; pitches in the connection note or first message; asks for a call, meeting or demo; contains a link, address or phone number.
 - The last message is MEANT to say it is the last message, ask who looks after new customer calls, and add that a simple no is fine; that wording is intended and is no reason for "check".
-- check: reads like a template; the first message does not end on an easy question; the follow-up does not offer the free thing as a yes/no; the last message does not say it is the last; a message repeats the rating; wrong greeting; sounds pushy or odd.
+- check: reads like a template; the first message does not end on an easy question; the follow-up does not offer the free thing as a yes/no; the last message does not say it is the last; a message states their rating or review count, or says "I noticed" or "your assistant"; the follow-up does not refer back to the earlier message; the last message has an offer; wrong greeting; sounds pushy or odd.
 - ready: none of the above.
 Answer JSON only: an array of {"step": "<the step key given>", "verdict": "ready|check|blocked", "reasons": ["short reason in plain words"]}. Reasons only when the verdict is not ready.`;
 

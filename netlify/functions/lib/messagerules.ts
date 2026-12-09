@@ -174,7 +174,7 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   // A claim that the sender built or uses the assistant must stay close to the Settings proof line (their own website, never "my business").
   if (ctx.proofLine?.trim()) {
     const claims = /\bI(?:'ve| have)? (?:built|made|created|use|run|put together)\b/i.test(t);
-    if ((claims || kind === "email3") && (proofOverlap(t, ctx.proofLine) < proofWordCount(ctx.proofLine) || /\bmy own\b|\bown website\b/i.test(t))) hits.push(H("proof-drift", "soft", "The proof sentence strays from your Settings proof line", "Say the proof the way the Settings proof line says it; do not add or change what was built."));
+    if ((claims || kind === "email3") && (proofOverlap(t, ctx.proofLine) < proofWordCount(ctx.proofLine) || (!/\bmy own\b/i.test(ctx.proofLine) && /\bmy own\b|\bown website\b/i.test(t)))) hits.push(H("proof-drift", "soft", "The proof sentence strays from your Settings proof line", "Say the proof the way the Settings proof line says it; do not add or change what was built."));
   }
   const earlierMin = (ctx.earlierChars ?? []).length ? Math.min(...(ctx.earlierChars ?? [])) : null;
 
@@ -254,7 +254,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 9; // 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 10; // 10: the default proof line is the v2 one (my own website), the social writer prompt follows the v2 rules. 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.

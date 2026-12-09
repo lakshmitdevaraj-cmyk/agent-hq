@@ -13,7 +13,7 @@ import { checkStep, checkSubject, statusOf, mentionsRating, dedupeReasons, tidyS
 
 export const DEFAULT_ASSET_1 = "a 2-minute recording of an AI receptionist answering a call for [business name]: taking the job details and booking it";
 export const DEFAULT_ASSET_2 = "a phone number you can call to hear the assistant yourself";
-export const DEFAULT_PROOF = "I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call.";
+export const DEFAULT_PROOF = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
 export const DEFAULT_GAPS = [3, 8, 15];
 
 export type StepInputs = { freeAsset1: string; freeAsset2: string; proofLine: string; namedSources: string };
