@@ -48,7 +48,7 @@ describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped
   let sq;
   before(async () => { sq = await import("../../../netlify/functions/lib/socialseq.ts"); });
   const GOOD = {
-    first: "Hi there, Made-up Plumbing has been serving Katy for years, and a crew that busy is often out on a job when the phone rings. The call goes to voicemail, the caller tries the next company on the list, and that job is gone for good. Does that happen to you?",
+    first: "Hi there, Made-up Plumbing has been serving Katy for years, and a crew that busy is often out on a job when the phone rings. The call goes to voicemail, the caller tries the next company on the list, and that job is gone for good before you even see the missed call. Does that happen to you?",
     follow_up: "Hi there, I messaged you last week about missed calls. " + PROOF + " Want a 2-minute recording of one answering a call for Made-up Plumbing?",
     last: "Hi there, this is my last message. Who handles new customer calls? A simple no is fine.",
   };
