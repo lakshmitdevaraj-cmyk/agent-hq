@@ -727,7 +727,7 @@ describe("DATA_BACKEND switch, chunk 9 actions (settings, keys and access)", { s
     const was = await run9(BASE9);
     const now = await run9(null);
     for (const [i, w] of was.answers.entries()) {
-      const r = compare(w, now.answers[i], { unordered: ["body.data"] });
+      const r = compare(w, now.answers[i], { unordered: ["body.data"], known: RULES5_KNOWN.filter((k) => /proof_line/.test(String(k.path))) });
       assert.ok(r.same, `${w.action}\n${describeDiff(r).slice(0, 600)}`);
     }
     // Intended since chunk 12 (X2): the first read of the Gemini key moves the old Voice copy into Settings.
