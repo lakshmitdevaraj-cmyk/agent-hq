@@ -60,7 +60,10 @@ describe("chunk 11: old vs new", { skip }, () => {
   test("outreach.analytics.summary: totals and each campaign's email numbers are equal", async () => {
     const was = (await old.call("outreach.analytics.summary")).body.data;
     const now = await n.call((tx) => analytics.runAnalyticsAction(tx, "outreach.analytics.summary", {}));
-    for (const k of ["campaigns", "sent", "delivered", "bounced", "clicked", "replied"]) assert.equal(now.totals[k], was.totals[k], `totals.${k}`);
+    for (const k of ["campaigns", "sent", "delivered", "bounced", "clicked"]) assert.equal(now.totals[k], was.totals[k], `totals.${k}`);
+    // P4 part G (intended): "replied" is now an email answered by a person (or an old import with no reply row), the same as the Replies tile and the
+    // step table. The old rule also counted an email whose only reply was a system message or a bounce report, so SQL is never higher.
+    assert.ok(now.totals.replied <= was.totals.replied, `totals.replied ${now.totals.replied} vs old ${was.totals.replied}`);
     assert.deepEqual(Object.keys(now).sort(), Object.keys(was).sort());
     assert.deepEqual(Object.keys(now.totals).sort(), Object.keys(was.totals).sort());
     const byId = new Map(now.campaigns.map((c) => [c.id, c]));
@@ -70,7 +73,7 @@ describe("chunk 11: old vs new", { skip }, () => {
       if (!x) continue;
       compared++;
       if (w.name !== x.name || iso(w.created_at) !== x.created_at) bad++;
-      for (const k of NUMS) if (w[k] !== x[k]) bad++;
+      for (const k of NUMS) if (k === "emails_replied" ? x[k] > w[k] : w[k] !== x[k]) bad++; // emails_replied: see the part G note above
       if (w.leads_imported !== x.leads_imported) leadsDiff++;
     }
     assert.ok(compared > 0 || was.campaigns.length === 0, "some campaigns compared");

@@ -72,3 +72,11 @@ test("db/local/.env.live is git-ignored like db/local/.env (a public repo)", asy
   const { spawnSync } = await import("node:child_process");
   for (const f of ["db/local/.env", "db/local/.env.live"]) assert.equal(spawnSync("git", ["check-ignore", "-q", f]).status, 0, `${f} must be ignored`);
 });
+test("ALCANCE_SCHEMA (the dress rehearsal's scratch schema) is only a rehearsal_<name> schema, only on alcance-test, only on a direct connection", async () => {
+  const { rehearsalSchema } = await import("../guard.mjs");
+  assert.equal(rehearsalSchema({}, "alcance-test", true), null);
+  assert.equal(rehearsalSchema({ ALCANCE_SCHEMA: "rehearsal_20261209" }, "alcance-test", true), "rehearsal_20261209");
+  for (const bad of ["public", "rehearsal_", "x; drop schema public", "Rehearsal_A", "rehearsal_" + "a".repeat(40)]) assert.throws(() => rehearsalSchema({ ALCANCE_SCHEMA: bad }, "alcance-test", true), /rehearsal_/, bad);
+  assert.throws(() => rehearsalSchema({ ALCANCE_SCHEMA: "rehearsal_a" }, "alcance-live", true), /alcance-test/);
+  assert.throws(() => rehearsalSchema({ ALCANCE_SCHEMA: "rehearsal_a" }, "alcance-test", false), /direct/);
+});

@@ -43,3 +43,14 @@ export function checkTestsOnTestProject(project, env = process.env) {
 export function checkMarker(env, project = "alcance-test") {
   if (env.DB_PROJECT !== project) throw new Error(`refusing to connect: ${envFileName(project) === ".env" ? "db/local/.env" : "db/local/" + envFileName(project)} must contain the line DB_PROJECT=${project} (the strings in it must be the "${project}" project's)`);
 }
+
+/** The dress rehearsal (P4 part G) builds the whole database in a scratch schema of alcance-test, so nothing there is touched: ALCANCE_SCHEMA=rehearsal_<name>.
+ *  Only on alcance-test, only on a direct connection (the pooler ignores a search path), and only a name of that shape (it goes into a SQL setting). */
+export function rehearsalSchema(env, project, direct) {
+  const name = env.ALCANCE_SCHEMA;
+  if (!name) return null;
+  if (!/^rehearsal_[a-z0-9_]{1,30}$/.test(name)) throw new Error("ALCANCE_SCHEMA must look like rehearsal_<name> (lower-case letters, digits, underscores)");
+  if (project !== "alcance-test") throw new Error("ALCANCE_SCHEMA works on alcance-test only");
+  if (!direct) throw new Error("ALCANCE_SCHEMA needs the direct connection (the pooler ignores a search path)");
+  return name;
+}

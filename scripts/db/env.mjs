@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import dns from "node:dns";
 import tls from "node:tls";
 import postgres from "postgres";
-import { checkNotBlocked, checkMarker, checkTestsOnTestProject, envFileName, projectFromArgs } from "./guard.mjs";
+import { checkNotBlocked, checkMarker, checkTestsOnTestProject, envFileName, projectFromArgs, rehearsalSchema } from "./guard.mjs";
 
 // P4 part G: `--project alcance-live` (see guard.mjs). Every database script gets it through this file.
 export const PROJECT = projectFromArgs(process.argv, process.env);
@@ -67,8 +67,10 @@ export function describe(branch, direct = true) {
  * so `ssl` is set here, which overrides the string. `ssl` can be passed to add checks (see check.mjs).
  */
 export function connect(branch = "dev", { direct = true, max = 1, ssl = {} } = {}) {
+  const schema = rehearsalSchema(process.env, PROJECT, direct);
   return postgres(urlFor(branch, direct), {
     max,
+    ...(schema ? { connection: { search_path: `${schema},public` } } : {}), // dress rehearsal: a scratch schema (guard.mjs)
     prepare: direct,
     onnotice: () => {},
     connect_timeout: 20,

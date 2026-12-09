@@ -44,6 +44,7 @@ describe("F4 usage actions", () => {
       await tx`delete from usage_counts`;
       await add(tx, "apify", "2026-12-02", 2);
       const seen = [];
+      // shape checked against the real answer on 9 Dec 2026 (data.monthlyUsageCycle.endAt, data.limits.maxMonthlyUsageUsd, data.current.monthlyUsageUsd)
       const body = { data: { monthlyUsageCycle: { startAt: "2026-11-20T00:00:00.000Z", endAt: "2026-12-20T23:59:59.999Z" }, limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: 1.25 } } };
       const good = async (u, init) => { seen.push([String(u), init]); return new Response(JSON.stringify(body), { status: 200 }); };
       const key = "TEST-ONLY-not-an-apify-key-1";
@@ -55,7 +56,7 @@ describe("F4 usage actions", () => {
       await tx`insert into service_config (service, updated_at, data) values ('apify', now(), ${tx.json({ key })})`;
       r = await ra.runRunnerAction(tx, "outreach.usage.read", {}, { now: () => NOW, fetch: good });
       const a = r.rows.find((x) => x.key === "apify");
-      assert.deepEqual([a.used, a.limit, a.unit, a.resets_on], [1.25, 5, "USD this month", "2026-12-20"]);
+      assert.deepEqual([a.used, a.limit, a.unit, a.resets_on], [1.25, 5, "USD this month", "2026-12-21"]);
       assert.equal(seen.length, 1); assert.equal(seen[0][0], "https://api.apify.com/v2/users/me/limits");
       assert.ok(!seen[0][0].includes(key), "the token is not in the URL"); assert.equal(seen[0][1].headers.Authorization, `Bearer ${key}`);
       assert.equal(String(seen[0][1].method ?? "GET").toUpperCase(), "GET");

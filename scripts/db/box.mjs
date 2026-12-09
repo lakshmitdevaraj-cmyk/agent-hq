@@ -2,6 +2,7 @@
 // and does not fit 25 minutes from the Mac).
 //   npm run test:box                              -> bring the box to the current commit, start `npm run test:full` there in the background
 //   npm run test:box -- --area scripts/db/test/x.test.mjs   -> the same for only those files (a short proof)
+//   npm run test:box -- --rehearse                -> the go-live dress rehearsal (scripts/db/rehearse.mjs) on the box, in the background, log rehearsal-<stamp>.log
 //   npm run test:box -- --read [log name]         -> print the end of the newest (or named) log on the box
 // The key INSTABOX_API_KEY is read from db/local/.env, goes only in the request header, and is never printed or logged.
 // The box is brought to origin/<branch> exactly (git reset --hard; untracked and ignored files such as db/local/.env stay).
@@ -53,8 +54,9 @@ try {
   const files = area >= 0 ? args.slice(area + 1).filter((f) => /^[A-Za-z0-9._\/-]+$/.test(f)) : [];
   if (area >= 0 && !files.length) throw new Error("--area needs file names");
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-  const log = `suite-${stamp}.log`;
-  const run = area >= 0 ? `npm run test:area -- ${files.join(" ")}` : "npm run test:full";
+  const rehearse = args.includes("--rehearse");
+  const log = rehearse ? `rehearsal-${stamp}.log` : `suite-${stamp}.log`;
+  const run = rehearse ? "node scripts/db/rehearse.mjs ~/agent-hq-backups/p1-2026-11-26" : area >= 0 ? `npm run test:area -- ${files.join(" ")}` : "npm run test:full";
   const cmd = `cd ${DIR} && git fetch -q origin +refs/heads/${branch}:refs/remotes/origin/${branch} && git checkout -q -B ${branch} origin/${branch} && git reset -q --hard origin/${branch} && echo "box is on commit $(git rev-parse --short HEAD)" && ` +
     `(ALCANCE_TEST_BOX=1 nohup setsid ${run} > ~/${log} 2>&1 < /dev/null & echo started)`;
   const r = await exec(id, cmd);

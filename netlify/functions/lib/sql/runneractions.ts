@@ -34,7 +34,9 @@ async function readApify(q: Q, f: typeof fetch): Promise<Reads["apify"] | null> 
     const d = ((await r.json()) as { data?: { limits?: { maxMonthlyUsageUsd?: unknown }; current?: { monthlyUsageUsd?: unknown }; monthlyUsageCycle?: { endAt?: unknown } } })?.data;
     const used = d?.current?.monthlyUsageUsd, cap = d?.limits?.maxMonthlyUsageUsd;
     if (typeof used !== "number" || !Number.isFinite(used)) return null;
-    const end = typeof d?.monthlyUsageCycle?.endAt === "string" ? d.monthlyUsageCycle.endAt.slice(0, 10) : null;
+    // endAt is the last millisecond of the cycle (23:59:59.999 on the 23rd): the reset day is the next day, the 24th.
+    const endMs = typeof d?.monthlyUsageCycle?.endAt === "string" ? Date.parse(d.monthlyUsageCycle.endAt) : NaN;
+    const end = Number.isFinite(endMs) ? new Date(endMs + 1000).toISOString().slice(0, 10) : null;
     return { used: Math.round(used * 100) / 100, limit: typeof cap === "number" && cap > 0 ? cap : null, unit: "USD this month", ends_on: end };
   } catch { return null; }
 }
