@@ -235,8 +235,8 @@ async function verifyAndSave(q: Q, rec: Rec): Promise<{ rec: Rec; blocked: Array
  * Same free checks as a save (precheckSocial for a single message, checkSocialSeq for a sequence). A draft that fails is no longer Ready:
  * "check" (a sequence step that has a hard hit: "blocked"). Nothing is sent or deleted; `apply: false` only counts. Safe to run again.
  */
-export async function recheckReadySocial(q: Q, opts: { apply: boolean }): Promise<{ looked: number; downgraded: number; blocked: number }> {
-  const keys = await q`select distinct campaign_id, lead_id, channel from social_messages where review_status = 'ready' and status <> 'sent' and sent_at is null and not is_duplicate`;
+export async function recheckReadySocial(q: Q, opts: { apply: boolean; campaignId?: string }): Promise<{ looked: number; downgraded: number; blocked: number }> {
+  const keys = await q`select distinct campaign_id, lead_id, channel from social_messages where review_status = 'ready' and status <> 'sent' and sent_at is null and not is_duplicate and (${opts.campaignId ?? null}::text is null or campaign_id = ${opts.campaignId ?? null})`;
   const inp = resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "");
   let downgraded = 0, blockedN = 0;
   const now = new Date().toISOString();

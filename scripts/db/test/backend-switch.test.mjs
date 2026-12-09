@@ -22,6 +22,7 @@ const skip = !existsSync(join(EXPORT, "manifest.json")) && "P1 export folder not
  */
 const RULES5_KNOWN = [
   { path: /\.rules_version$/, when: (d) => (d.old === 4 && d.new >= 5) || (d.old === 5 && d.new >= 6), why: "RULES_VERSION old → current (5 at F38/F39, 6 at part D, e1fdf2d): drafts re-checked once" },
+  { path: /\.(default_proof_line|proof_line)$/, when: (d) => /agency's website/.test(String(d.old)) && /my own website/.test(String(d.new)), why: "the built-in proof line is the writing-rules v2 one (10 Dec, Lakshmi)" },
   { path: /\.(review_status|reviewed_by|review_reasons(\.length|\[\d+\])?)$/, why: "a draft's code-check result under the F38/F39 rules" },
 ];
 const knownSummary = (hits) => Object.entries(hits.reduce((m, h) => ((m[h.why] = (m[h.why] ?? 0) + 1), m), {})).map(([why, k]) => `${k} × ${why}`).join("; ");

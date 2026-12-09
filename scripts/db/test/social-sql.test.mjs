@@ -270,17 +270,17 @@ describe("chunk 8 social and touches on SQL", () => {
       await tx`update social_messages set body = ${BAD} where record_id = 's8-lead-facebook' and step_key = 'message'`;
       await tx`update social_messages set review_status = 'ready', review_reasons = '[]', body = ${BAD} where record_id = 's8-lead-instagram'`;
       const before = await tx`select step_key, review_status from social_messages where lead_id = 's8-lead' order by record_id, step`;
-      const dry = await so.recheckReadySocial(tx, { apply: false });
+      const dry = await so.recheckReadySocial(tx, { apply: false, campaignId: CID });
       assert.ok(dry.looked >= 2 && dry.downgraded >= 2, JSON.stringify(dry));
       assert.deepEqual(await tx`select step_key, review_status from social_messages where lead_id = 's8-lead' order by record_id, step`, before, "dry run changes nothing");
-      const done = await so.recheckReadySocial(tx, { apply: true });
+      const done = await so.recheckReadySocial(tx, { apply: true, campaignId: CID });
       assert.equal(done.downgraded, dry.downgraded);
       const [ig] = await tx`select review_status, review_reasons from social_messages where record_id = 's8-lead-instagram'`;
       assert.notEqual(ig.review_status, "ready");
       assert.ok(ig.review_reasons.some((r) => /Re-checked/.test(r)) && ig.review_reasons.length >= 2, JSON.stringify(ig.review_reasons));
       const [fb] = await tx`select review_status from social_messages where record_id = 's8-lead-facebook' and step_key = 'message'`;
       assert.notEqual(fb.review_status, "ready");
-      assert.deepEqual(await so.recheckReadySocial(tx, { apply: true }), { looked: (await so.recheckReadySocial(tx, { apply: false })).looked, downgraded: 0, blocked: 0 }, "nothing left to change");
+      assert.deepEqual(await so.recheckReadySocial(tx, { apply: true, campaignId: CID }), { looked: (await so.recheckReadySocial(tx, { apply: false, campaignId: CID })).looked, downgraded: 0, blocked: 0 }, "nothing left to change");
     });
   });
 
