@@ -7,6 +7,7 @@
     "scripts/db/test/data-sql.test.mjs",
     "scripts/db/test/forms-sql.test.mjs",
     "scripts/db/test/p4-change-number.test.mjs",
+    "scripts/db/test/p4-changes-action.test.mjs",
     "scripts/db/test/p4-runner-actions.test.mjs",
     "scripts/db/test/p4-runner-core.test.mjs",
     "scripts/db/test/p4-runner-race.test.mjs",
