@@ -554,3 +554,6 @@ Open items (not built or unresolved):
 - `connector-tools` 10 s read-tool limit flake (passes alone).
 - Replies tile (a person's replies) vs the emails table count differently; not unified.
 - Usage-card screenshots not taken.
+
+## P4 part G (9 Dec 2026): DONE
+Full suite on the box at `64b3509`: 1007/1009 in 32 min 51 s, 82.5 MB; the 2 (equivalence tests that pin old behaviour) fixed and re-run 22/22 (no second whole run). Changes: usage card (Apify free read, AgentMail 100/day + 3,000/month, no DeepSeek row), Replies tile = answered emails (one definition everywhere), connector read-tool test bounds statements, `--project alcance-test|alcance-live` on every database script (`db/local/.env.live`, marker must match, tests refuse live), `npm run test:box -- --rehearse` (scratch DATABASE in alcance-test, 42 s end to end: migrate 15 s, import 17 s). Runbook `p4-reports/golive-runbook.md`, report `p4-reports/p4-report.md`, screens `p4-reports/p4-screens/`. My first rehearsal try (scratch schema) re-imported the 26 Nov export onto alcance-test's own tables by mistake (counts unchanged). Waiting on Lakshmi: move `postgres` to dependencies (ask), Netlify/live-export commands at P5, create `alcance-live` and type `.env.live`, delete `p4-reports/runner-check/.env`, GitHub token expires ~12 Dec.

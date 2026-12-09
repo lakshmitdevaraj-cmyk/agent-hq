@@ -109,7 +109,8 @@ async function tab(debugPort, { key, theme = "light", width = 1280, fake = false
   }
   async function shot(name) {
     // A screen with tabs: bring the tab bar to the top so the tab's content is in the picture.
-    await send("Runtime.evaluate", { expression: `(document.querySelector('[role=tablist]')?.scrollIntoView({ block: 'start' }), 0)` });
+    // SHOTS_NOTABS=1: leave the scroll where SHOTS_EVAL put it (the job line sits above the tab bar).
+    if (!process.env.SHOTS_NOTABS) await send("Runtime.evaluate", { expression: `(document.querySelector('[role=tablist]')?.scrollIntoView({ block: 'start' }), 0)` });
     await sleep(300);
     const { data } = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
@@ -228,6 +229,8 @@ try {
         // A first-visit pop-up (the key wizard) hides the screen: close it, as Esc does.
         if (!path.includes("lead=")) for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await sleep(400);
+        // SHOTS_PRE="js": run it in the page before any click (a native confirm() that blocks the screenshot, say: SHOTS_PRE="window.confirm = () => true").
+        if (process.env.SHOTS_PRE) await t.run(process.env.SHOTS_PRE);
         // SHOTS_CLICK="More filters": press the button with that text before the picture (a filter panel, say).
         // Several buttons in a row: SHOTS_CLICK="Social media|Coming up".
         if (process.env.SHOTS_CLICK) for (const text of process.env.SHOTS_CLICK.split("|")) { await t.run(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`); await sleep(600); }
