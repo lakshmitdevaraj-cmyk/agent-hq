@@ -128,7 +128,7 @@ async function insertEmail(sql: Q, e: NewEmail): Promise<string | null> {
 const reviewFields = (ck: CheckResult, at: string, backup = false) =>
   ck.status === "blocked"
     ? { review_status: "blocked", review_reasons: ck.reasons, reviewed_by: "code checks" as string | null, reviewed_at: at as string | null }
-    : { review_status: "check", review_reasons: [backup ? "Written by the backup writer (Gemini). Read it before approving; it is never marked Ready on its own." : "Not reviewed yet"], reviewed_by: null, reviewed_at: null };
+    : { review_status: "check", review_reasons: dedupeReasons([backup ? "Written by the backup writer (Gemini). Read it before approving; it is never marked Ready on its own." : "Not reviewed yet", ...ck.reasons]), reviewed_by: null, reviewed_at: null }; // UAT 1: the free body checks' soft findings are kept, not dropped
 
 /** Saves a patch of old-record fields onto one stored email (only the given columns; `data` merged with ||). */
 async function savePatch(sql: Q, id: string, patch: Row): Promise<void> {
@@ -339,6 +339,11 @@ export async function update(sql: Q, params: Row): Promise<Row> {
     }
     if (!changed && row.review_status === "blocked") {
       fail(400, `Cannot mark this ready: it is Blocked${Array.isArray(row.review_reasons) && row.review_reasons.length ? ` (${(row.review_reasons as string[]).join(" | ")})` : ""}. Edit it to fix the problem, or run Review again.`);
+    }
+    // UAT 1: soft findings (opener, rating, wrong offer for the step, length, refer-back...) need a yes: the screen asks, then sends acknowledge: true.
+    if (ck.reasons.length && params.acknowledge !== true) {
+      await savePatch(sql, id, { ...patch, review_status: "check", review_reasons: dedupeReasons(["Not reviewed yet", ...ck.reasons]), reviewed_by: null, reviewed_at: null });
+      fail(400, `Check this before marking ready: ${ck.reasons.join(" | ")}`, { code: "needs_ack", keep: true });
     }
     Object.assign(patch, { review_status: "ready", review_reasons: [], reviewed_by: "you", reviewed_at: now });
   }

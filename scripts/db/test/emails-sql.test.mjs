@@ -365,6 +365,19 @@ describe("outreach.emails.create", () => {
     assert.deepEqual(good.review_reasons, ["Not reviewed yet"]);
   }));
 
+  test("UAT 1: every soft finding is kept on save (not just 'Not reviewed yet'), and Mark ready needs a yes while any remains", () => withFx(async (tx) => {
+    const SOFT = "Hello team. A different angle on missed calls: when the office is busy, who picks up? We could set up something that answers for you and passes every enquiry on."; // step 3 without its offer: soft, never a hard stop
+    const made = await run(tx, "emails.create", { campaign_id: CID, lead_id: "e5-l3", subject: "plumbing", body_text: SOFT, framework: "four-step", sequence_position: 3, step: 3 }, forbidden());
+    assert.equal(made.review_status === "ready", false);
+    const reasons = (await row(tx, made.id)).review_reasons;
+    assert.ok(reasons.length >= 2, `the findings are saved with the draft, got ${JSON.stringify(reasons)}`);
+    assert.ok(reasons.some((r) => /offer|recording/i.test(r)), "wrong offer for the step is listed");
+    await assert.rejects(run(tx, "emails.update", { campaign_id: CID, email_id: made.id, review_status: "ready" }), (e) => e.status === 400 && /Check this before marking ready/.test(e.message) && e.code === "needs_ack");
+    assert.notEqual((await row(tx, made.id)).review_status, "ready", "still not ready after the refusal");
+    const ok = await run(tx, "emails.update", { campaign_id: CID, email_id: made.id, review_status: "ready", acknowledge: true });
+    assert.deepEqual([ok.review_status, ok.reviewed_by], ["ready", "you"]);
+  }));
+
   test("it remembers the sender defaults, as the old state did (only the given columns of the campaign; updated_at untouched)", () => withFx(async (tx) => {
     const before = (await tx`select updated_at from campaigns where id = ${CID}`)[0].updated_at;
     await run(tx, "emails.create", { ...P, sender_name: "New Sender", framework: "four-step" }, forbidden());

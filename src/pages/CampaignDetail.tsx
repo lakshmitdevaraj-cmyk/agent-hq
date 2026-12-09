@@ -563,7 +563,11 @@ export default function CampaignDetail() {
       await call("outreach.emails.update", { campaign_id: id, email_id: email.id, review_status: "ready" });
       await refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not mark it ready");
+      const msg = e instanceof Error ? e.message : "Could not mark it ready";
+      // The free body checks found something that is not a hard stop: ask, then mark ready only on a yes.
+      if (msg.startsWith("Check this before marking ready:") && confirm(`${msg.replace("Check this before marking ready:", "The checks found:").replace(/ \| /g, "\n- ")}\n\nMark it ready anyway?`)) {
+        try { await call("outreach.emails.update", { campaign_id: id, email_id: email.id, review_status: "ready", acknowledge: true }); } catch (e2) { alert(e2 instanceof Error ? e2.message : "Could not mark it ready"); }
+      } else if (!msg.startsWith("Check this before marking ready:")) alert(msg);
       await refresh();
     }
   }
