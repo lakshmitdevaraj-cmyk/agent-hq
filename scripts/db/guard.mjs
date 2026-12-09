@@ -17,7 +17,29 @@ export function checkNotBlocked(url, blocked = BLOCKED) {
   return url;
 }
 
-/** The old project has a `production` endpoint whose string is not in db/local/.env, so it cannot be on the list: the file must also name the project it points at. */
-export function checkMarker(env) {
-  if (env.DB_PROJECT !== "alcance-test") throw new Error('refusing to connect: db/local/.env must contain the line DB_PROJECT=alcance-test (the strings in it must be the "alcance-test" project\'s)');
+export const PROJECTS = ["alcance-test", "alcance-live"];
+const PROJECT_ERR = "the Neon project must be alcance-test or alcance-live (the old \"alcance\" project is never used)";
+
+/** P4 part G: the Neon project a script works on. `--project <name>` (or `--project=<name>`, or ALCANCE_PROJECT) wins; the default is alcance-test.
+ *  The flag is taken out of `argv`, so a script's own positional arguments are unchanged. */
+export function projectFromArgs(argv, env = {}) {
+  let name = env.ALCANCE_PROJECT || "alcance-test";
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === "--project") { name = argv[i + 1] ?? ""; argv.splice(i, 2); break; }
+    if (argv[i].startsWith("--project=")) { name = argv[i].slice(10); argv.splice(i, 1); break; }
+  }
+  if (!PROJECTS.includes(name)) throw new Error(PROJECT_ERR);
+  return name;
+}
+/** alcance-test keeps its strings in db/local/.env, alcance-live in db/local/.env.live (never the same file). */
+export const envFileName = (project) => (project === "alcance-live" ? ".env.live" : ".env");
+/** Tests (node --test) run on alcance-test only. */
+export function checkTestsOnTestProject(project, env = process.env) {
+  if (env.NODE_TEST_CONTEXT && project !== "alcance-test") throw new Error("refusing to connect: tests never run against alcance-live");
+}
+
+/** The old project has a `production` endpoint whose string is not in db/local/.env, so it cannot be on the list: the file must also name the project it points at,
+ *  and that name must be the project the script was asked to use (alcance-test by default). */
+export function checkMarker(env, project = "alcance-test") {
+  if (env.DB_PROJECT !== project) throw new Error(`refusing to connect: ${envFileName(project) === ".env" ? "db/local/.env" : "db/local/" + envFileName(project)} must contain the line DB_PROJECT=${project} (the strings in it must be the "${project}" project's)`);
 }

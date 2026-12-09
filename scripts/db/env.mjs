@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import dns from "node:dns";
 import tls from "node:tls";
 import postgres from "postgres";
-import { checkNotBlocked, checkMarker } from "./guard.mjs";
+import { checkNotBlocked, checkMarker, checkTestsOnTestProject, envFileName, projectFromArgs } from "./guard.mjs";
+
+// P4 part G: `--project alcance-live` (see guard.mjs). Every database script gets it through this file.
+export const PROJECT = projectFromArgs(process.argv, process.env);
+checkTestsOnTestProject(PROJECT);
 
 // Workaround for one network: the home router's DNS refuses Neon database host names (as in the spike scripts).
 // Inside these scripts only, ask 1.1.1.1 (then 8.8.8.8) for *.neon.tech. No Mac setting changes. TLS still gets the real
@@ -21,7 +25,7 @@ dns.lookup = (host, options, callback) => {
   });
 };
 
-const ENV_FILE = new URL("../../db/local/.env", import.meta.url);
+const ENV_FILE = new URL(`../../db/local/${envFileName(PROJECT)}`, import.meta.url);
 
 function readEnv() {
   const out = {};
@@ -35,7 +39,7 @@ function readEnv() {
 /** One value from db/local/.env, for scripts that need something other than a connection string. Never print it. */
 export const localVar = (name) => {
   const env = readEnv(), v = env[name] ?? "";
-  if (/_URL$/.test(name) && v) { checkNotBlocked(v); checkMarker(env); } // run K: never the old project
+  if (/_URL$/.test(name) && v) { checkNotBlocked(v); checkMarker(env, PROJECT); } // run K: never the old project
   return v;
 };
 
@@ -46,7 +50,7 @@ function urlFor(branch, direct) {
   if (!url) throw new Error(`${name} is empty in db/local/.env`);
   // A bad value must not be echoed back, so it is checked here instead of by the driver.
   if (!/^postgres(ql)?:\/\//.test(url) || !URL.canParse(url)) throw new Error(`${name} does not look like a postgres:// connection string`);
-  checkMarker(env); return checkNotBlocked(url); // run K: never the old project
+  checkMarker(env, PROJECT); return checkNotBlocked(url); // run K: never the old project
 }
 
 /** Host-derived facts that are safe to print. */

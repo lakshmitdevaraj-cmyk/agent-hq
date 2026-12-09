@@ -36,3 +36,39 @@ test("db/local/.env must say DB_PROJECT=alcance-test, so a production string of 
   assert.throws(() => checkMarker({ DB_PROJECT: "alcance" }), /DB_PROJECT=alcance-test/);
   assert.doesNotThrow(() => checkMarker({ DB_PROJECT: "alcance-test" }));
 });
+
+// P4 part G (go-live): every database script can name its Neon project: `--project alcance-live` reads db/local/.env.live, whose DB_PROJECT line
+// must say the same; the default stays alcance-test and db/local/.env. Tests can never run against alcance-live; the old project is never accepted.
+test("--project: parsed and removed from the arguments; only alcance-test and alcance-live exist; the default is alcance-test", async () => {
+  const { projectFromArgs, envFileName } = await import("../guard.mjs");
+  const a = ["node", "x.mjs", "folder", "dev", "--project", "alcance-live"];
+  assert.equal(projectFromArgs(a, {}), "alcance-live");
+  assert.deepEqual(a, ["node", "x.mjs", "folder", "dev"], "the flag and its value are taken out, so a script's own positional arguments still work");
+  assert.equal(projectFromArgs(["node", "x.mjs"], {}), "alcance-test");
+  assert.equal(projectFromArgs(["node", "x.mjs", "--project=alcance-live"], {}), "alcance-live");
+  assert.equal(projectFromArgs(["node", "x.mjs"], { ALCANCE_PROJECT: "alcance-live" }), "alcance-live");
+  for (const bad of ["alcance", "production", "", "alcance-prod"]) assert.throws(() => projectFromArgs(["node", "x.mjs", "--project", bad], {}), /alcance-test or alcance-live/, bad);
+  assert.throws(() => projectFromArgs(["node", "x.mjs", "--project"], {}), /alcance-test or alcance-live/);
+  assert.equal(envFileName("alcance-test"), ".env"); assert.equal(envFileName("alcance-live"), ".env.live");
+});
+test("the marker in the file must equal the project asked for: a test file cannot be used as live, nor a live file as test", async () => {
+  const { checkMarker } = await import("../guard.mjs");
+  assert.throws(() => checkMarker({ DB_PROJECT: "alcance-test" }, "alcance-live"), /DB_PROJECT=alcance-live/);
+  assert.throws(() => checkMarker({ DB_PROJECT: "alcance-live" }, "alcance-test"), /DB_PROJECT=alcance-test/);
+  assert.throws(() => checkMarker({ DB_PROJECT: "alcance" }, "alcance-live"), /DB_PROJECT=alcance-live/);
+  assert.doesNotThrow(() => checkMarker({ DB_PROJECT: "alcance-live" }, "alcance-live"));
+});
+test("a test run is refused when the project is alcance-live (node --test sets NODE_TEST_CONTEXT); a script run is not", async () => {
+  const { checkTestsOnTestProject } = await import("../guard.mjs");
+  assert.throws(() => checkTestsOnTestProject("alcance-live", { NODE_TEST_CONTEXT: "child-v8" }), /tests never run against alcance-live/);
+  assert.doesNotThrow(() => checkTestsOnTestProject("alcance-test", { NODE_TEST_CONTEXT: "child-v8" }));
+  assert.doesNotThrow(() => checkTestsOnTestProject("alcance-live", {}));
+});
+test("the old project's endpoint is refused whatever the project name says", async () => {
+  const blocked = new Set([h("ep-old-two-222222")]);
+  assert.throws(() => checkNotBlocked(fake("ep-old-two-222222"), blocked), /old "alcance" project/);
+});
+test("db/local/.env.live is git-ignored like db/local/.env (a public repo)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  for (const f of ["db/local/.env", "db/local/.env.live"]) assert.equal(spawnSync("git", ["check-ignore", "-q", f]).status, 0, `${f} must be ignored`);
+});
