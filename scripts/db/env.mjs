@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import dns from "node:dns";
 import tls from "node:tls";
 import postgres from "postgres";
-import { checkNotBlocked, checkMarker, checkTestsOnTestProject, envFileName, projectFromArgs, rehearsalSchema } from "./guard.mjs";
+import { checkNotBlocked, checkMarker, checkTestsOnTestProject, envFileName, projectFromArgs, rehearsalDb, withDatabase } from "./guard.mjs";
 
 // P4 part G: `--project alcance-live` (see guard.mjs). Every database script gets it through this file.
 export const PROJECT = projectFromArgs(process.argv, process.env);
@@ -50,7 +50,9 @@ function urlFor(branch, direct) {
   if (!url) throw new Error(`${name} is empty in db/local/.env`);
   // A bad value must not be echoed back, so it is checked here instead of by the driver.
   if (!/^postgres(ql)?:\/\//.test(url) || !URL.canParse(url)) throw new Error(`${name} does not look like a postgres:// connection string`);
-  checkMarker(env, PROJECT); return checkNotBlocked(url); // run K: never the old project
+  checkMarker(env, PROJECT); checkNotBlocked(url);
+  const scratch = rehearsalDb(process.env, PROJECT); // dress rehearsal: a scratch database of the same project (guard.mjs)
+  return scratch ? withDatabase(url, scratch) : url; // run K: never the old project
 }
 
 /** Host-derived facts that are safe to print. */
@@ -67,10 +69,8 @@ export function describe(branch, direct = true) {
  * so `ssl` is set here, which overrides the string. `ssl` can be passed to add checks (see check.mjs).
  */
 export function connect(branch = "dev", { direct = true, max = 1, ssl = {} } = {}) {
-  const schema = rehearsalSchema(process.env, PROJECT, direct);
   return postgres(urlFor(branch, direct), {
     max,
-    ...(schema ? { connection: { search_path: `${schema},public` } } : {}), // dress rehearsal: a scratch schema (guard.mjs)
     prepare: direct,
     onnotice: () => {},
     connect_timeout: 20,
