@@ -95,13 +95,13 @@ export function WritingSection() {
   );
 }
 
-/** V6: the AI keys and models. AI writing is off until P4. */
+/** V6: the AI keys and models. */
 export function AiSection() {
   return (
     <>
       <PageHeader title="AI models" subtitle="Which AI writes and checks messages." />
       <GlassCard className="mb-6">
-        <p className="text-sm text-fg2"><b className="text-fg">AI writing is off until P4.</b> You can save and test keys and choose models now; nothing is written by AI until then. Messages are written by hand.</p>
+        <p className="text-sm text-fg2"><b className="text-fg">You write most messages yourself.</b> The Gemini key is used by the backup writer and the checks: it only writes when you ask, never sends, and a draft it writes always waits for your check.</p>
       </GlassCard>
       <div className={stack}>
         <OutreachDefaultsSettings part="ai" />

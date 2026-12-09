@@ -26,14 +26,14 @@ export default function Forms() {
     <>
       <PageHeader
         title="Forms"
-        subtitle="Public URLs your agents watch. Link a form to a landing page and every submission flows back here — cancel the Webflow/Squarespace subscription, let your agents publish and own the loop."
+        subtitle="Public forms for your leads to fill in. Every answer lands here, and a lead who answers through their own link is marked as interested."
         right={
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSkillOpen(true)}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold "
             >
-              <Sparkles size={16} strokeWidth={2.5} /> Teach Your Agent
+              <Sparkles size={16} strokeWidth={2.5} /> Use forms from Claude
             </button>
             <button
               onClick={() => setModalOpen(true)}
@@ -132,8 +132,8 @@ export default function Forms() {
       <SkillViewerModal
         open={skillOpen}
         onClose={() => setSkillOpen(false)}
-        title="Forms Skill — public intake in 30 seconds"
-        description="Paste this into your OpenClaw, Claude Code, Hermes, or any agent runtime. Teaches your agent to create typed forms, read submissions, and embed them into landing pages with the {{form:slug}} marker."
+        title="Using forms from Claude"
+        description="Paste this into Claude or another assistant so it can create forms and read the answers for you."
         skillMarkdown={formsSkillMd}
       />
     </>
