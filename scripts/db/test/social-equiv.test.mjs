@@ -73,6 +73,7 @@ describe("chunk 8 follow-ups, social and touches: old vs new", { skip }, () => {
     }
     for (const [k, row] of newBy) {
       if (row.whole === true && row.step_label === "First message") { tally(why, "run I fixes: a Ready first social message is listed as due (the badge already counted it)"); continue; }
+      if (row.hand_only === true) { tally(why, "UAT 2: a first message recorded by hand, with no written run, starts the follow-ups"); continue; }
       const lead = leads.get(k.split("/")[0]);
       if (lead?.stop_state !== "none") tally(why, "F8: a stopped row the old rules did not see"); else bad.push(`${k} only on SQL`);
     }

@@ -172,6 +172,7 @@ export async function findDuplicates(sql: Q, rows: Row[]): Promise<Array<DupMatc
 // Run I: "rows" = rows the page already split and mapped (the CSV column mapping); `dry_run: true` checks everything and adds nothing (the preview).
 export const ADD_FORMATS = ["single", "paste", "csv", "rows"] as const;
 const MAX_ROWS = 500;
+export const MANUAL_CAMPAIGN = "manual", MANUAL_NAME = "Manual leads";
 
 /** outreach.leads.add (A1). The caller passes a transaction: every row of one request is added together or not at all. */
 export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }): Promise<{ added: Row[]; duplicates: Row[]; refused: Row[]; dry_run?: boolean }> {
@@ -183,14 +184,23 @@ export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }
     : format === "paste" ? parsePaste(String(params.text ?? "")) : parseCsv(String(params.text ?? ""));
   if (!raw.length) fail(400, "nothing to add");
   if (raw.length > MAX_ROWS) fail(400, `at most ${MAX_ROWS} leads at a time`);
-  const [camp] = await sql`select id from campaigns where id = ${campaign_id as string}`;
-  if (!camp) fail(404, "campaign not found");
+  // UAT 2: "manual" is the "Manual leads" campaign, made the first time a lead is really added to it (not on a preview).
+  let campaignId = campaign_id as string;
+  if (campaignId === MANUAL_CAMPAIGN) {
+    await sql`select pg_advisory_xact_lock(hashtext('alcance.manual_leads'))`;
+    const [m] = await sql`select id from campaigns where name = ${MANUAL_NAME} and archived_at is null order by created_at, id limit 1`;
+    campaignId = (m?.id as string) ?? "";
+  } else {
+    const [camp] = await sql`select id from campaigns where id = ${campaignId}`;
+    if (!camp) fail(404, "campaign not found");
+  }
 
   const refused: Row[] = [], duplicates: Row[] = [];
   const clean: Array<{ i: number; row: Row }> = [];
   raw.forEach((r, i) => {
     const str = (k: string) => (typeof r[k] === "string" ? (r[k] as string).replace(/\s+/g, " ").trim() : "") || null;
     const row: Row = { name: str("name"), website: str("website"), phone: str("phone"), email: str("email"), link: str("link"), address: str("address"), category: str("category") };
+    if (format === "single") Object.assign(row, { owner_name: str("owner_name")?.slice(0, 80) ?? null, city: str("city"), note: str("note")?.slice(0, 500) ?? null, source: str("source")?.slice(0, 120) ?? null });
     if (!row.name) return refused.push({ row: i, name: null, reason: "a name is needed" });
     if (!row.website && !row.phone && !row.email && !row.link) return refused.push({ row: i, name: row.name, reason: "a website, phone, email or link is needed" });
     if (row.email) {
@@ -218,13 +228,18 @@ export async function addLeads(sql: Q, params: Row, ctx: { newId: () => string }
   if (params.dry_run === true) return { added: toAdd.map(({ i, row }) => ({ row: i, name: row.name, email: row.email, phone: row.phone, website: row.website })), duplicates, refused, dry_run: true } as never;
   const added: Row[] = [];
   const now = new Date();
+  if (!campaignId && toAdd.length) {
+    campaignId = ctx.newId();
+    await sql`insert into campaigns ${sql({ id: campaignId, blob_key: campaignId, name: MANUAL_NAME, niche: "other", country: "US", any_trade: true, created_at: now, updated_at: now, data: sql.json({}) as never })}`;
+  }
   for (const { row, keys } of toAdd) {
     const id = ctx.newId();
     const li = linkInfo(row.link);
-    const data: Row = { source: "added_by_hand", added_as: format, raw: { source: "added_by_hand", ...(keys.placeId ? { placeId: keys.placeId } : {}) }, ...(li.maps ? { maps_url: li.maps.url } : {}) };
+    const data: Row = { source: "added_by_hand", added_as: format, raw: { source: "added_by_hand", ...(keys.placeId ? { placeId: keys.placeId } : {}) }, ...(li.maps ? { maps_url: li.maps.url } : {}),
+      ...(row.owner_name ? { owner_confidence: "high", owner_source: "manual" } : {}), ...(row.city ? { city: row.city } : {}), ...(row.note ? { note: row.note } : {}), ...(row.source ? { found_via: row.source } : {}) };
     await sql`insert into leads ${sql({
-      id, campaign_id: campaign_id as string, name: row.name as string, email: (row.email as string | null) ?? null, email_key: keys.email, email_source: row.email ? "manual" : null,
-      phone: (row.phone as string | null) ?? null, website: (row.website as string | null) ?? null, website_key: keys.website, address: (row.address as string | null) ?? null,
+      id, campaign_id: campaignId, owner_name: (row.owner_name as string | null) ?? null, contact_name: (row.owner_name as string | null) ?? null, name: row.name as string, email: (row.email as string | null) ?? null, email_key: keys.email, email_source: row.email ? "manual" : null,
+      phone: (row.phone as string | null) ?? null, website: (row.website as string | null) ?? null, website_key: keys.website, address: (row.address as string | null) ?? (row.city as string | null) ?? null,
       category: (row.category as string | null) ?? null, status: "new", created_at: now, updated_at: now, data: sql.json(data as never) as never,
     })}`;
     if (li.social) {

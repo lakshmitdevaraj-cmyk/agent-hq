@@ -89,6 +89,19 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
     const own = channelsFor({ social: (links.get(lid) ?? {}) as never }).find((c) => c.channel === channel)?.url ?? "";
     rows.push({ ...x, country: lead.country, page_url: /^https?:\/\//i.test(own.trim()) ? own.trim() : "" });
   }
+  // F1c with no written run: a first message recorded by hand starts the follow-ups too. The steps have no text, and are
+  // done by recording the next message on the lead (there is nothing to mark). LinkedIn keeps its own flow.
+  for (const [k, times] of handBy) {
+    const [lid, channel] = k.split("/");
+    const lead = leads.get(lid);
+    if (!lead || bySeq.has(k) || (channel !== "facebook" && channel !== "instagram") || (channel === "facebook" && lead.fb === "gone")) continue;
+    const sent = [...times].sort();
+    const steps: FollowStepIn[] = [["message", "First message"], ["follow_up", "Follow-up"], ["last", "Last message"]].map(([key, label], i) => ({ key, label, text: "", sent_at: sent[i] ?? null, status: null }));
+    const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel, hand: [], steps, state: stateOf(states.get(k)), gaps: gS, stopped: stopped(lead, channel), today });
+    if (!x) continue;
+    const own = channelsFor({ social: (links.get(lid) ?? {}) as never }).find((c) => c.channel === channel)?.url ?? "";
+    rows.push({ ...x, can_mark: false, hand_only: true, country: lead.country, page_url: /^https?:\/\//i.test(own.trim()) ? own.trim() : "" });
+  }
   // F10: worked-out due dates skip weekends, holidays and blackout dates (one statement for every row).
   const toRoll = rows.filter((x) => x.due_date && !x.moved);
   if (toRoll.length) {

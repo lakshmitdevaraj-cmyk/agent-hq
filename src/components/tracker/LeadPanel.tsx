@@ -13,7 +13,7 @@ import { statusTone, type TrackerRow } from "@/lib/tracker";
 import { bounceLine } from "@/lib/ui";
 
 export type BounceInfo = { at: string | null; step: number | null; key: string; label: string; code: string | null; real_address: boolean };
-export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string; bounce?: BounceInfo | null };
+export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string; bounce?: BounceInfo | null; note?: string | null; found_via?: string | null };
 const TONE = { ok: "ready", warn: "attention", bad: "blocked", info: "info", muted: "neutral" } as const;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const box = "rounded-lg border border-line bg-card p-3 space-y-2";
@@ -210,6 +210,12 @@ export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: stri
           <FacebookChecked key={`fb-${lead.id}`} lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
           <NotAFit lead={lead} patch={patch} onSaved={onChanged} />
           <OwnerField lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
+          {(lead.note || lead.found_via) && (
+            <section className={box} aria-label="Added by hand">
+              {lead.found_via && <p className="text-sm text-fg2">Source: {lead.found_via}</p>}
+              {lead.note && <p className="text-sm text-fg2 whitespace-pre-wrap break-words">Note: {lead.note}</p>}
+            </section>
+          )}
           <section className={box} aria-label="Website check">
             <h3 className="text-sm font-semibold text-fg">Website check</h3>
             <SiteDetails lead={lead} />

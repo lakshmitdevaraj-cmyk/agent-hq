@@ -88,7 +88,7 @@ export async function analyticsOverview(q: Q): Promise<Row> {
           or exists (select 1 from replies x where x.original_email_id = e.id and x.kind = 'person' and not x.is_test))) as answered
       from emails e left join leads tl on tl.id = e.lead_id left join campaigns tc on tc.id = e.campaign_id
       -- UAT 3: the same rules as the Outreach tiles: no test leads, no duplicates, no archived campaigns.
-      where coalesce(e.status, '') not in ('', 'drafted') and not coalesce(tl.is_test, false) and not e.is_duplicate and tc.archived_at is null
+      where coalesce(e.status, '') not in ('', 'drafted') and not coalesce(tl.is_test, false) and not e.is_duplicate and tc.id is not null and tc.archived_at is null
     ),
     -- P4 part G: one row per ANSWERED email (the step table's rule), so the tile, the split, the campaign column and the weeks agree with it.
     -- r mimics a reply row for leadStatusSql: opt_out is true when any reply to the email was an opt-out; the time is the first person reply, else the send time.

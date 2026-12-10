@@ -195,7 +195,7 @@ export default function Prospects() {
       )}
 
       {openId && <LeadPanel key={openId} leadId={openId} onClose={closeLead} onChanged={() => void load()} />}
-      {adding && <AddLeadModal campaigns={campaigns} defaultCampaign={filters.campaign_id} onClose={() => setAdding(false)} onAdded={(m) => { setAdding(false); setNotice(m); void load(); }} />}
+      {adding && <AddLeadModal campaigns={campaigns} onClose={() => setAdding(false)} onAdded={(m) => { setAdding(false); setNotice(m); void load(); }} />}
     </div>
   );
 }

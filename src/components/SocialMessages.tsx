@@ -46,6 +46,8 @@ function pagesFor(lead: LeadRef): Array<{ channel: SocialRow["channel"]; url: st
   return out;
 }
 
+const CHANNELS: Array<SocialRow["channel"]> = ["facebook", "instagram", "linkedin"];
+
 /** Every touch on the lead: date, channel, first or follow-up, source, and the text (long text opens on click). */
 export function TouchTimeline({ touches, order, onDelete }: { touches: Touch[]; order: "newest" | "oldest"; onDelete?: (t: Touch) => void }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -94,7 +96,11 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
   const [compose, setCompose] = useState<{ channel: SocialRow["channel"]; text: string } | null>(null);
   const [composeErr, setComposeErr] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pages = pagesFor(lead);
+  const [added, setAdded] = useState<Partial<Record<SocialRow["channel"], string>>>({});
+  const [linkText, setLinkText] = useState<Partial<Record<SocialRow["channel"], string>>>({});
+  // Saved pages, plus any link typed here since the lead was loaded.
+  const saved = pagesFor(lead);
+  const pages = CHANNELS.flatMap((channel) => { const url = added[channel] ?? saved.find((p) => p.channel === channel)?.url; return url ? [{ channel, url }] : []; });
   const campaignId = lead.campaign_id;
 
   async function load() {
@@ -110,7 +116,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
     } catch { /* leave what we have */ }
   }
   function tell(r: SocialRow[], s: TouchState) { onChanged?.({ summary: s.summary, social_drafts: r.filter((x) => x.status === "drafted").map((x) => ({ channel: x.channel, review_status: x.review_status, type: x.type ?? "first" })) }); }
-  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
   const sentChannels = new Set((state?.touches ?? []).map((t) => t.channel));
@@ -204,6 +210,22 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
       await refreshAfter();
     } catch (e) { setComposeErr(e instanceof Error ? e.message : "Could not save the message"); } finally { setBusyKey(null); }
   }
+  async function saveLink(channel: SocialRow["channel"]) {
+    if (!campaignId) return;
+    setBusyKey(`link-${channel}`);
+    try {
+      const r = await call<{ social?: Record<string, string> }>("outreach.leads.update", { campaign_id: campaignId, lead_id: lead.id, [channel]: linkText[channel] });
+      const url = channel === "linkedin" ? r.social?.linkedin_person || r.social?.linkedin_company : r.social?.[channel];
+      setAdded((a) => ({ ...a, [channel]: url ?? linkText[channel] }));
+      setErr(null);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the link"); } finally { setBusyKey(null); }
+  }
+  const linkField = (channel: SocialRow["channel"]) => (
+    <form className="flex items-center gap-2 w-full" onSubmit={(ev) => { ev.preventDefault(); void saveLink(channel); }}>
+      <input value={linkText[channel] ?? ""} onChange={(e) => setLinkText((t) => ({ ...t, [channel]: e.target.value }))} aria-label={`${LABEL[channel]} page link`} placeholder={`${LABEL[channel]} page link`} className="flex-1 min-w-0 bg-inset border border-line rounded-md px-2 py-1 text-label text-fg" />
+      <button type="submit" disabled={!(linkText[channel] ?? "").trim() || busyKey === `link-${channel}`} className={btn}>Save link</button>
+    </form>
+  );
   async function removeTouch(t: Touch) {
     if (!confirm("Remove this recorded message from the history?")) return;
     try {
@@ -215,17 +237,6 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
 
   const drafts = rows.filter((r) => r.status === "drafted" || r.status === "sent");
   const writingNow = writing || !!busy;
-  const handChannels = ["email", ...pages.map((p) => p.channel)];
-  if (pages.length === 0 && (state?.touches.length ?? 0) === 0 && !hand) {
-    return (
-      <div className="rounded-lg bg-fg/[0.03] border border-line p-3 space-y-2" data-testid="social-section">
-        <p className="text-label text-muted font-medium">Social messages and contact history</p>
-        <p className="text-label text-muted">No Facebook, Instagram or LinkedIn page is saved for this lead.</p>
-        <button className={btn} onClick={() => setHand({ channel: "email", text: "", date: today() })}>Record a message sent by hand</button>
-      </div>
-    );
-  }
-
   return (
     <div className="rounded-lg bg-fg/[0.03] border border-line p-3 space-y-3" data-testid="social-section">
       <div className="flex items-center gap-2 flex-wrap">
@@ -258,7 +269,8 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
         <p role="status" data-testid="emails-running-warning" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-label text-amber-300">{socialWarning(state, drafts.length)}</p>
       )}
       {drafts.length === 0 && pages.length > 0 && <p className="text-label text-muted">No message is waiting to be sent. If this lead is skipped you will see why when you write.</p>}
-      {pages.map(({ channel, url }) => {
+      {CHANNELS.map((channel) => {
+        const url = pages.find((p) => p.channel === channel)?.url;
         const r = byChannel.get(channel);
         if (!r) {
           return (
@@ -267,6 +279,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
               <span className="text-label text-muted">No message yet.</span>
               <div className="flex-1" />
               <Button variant="secondary" className="!h-8 !px-3" onClick={() => { setComposeErr(null); setCompose({ channel, text: "" }); }}>Write message</Button>
+              {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={btn}>Open their page</a> : linkField(channel)}
             </div>
           );
         }
@@ -308,7 +321,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
             })}
             {r.type !== "sequence" && r.review_reasons.length > 0 && r.review_status !== "ready" && <ul className="text-label text-amber-200 list-disc pl-4">{r.review_reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>}
             <div className="flex items-center gap-2 flex-wrap">
-              <a href={url} target="_blank" rel="noopener noreferrer" className={btn}>Open their page</a>
+              {url && <a href={url} target="_blank" rel="noopener noreferrer" className={btn}>Open their page</a>}
               {r.type === "sequence" ? (
                 <input type="date" max={today()} value={sentOn[channel] ?? today()} onChange={(e) => setSentOn((x) => ({ ...x, [channel]: e.target.value }))} aria-label={`Date sent on ${LABEL[channel]}`} className="bg-inset border border-line rounded-md px-1.5 py-1 text-label text-fg" />
               ) : r.status === "sent" ? (
@@ -328,6 +341,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
                 <button onClick={() => setEditing(channel)} className={btn}>Edit</button>
               )}
             </div>
+            {!url && linkField(channel)}
           </div>
         );
       })}
@@ -341,7 +355,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
         <div className="flex items-center gap-2 flex-wrap">
           <p className="text-label text-muted font-medium">Contact history{order === "newest" ? " (newest first)" : " (oldest first)"}</p>
           <div className="flex-1" />
-          {!hand && <button className={btn} onClick={() => setHand({ channel: handChannels.includes("facebook") ? "facebook" : "email", text: "", date: today() })}>Record a message sent by hand</button>}
+          {!hand && <button className={btn} onClick={() => setHand({ channel: pages.some((p) => p.channel === "facebook") ? "facebook" : "email", text: "", date: today() })}>Record a message sent by hand</button>}
         </div>
         {hand && (
           <div className="rounded-md border border-line bg-inset p-2.5 space-y-2">

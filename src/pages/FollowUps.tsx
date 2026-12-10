@@ -14,7 +14,7 @@ export type FollowRow = {
   lead_id: string; campaign_id: string; campaign_name: string; name: string; channel: "email" | "facebook" | "instagram" | "linkedin";
   step_key: string; step_label: string; position: number; due_date: string | null; bucket: "overdue" | "today" | "week" | "later" | "waiting" | "stopped"; days_late: number;
   last_sent_at: string | null; text: string; review_status?: "ready" | "check" | "blocked" | null; email_id?: string; note?: string; moved: boolean;
-  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null; check_back?: boolean; whole?: boolean;
+  by_hand?: boolean; stopped_reason?: string; waiting_text?: string; withdraw_prompt?: boolean; can_mark: boolean; page_url: string | null; check_back?: boolean; whole?: boolean; hand_only?: boolean;
 };
 type Listing = { today: string; rows: FollowRow[]; counts: { email: number; social: number; total: number; week: number }; postal_address_set: boolean };
 
@@ -245,7 +245,7 @@ export default function FollowUps() {
                           <div className="flex gap-2"><Button className="!h-9" onClick={() => void saveEdit(r)}>Save</Button><Button variant="quiet" className="!h-9" onClick={() => setEdit(null)}>Cancel</Button></div>
                         </div>
                       ) : (
-                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg2">{preview}</p>
+                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg2">{r.hand_only ? "You sent the first message yourself, so there is no written follow-up. When you send it, open the lead and use Record a message sent by hand." : preview}</p>
                       )}
                       <div className="flex flex-wrap items-center gap-2">
                         {r.text.length > 180 && <Button className="!h-9" onClick={() => { const n = new Set(open); if (n.has(k)) n.delete(k); else n.add(k); setOpen(n); }}>{full ? "Show less" : "Show full"}</Button>}
@@ -253,9 +253,9 @@ export default function FollowUps() {
                           <Button className="!h-9" onClick={() => setEdit({ key: k, text: r.text })}>Edit</Button>
                         ) : (
                           <>
-                            <Button className="!h-9" onClick={() => void copy(r)}>Copy</Button>
+                            {!r.hand_only && <Button className="!h-9" onClick={() => void copy(r)}>Copy</Button>}
                             {r.page_url && <a className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg border border-line bg-card px-4 text-sm font-semibold text-fg hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" href={r.page_url} target="_blank" rel="noopener noreferrer">Open page</a>}
-                            <Button className="!h-9" loading={busy === `sent-${k}`} onClick={() => void markSent(r)}>Mark as sent</Button>
+                            {!r.hand_only && <Button className="!h-9" loading={busy === `sent-${k}`} onClick={() => void markSent(r)}>Mark as sent</Button>}
                           </>
                         )}
                         {!r.whole && <>

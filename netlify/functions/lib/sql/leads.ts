@@ -14,6 +14,7 @@ import { contactBlock, emptyContacts, type Contacts } from "../contacts.ts";
 import { campaignSkipCtx, withoutJunkEmail, NOT_FIT_REASONS } from "./leadrules.ts";
 import { leadFlags } from "./fitflags.ts";
 import { WHY_TEXT } from "./screenshots.ts";
+import { normaliseSocialUrl } from "./addlead.ts";
 
 export type Q = Sql | Tx;
 type Row = Record<string, unknown>;
@@ -175,9 +176,33 @@ export async function setEmail(sql: Q, params: Row): Promise<EmailResult> {
 
 // ── Writes ─────────────────────────────────────────────────────────────────
 
+type TypedPage = { kind: string; platform: string; url: string };
+const PAGE_NAME: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" };
+/** UAT 2: page links typed by hand (facebook, instagram, linkedin). Nothing is fetched: the link is only checked and stored. */
+function typedPages(params: Row): TypedPage[] {
+  const out: TypedPage[] = [];
+  for (const field of ["facebook", "instagram", "linkedin"]) {
+    const raw = params[field];
+    if (raw === undefined) continue;
+    const n = normaliseSocialUrl(raw);
+    if (!n || n.platform !== field || new URL(n.url_norm).pathname === "/") fail(400, `That does not look like a ${PAGE_NAME[field]} page link.`);
+    const kind = field !== "linkedin" ? field : /\/in\//.test(n!.url_norm) ? "linkedin_person" : "linkedin_company";
+    out.push({ kind, platform: field, url: n!.url_norm });
+  }
+  return out;
+}
+/** The link as the lead's own page of that kind (source 'manual', so a re-check never replaces it). */
+async function savePage(sql: Q, leadId: string, p: TypedPage): Promise<void> {
+  await sql`insert into social_pages (platform, url_norm, url) values (${p.platform}, ${p.url}, ${p.url}) on conflict (url_norm) do nothing`;
+  await sql`delete from lead_social_links where lead_id = ${leadId} and kind = ${p.kind}`;
+  await sql`insert into lead_social_links (lead_id, kind, page_id, url, source) select ${leadId}, ${p.kind}, id, ${p.url}, 'manual' from social_pages where url_norm = ${p.url}`;
+  await sql`update leads set data = jsonb_set(data, '{social}', coalesce(data->'social', '{}'::jsonb) || ${sql.json({ [p.kind]: p.url } as never)}) where id = ${leadId}`;
+}
+
 /** outreach.leads.update: the per-lead things you control, plus `email` (F16). Only the given fields change. */
 export async function update(sql: Q, params: Row): Promise<Row> {
   const { campaign_id, lead_id, excluded, trade_override, owner_name, delete_drafts, excluded_reason, excluded_note, not_fit_kept, email } = params;
+  const pages = typedPages(params);
   if (typeof campaign_id !== "string" || !campaign_id || typeof lead_id !== "string" || !lead_id) fail(400, "campaign_id and lead_id required");
   if (excluded !== undefined && typeof excluded !== "boolean") fail(400, "excluded must be true or false");
   if (trade_override !== undefined && typeof trade_override !== "boolean") fail(400, "trade_override must be true or false");
@@ -185,7 +210,7 @@ export async function update(sql: Q, params: Row): Promise<Row> {
   if (not_fit_kept !== undefined && typeof not_fit_kept !== "boolean") fail(400, "not_fit_kept must be true or false");
   if (excluded_reason !== undefined && excluded_reason !== null && !NOT_FIT_REASONS.includes(excluded_reason as string)) fail(400, `excluded_reason must be one of: ${NOT_FIT_REASONS.join(", ")}`);
   if (excluded_note !== undefined && excluded_note !== null && typeof excluded_note !== "string") fail(400, "excluded_note must be text");
-  if (excluded === undefined && trade_override === undefined && owner_name === undefined && excluded_reason === undefined && excluded_note === undefined && not_fit_kept === undefined && email === undefined) fail(400, "nothing to update");
+  if (excluded === undefined && trade_override === undefined && owner_name === undefined && excluded_reason === undefined && excluded_note === undefined && not_fit_kept === undefined && email === undefined && !pages.length) fail(400, "nothing to update");
   const next = email === undefined ? undefined : checkedEmail(email);
   const lead = await lockedLead(sql, campaign_id as string, lead_id as string);
   const now = new Date();
@@ -204,6 +229,7 @@ export async function update(sql: Q, params: Row): Promise<Row> {
   }
   await sql`update leads set ${sql(cols)}${Object.keys(data).length ? sql`, data = data || ${sql.json(data as never)}` : sql``} where id = ${lead_id as string}`;
   const emailResult = next === undefined ? null : await writeEmail(sql, lead, next, now);
+  for (const p of pages) await savePage(sql, lead_id as string, p);
   // Skipping a lead can also remove its unsent drafts (sent emails stay as history).
   let draftsDeleted = 0;
   if (excluded === true && delete_drafts === true) draftsDeleted = (await sql`delete from emails where lead_id = ${lead_id as string} and status = 'drafted' returning 1`).length;

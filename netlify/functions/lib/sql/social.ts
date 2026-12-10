@@ -354,11 +354,11 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
       if (stop) fail(409, `Cannot write a message. ${stop.reason}`, stop.code);
       const kind = channel === "linkedin" ? ["linkedin_person", "linkedin_company"] : [channel];
       const [link] = await q`select url from lead_social_links where lead_id = ${lid} and kind = any(${kind}) order by kind desc limit 1`;
-      if (!link) fail(400, `This lead has no ${channel} page saved, so there is nowhere to send a message.`);
+      // UAT 2: no saved page is fine for a message written by hand (the link can be typed on the card later).
       const given = Object.fromEntries(Object.entries(parts!).map(([k, v]) => [k, String(v ?? "").trim()]));
       const next = partsToList(channel, given, "first");
       const found = [...precheckSocial(channel, partsMap(next), { type: "first", factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), "first", resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null).map((x) => x.replace(/^Code check: /, ""))];
-      const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: link.url as string, parts: next, status: "drafted", type: "first", review_status: "check",
+      const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: (link?.url as string) ?? "", parts: next, status: "drafted", type: "first", review_status: "check",
         review_reasons: dedupeReasons(["Written by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", written_by: "you", created_at: now, updated_at: now } as unknown as Rec;
       await saveRecord(q, saved);
       return socialRecord(await stepRows(q, cid, lid, channel));

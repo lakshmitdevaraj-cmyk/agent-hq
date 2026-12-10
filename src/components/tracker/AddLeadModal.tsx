@@ -15,8 +15,13 @@ const TABS: Array<{ id: Tab; label: string }> = [{ id: "single", label: "One lea
 const ON_TEXT: Record<string, string> = { email: "email", website: "website", phone: "phone", link: "link" };
 
 /** Add leads by hand, from a pasted list or from a CSV. Preview first (nothing is saved), then add. Nothing is fetched for a lead. */
-export default function AddLeadModal({ campaigns, defaultCampaign, onClose, onAdded }: { campaigns: Array<{ id: string; name: string }>; defaultCampaign: string; onClose: () => void; onAdded: (message: string) => void }) {
-  const [campaign, setCampaign] = useState(defaultCampaign || campaigns[0]?.id || "");
+/** UAT 2: the default choice; the server finds or makes the "Manual leads" campaign. */
+const MANUAL = "manual";
+const MANUAL_NAME = "Manual leads";
+const SINGLE_ONLY: Array<[string, string]> = [["owner_name", "Owner name"], ["city", "City"], ["note", "Note"], ["source", "Source (where you found them)"]];
+
+export default function AddLeadModal({ campaigns, onClose, onAdded }: { campaigns: Array<{ id: string; name: string }>; onClose: () => void; onAdded: (message: string) => void }) {
+  const [campaign, setCampaign] = useState(MANUAL);
   const [tab, setTab] = useState<Tab>("single");
   const [one, setOne] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
@@ -57,7 +62,7 @@ export default function AddLeadModal({ campaigns, defaultCampaign, onClose, onAd
   return (
     <PopUp open onClose={onClose} title="Add lead" description="Nothing is fetched or sent. Preview shows what would happen before anything is saved." maxWidth="max-w-2xl">
       <div className="space-y-4">
-        <Select label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); reset(); }} options={campaigns.map((c) => ({ value: c.id, label: c.name }))} />
+        <Select label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); reset(); }} options={[{ value: MANUAL, label: MANUAL_NAME }, ...campaigns.filter((c) => c.name !== MANUAL_NAME).map((c) => ({ value: c.id, label: c.name }))]} />
         <div role="tablist" aria-label="How to add" className="flex gap-1 border-b border-line">
           {TABS.map((t) => (
             <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} onClick={() => { setTab(t.id); reset(); }} className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t.id ? "border-primary text-primary" : "border-transparent text-fg2 hover:text-fg"}`}>{t.label}</button>
@@ -68,6 +73,9 @@ export default function AddLeadModal({ campaigns, defaultCampaign, onClose, onAd
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {LEAD_FIELDS.map((f) => (
               <Input key={f} label={f === "name" ? "Business name (required)" : LEAD_LABEL[f]} value={one[f] ?? ""} onChange={(e) => { setOne({ ...one, [f]: e.target.value }); reset(); }} />
+            ))}
+            {SINGLE_ONLY.map(([f, label]) => (
+              <Input key={f} label={label} value={one[f] ?? ""} onChange={(e) => { setOne({ ...one, [f]: e.target.value }); reset(); }} />
             ))}
           </div>
         )}
