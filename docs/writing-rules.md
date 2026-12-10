@@ -1,4 +1,4 @@
-# Writing rules for outreach (Lakshmi, ShiftForge AI) — v2, 5 Dec 2026
+# Writing rules for outreach (Lakshmi, ShiftForge AI) — v3, 9 Dec 2026
 
 **Who reads this:** every Claude chat or session (any model), and from P4 the app's backup writer (Gemini). One standard for all writers. Where an older build brief (batch 6–8c) says something different, **this file wins**. No lead names or personal data in this file (it may be copied into the public repo).
 
@@ -45,11 +45,13 @@ Each email gives a **new** reason to reply; the same offer is never repeated.
 |---|---|---|---|
 | 1 | Connection note: one true observation, ≤200 characters, no pitch | — | No |
 | 2 | First DM (40–70 words) | First message (Facebook <~80 words; Instagram 25–50 words, first line = the observation) | **No**: observation → one problem in the owner's words → one easy question |
-| 3 | Follow-up (about day 8) | Follow-up (day 3) | **Yes:** refers back in one clause → proof line → "Want a 2-minute recording of one answering a call for [Business]?" Shorter than the first. |
+| 3 | Follow-up (about day 8) | Follow-up (day 3) | **Yes:** refers back in one clause → proof line → "Want a short recording of it answering a call for [Business]?" Shorter than the first. |
 | 4 | Last (about day 15) | Last (day 8) | **No:** says it is the last; asks who handles new customer calls; "A simple no is fine." |
 
 - Facebook goes to the business Page inbox: no first name unless the owner is confirmed. LinkedIn: first name only.
-- **Proof line** (use as written, no domain name in the text): "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call."
+- **Proof line** (use as written, no domain name in the text): "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job."
+
+The offer of each step (email 1, 2, 3 and the social follow-up) is saved in the app under Settings > Writing, where it can be changed; the texts above are the defaults, and the app checks each draft against the saved text for its step. Old proof wording (a website chatbot) is retired.
 
 ## 6. Sending
 - **Nothing is sent or marked Ready without Lakshmi's explicit approval.**

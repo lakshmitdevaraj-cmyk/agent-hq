@@ -5,9 +5,9 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 const CID = "p4s-camp";
-const PROOF = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
+const PROOF = "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job.";
 const FB = { first: "Hi there, Made-up Plumbing runs service trucks around Katy. When the crew is under a house or up in an attic, calls ring out, and a caller who hits voicemail usually tries the next plumber. Is that something you run into, or does someone always manage to pick up the phone?",
-  follow_up: `I wrote to you the other day about missed calls. ${PROOF} Want a 2-minute recording of one answering a call for Made-up Plumbing?`,
+  follow_up: `I wrote to you the other day about missed calls. ${PROOF} Want a short recording of it answering a call for Made-up Plumbing?`,
   last: "This is my last message. Who handles new customer calls at Made-up Plumbing? A simple no is fine." };
 const IG = "Made-up Plumbing keeps trucks busy around Katy. When the crew is on a roof or under a house, who answers the phone? Do those calls ever go to voicemail?";
 const LI_NOTE = "Hi, I saw Made-up Plumbing serves Katy homeowners. Would be glad to connect.";
@@ -91,7 +91,7 @@ describe("D3: social messages", () => {
       await run(tx, g);
       const r = await rows(tx);
       assert.deepEqual(r.map((x) => x.step_key), ["message", "follow_up", "last"]);
-      assert.match(r[1].body, /2-minute recording/); assert.ok(r[1].body.includes(PROOF));
+      assert.match(r[1].body, /short recording of it answering a call/); assert.ok(r[1].body.includes(PROOF));
       assert.ok(!/recording/i.test(r[0].body) && !/recording/i.test(r[2].body), "only the follow-up offers");
       assert.match(r[2].body, /last message/i); assert.match(r[2].body, /simple no is fine/i);
       assert.equal(g.calls.length, 3);

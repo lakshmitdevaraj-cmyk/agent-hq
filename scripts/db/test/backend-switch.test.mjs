@@ -22,9 +22,11 @@ const skip = !existsSync(join(EXPORT, "manifest.json")) && "P1 export folder not
  */
 const RULES5_KNOWN = [
   { path: /\.rules_version$/, when: (d) => (d.old === 4 && d.new >= 5) || (d.old === 5 && d.new >= 6), why: "RULES_VERSION old → current (5 at F38/F39, 6 at part D, e1fdf2d): drafts re-checked once" },
-  { path: /\.(default_proof_line|proof_line)$/, when: (d) => /agency's website/.test(String(d.old)) && /my own website/.test(String(d.new)), why: "the built-in proof line is the writing-rules v2 one (10 Dec, Lakshmi)" },
+  { path: /\.(default_proof_line|proof_line)$/, when: (d) => /agency's website/.test(String(d.old)) && /demo AI receptionist/.test(String(d.new)), why: "the built-in proof line is the writing-rules v3 one (9 Dec, Lakshmi)" },
   { path: /\.(review_status|reviewed_by|review_reasons(\.length|\[\d+\])?)$/, why: "a draft's code-check result under the F38/F39 rules" },
 ];
+/** Writing rules v3: the four offer texts are new fields of settings.get. */
+const V3_SETTINGS = { path: /\.(default_offers|offer_email[123]|offer_social)$/, when: (d) => d.old === "(absent)", why: "writing rules v3: each step's offer is a Settings field (9 Dec, Lakshmi)" };
 const knownSummary = (hits) => Object.entries(hits.reduce((m, h) => ((m[h.why] = (m[h.why] ?? 0) + 1), m), {})).map(([why, k]) => `${k} × ${why}`).join("; ");
 const STORES = ["agent-hq-outreach-campaigns", "agent-hq-outreach-campaign-state", "agent-hq-outreach-leads", "agent-hq-outreach-emails", "agent-hq-outreach-social", "agent-hq-lead-screenshots"];
 
@@ -727,7 +729,7 @@ describe("DATA_BACKEND switch, chunk 9 actions (settings, keys and access)", { s
     const was = await run9(BASE9);
     const now = await run9(null);
     for (const [i, w] of was.answers.entries()) {
-      const r = compare(w, now.answers[i], { unordered: ["body.data"], known: RULES5_KNOWN.filter((k) => /proof_line/.test(String(k.path))) });
+      const r = compare(w, now.answers[i], { unordered: ["body.data"], known: [...RULES5_KNOWN.filter((k) => /proof_line/.test(String(k.path))), V3_SETTINGS] });
       assert.ok(r.same, `${w.action}\n${describeDiff(r).slice(0, 600)}`);
     }
     // Intended since chunk 12 (X2): the first read of the Gemini key moves the old Voice copy into Settings.

@@ -3,6 +3,7 @@
 import { checkStep, statusOf, mentionsRating, dedupeReasons, type Hit, type StepKind, type StepStatus } from "./messagerules";
 import type { SocialChannel, SocialPartKey } from "./social";
 import type { StepInputs } from "./fourstep";
+import { fillOffer, socialOfferHits } from "./offers";
 
 export const SEQ_KEYS: Record<SocialChannel, SocialPartKey[]> = {
   facebook: ["message", "follow_up", "last"],
@@ -33,10 +34,10 @@ FIRST MESSAGE (writing rules v2: observation, then the problem in the owner's wo
 - End on one easy question that takes one word to answer. Do not describe what you sell, do not offer anything, do not mention a call, a recording or a meeting, no link.
 - Length: Facebook 60 to 80 words; Instagram 45 to 50 words (the first line is the observation); LinkedIn 50 to 80 words. Write it long enough that the follow-up, which must carry the PROOF LINE, can still be shorter. Exactly one question mark in the whole message.
 
-FOLLOW-UP (about 40 to 48 words, the PROOF LINE being about 24 of them; always fewer words AND fewer characters than your first message, and at most 70 words on Facebook, 50 on Instagram)
+FOLLOW-UP (about 40 to 48 words, the PROOF LINE being about 23 of them; always fewer words AND fewer characters than your first message, and at most 70 words on Facebook, 50 on Instagram)
 - Greeting, then ONE clause that refers back to your earlier message ("I messaged you last week about missed calls"). Never write "following up", "checking in" or "circling back", and never call your earlier message a chat, a conversation or a talk: it was a message.
 - Then the PROOF LINE copied word for word, nothing added, dropped or swapped (skip it only if the PROOF LINE is empty). Never invent a client, a result or a number.
-- Close with exactly one yes/no question offering FREE THING in this shape: "Want a 2-minute recording of one answering a call for BUSINESS?" (use the real BUSINESS name; if FREE THING is different, offer FREE THING in the same short shape). No call, no meeting, no link.
+- Close with exactly one yes/no question: FREE THING, word for word, with the real BUSINESS name. No call, no meeting, no link.
 - No rating, no review count, no "I noticed", never "your assistant".
 
 LAST MESSAGE (the shortest, under 30 words, exactly one question mark)
@@ -64,7 +65,7 @@ export function socialSeqUserPrompt(channel: SocialChannel, l: SeqLeadInfo, inp:
     l.details.length ? `TRUE DETAILS ABOUT THEM:\n${l.details.map((d, i) => `${i + 1}. ${d}`).join("\n")}` : "TRUE DETAILS ABOUT THEM:\n(none saved)",
     l.facts.length ? `FACTS YOU MAY USE:\n${l.facts.map((f) => `${f.n}. ${f.text}`).join("\n")}` : "FACTS YOU MAY USE:\n(none: claim nothing about their business)",
     `HOW THE ASSISTANT WORKS (background, rewrite in your own words): ${offerBackground}`,
-    `FREE THING (offered in the follow-up): ${inp.freeAsset1 || "(empty)"}`,
+    `FREE THING (offered in the follow-up): ${inp.offers.social ? fillOffer(inp.offers.social, l.name) : "(empty)"}`,
     `PROOF LINE: ${inp.proofLine || "(empty)"}`,
     ratingElsewhere ? "RATING ALREADY USED: another message to this business already states their rating or review count. Do NOT state any rating, star count or review count." : "",
     hint ? `\nYOUR LAST ANSWER FAILED THESE CHECKS: ${hint}\nWrite all of them again and fix them. JSON only.` : "",
@@ -95,7 +96,9 @@ export function checkSocialSeq(channel: SocialChannel, texts: Record<string, str
   let ratingSeen = !!opts.ratingElsewhere; // another message of this lead (any channel) already stated the rating
   for (const k of SEQ_KEYS[channel]) {
     const text = texts[k] ?? "";
-    const hits = checkStep(kindOf(k), text, { channel, earlierChars: k === "follow_up" || k === "last" ? lens.slice() : [], ratingAlready: ratingSeen, freeAsset: k === "follow_up" ? inp.freeAsset1 : undefined, proofLine: inp.proofLine, namedSources: inp.namedSources });
+    const hits = checkStep(kindOf(k), text, { channel, earlierChars: k === "follow_up" || k === "last" ? lens.slice() : [], ratingAlready: ratingSeen, freeAsset: k === "follow_up" ? inp.offers.social : undefined, proofLine: inp.proofLine, namedSources: inp.namedSources });
+    // v3: the follow-up offers the saved Settings text, the other messages offer nothing (soft: "Check this").
+    hits.push(...socialOfferHits(k === "note" ? "note" : k === "follow_up" ? "follow_up" : k === "last" ? "last" : "first", text, inp.offers).map((h): Hit => ({ ...h, level: "soft" })));
     if (k !== "note") lens.push(text.length);
     if (mentionsRating(text)) ratingSeen = true;
     out.push({ key: k, ...statusOf(hits), hits });

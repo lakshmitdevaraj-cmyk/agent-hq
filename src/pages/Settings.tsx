@@ -111,9 +111,9 @@ export function FooterSettings() {
 
 
 // What the message writers use (batch 8c): the free things offered, the one honest proof line, a booking link and time zone for the reply helper, and the follow-up gaps.
-type InputsView = { free_asset_1: string; free_asset_2: string; proof_line: string; named_sources: string; booking_link: string; time_zone: string; daily_send_limit: number; follow_up_gaps_email: number[]; follow_up_gaps_social: number[]; postal_address: string; default_free_asset_1: string; default_free_asset_2: string; default_proof_line: string };
+type InputsView = { offer_email1: string; offer_email2: string; offer_email3: string; offer_social: string; default_offers: { email1: string; email2: string; email3: string; social: string }; proof_line: string; named_sources: string; booking_link: string; time_zone: string; daily_send_limit: number; follow_up_gaps_email: number[]; follow_up_gaps_social: number[]; postal_address: string; default_proof_line: string };
 
-/** `part`: "sending" = daily limit and follow-up days (Sending); "writing" = free assets, proof line, booking link, time zone (Writing). */
+/** `part`: "sending" = daily limit and follow-up days (Sending); "writing" = the offer of each step, proof line, booking link, time zone (Writing). */
 export function MessageInputs({ part }: { part: "sending" | "writing" }) {
   const [v, setV] = useState<InputsView | null>(null);
   const [saved, setSaved] = useState<string>("");
@@ -121,7 +121,7 @@ export function MessageInputs({ part }: { part: "sending" | "writing" }) {
   const [gS, setGS] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const snap = (x: InputsView, ge: string, gs: string) => JSON.stringify([x.free_asset_1, x.free_asset_2, x.proof_line, x.named_sources, x.booking_link, x.time_zone, x.daily_send_limit, ge, gs]);
+  const snap = (x: InputsView, ge: string, gs: string) => JSON.stringify([x.offer_email1, x.offer_email2, x.offer_email3, x.offer_social, x.proof_line, x.named_sources, x.booking_link, x.time_zone, x.daily_send_limit, ge, gs]);
 
   useEffect(() => {
     call<InputsView>("outreach.settings.get").then((r) => {
@@ -138,7 +138,7 @@ export function MessageInputs({ part }: { part: "sending" | "writing" }) {
     if (!v) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await call<InputsView>("outreach.settings.set", part === "sending" ? { daily_send_limit: v.daily_send_limit, follow_up_gaps_email: gE, follow_up_gaps_social: gS } : { free_asset_1: v.free_asset_1, free_asset_2: v.free_asset_2, proof_line: v.proof_line, named_sources: v.named_sources, booking_link: v.booking_link, time_zone: v.time_zone });
+      const r = await call<InputsView>("outreach.settings.set", part === "sending" ? { daily_send_limit: v.daily_send_limit, follow_up_gaps_email: gE, follow_up_gaps_social: gS } : { offer_email1: v.offer_email1, offer_email2: v.offer_email2, offer_email3: v.offer_email3, offer_social: v.offer_social, proof_line: v.proof_line, named_sources: v.named_sources, booking_link: v.booking_link, time_zone: v.time_zone });
       setV(r);
       const ge = r.follow_up_gaps_email.join(", "), gs = r.follow_up_gaps_social.join(", ");
       setGE(ge); setGS(gs);
@@ -153,10 +153,11 @@ export function MessageInputs({ part }: { part: "sending" | "writing" }) {
   return (
     <GlassCard className="mt-6">
       <h3 className="font-display text-lg font-bold text-fg mb-1">{part === "sending" ? "Limits and follow-up days" : "Message inputs"}</h3>
-      <p className="text-sm text-fg2 mb-3">Used by the email and social writers. A message only ever offers to send these (never a link or number before a reply); you send them by hand after a "yes". Leave a field empty and the writer will refuse and say so rather than invent one.</p>
+      <p className="text-sm text-fg2 mb-3">Used by the email and social writers and the draft checks. Write [Business] where the business name goes. A message only ever offers to send these (never a link or number before a reply); you send them by hand after a "yes". Leave a field empty and the writer will refuse and say so rather than invent one.</p>
       <div className="grid gap-3">
-        {part === "writing" && <div><label htmlFor="asset1" className={lab}>Free asset 1 (offered in email 1 and in the social follow-up)</label><textarea id="asset1" rows={2} value={v.free_asset_1} onChange={(e) => set("free_asset_1", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_1", v.default_free_asset_1)}>Use the default</button></div>}
-        {part === "writing" && <div><label htmlFor="asset2" className={lab}>Free asset 2 (offered in email 2)</label><textarea id="asset2" rows={2} value={v.free_asset_2} onChange={(e) => set("free_asset_2", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("free_asset_2", v.default_free_asset_2)}>Use the default</button></div>}
+        {part === "writing" && ([["offer_email1", "email1", "Email 1 offer (the words email 1 must contain)"], ["offer_email2", "email2", "Email 2 offer"], ["offer_email3", "email3", "Email 3 offer"], ["offer_social", "social", "Social follow-up offer (Facebook, Instagram, LinkedIn)"]] as const).map(([k, d, label]) => (
+          <div key={k}><label htmlFor={k} className={lab}>{label}</label><textarea id={k} rows={2} value={v[k]} onChange={(e) => set(k, e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set(k, v.default_offers[d])}>Use the default</button></div>
+        ))}
         {part === "writing" && <div><label htmlFor="proof" className={lab}>Proof line (honest, never an invented client; no web address)</label><textarea id="proof" rows={2} value={v.proof_line} onChange={(e) => set("proof_line", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("proof_line", v.default_proof_line)}>Use the default</button></div>}
         {part === "writing" && <div><label htmlFor="sources" className={lab}>Named source for any demo or statistic figure (leave empty: those figures are never quoted)</label><input id="sources" value={v.named_sources} onChange={(e) => set("named_sources", e.target.value)} className={box} /></div>}
         <div className="grid sm:grid-cols-2 gap-3">

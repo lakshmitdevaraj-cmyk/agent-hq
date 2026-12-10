@@ -62,13 +62,13 @@ export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<
   const earlierTexts = earlier.map((e) => String(e.body_text ?? ""));
   const ratingAlready = (row.lead_id ? await socialRatingUsed(sql, campaignId, leadId, businessName) : false) || earlierTexts.some((t) => mentionsRating(t, businessName));
   const kinds = ["email1", "email2", "email3", "email4"] as const;
-  let hits = checkStep(four ? kinds[pos - 1] : "email1", body, { channel: "email", earlierChars: earlierTexts.map((t) => t.length), ratingAlready, freeAsset: pos === 2 ? inp.freeAsset2 : inp.freeAsset1, proofLine: inp.proofLine, earlierTexts, namedSources: inp.namedSources, businessName });
+  let hits = checkStep(four ? kinds[pos - 1] : "email1", body, { channel: "email", earlierChars: earlierTexts.map((t) => t.length), ratingAlready, freeAsset: pos === 2 ? inp.offers.email2 : inp.offers.email1, proofLine: inp.proofLine, earlierTexts, namedSources: inp.namedSources, businessName });
   // Older frameworks have no length or structure rules: only hard hits count for them.
   if (!four) hits = hits.filter((h) => h.level === "hard");
   const subjectHits = four && pos === 1 ? checkSubject(subject) : [...scanBanned(subject).filter((h) => h.level === "hard" && h.id !== "dash"), ...checkSubject(subject).filter((h) => h.id === "fake-re" || h.id === "empty-subject")];
   hits = [...hits, ...subjectHits.filter((h) => !hits.some((x) => x.id === h.id))];
   // P4: the offer must match the step and a follow-up refers back, whoever wrote the draft. Soft ("Check this", never Blocked): Settings can change the offer wording.
-  if (four) hits = [...hits, ...[...offerHits(pos, body), ...referBackHits(pos, body)].map((h): Hit => ({ ...h, level: "soft" }))];
+  if (four) hits = [...hits, ...[...offerHits(pos, body, inp.offers), ...referBackHits(pos, body)].map((h): Hit => ({ ...h, level: "soft" }))];
   // 5b: every framework gets the lead-aware checks (a wrong recipient matters for any email).
   if (lead) hits = [...hits, ...messageChecks(kinds[four ? pos - 1 : 0], body, lead as MsgLead, (row.to_email as string | null | undefined) ?? null)];
   const st = statusOf(hits);
@@ -104,6 +104,12 @@ export async function recheckStaleDrafts(sql: Q, rows: Row[]): Promise<Downgrade
         await sql`update emails set review_status = 'check', review_reasons = ${sql.json(reasons as never)}, reviewed_by = null, reviewed_at = null, rules_version = ${RULES_VERSION}
                   where id = ${String(r.id)} and status = 'drafted'`;
         Object.assign(r, { review_status: "check", review_reasons: reasons, reviewed_by: null, reviewed_at: null, rules_version: RULES_VERSION });
+      } else if (r.review_status === "ready" && ck.hits.some((h) => h.id === "proof-drift" || /^offer_/.test(h.id ?? ""))) {
+        // v3: a Ready draft with a retired proof line or offer is not Ready any more ("Check this").
+        const reasons = ["Re-checked with the new writing rules: not Ready.", ...ck.reasons];
+        await sql`update emails set review_status = 'check', review_reasons = ${sql.json(reasons as never)}, reviewed_by = 'code checks', reviewed_at = now(), rules_version = ${RULES_VERSION}
+                  where id = ${String(r.id)} and status = 'drafted'`;
+        Object.assign(r, { review_status: "check", review_reasons: reasons, reviewed_by: "code checks", rules_version: RULES_VERSION });
       } else {
         await sql`update emails set rules_version = ${RULES_VERSION} where id = ${String(r.id)} and status = 'drafted'`;
         r.rules_version = RULES_VERSION;

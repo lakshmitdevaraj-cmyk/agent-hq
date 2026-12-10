@@ -15,9 +15,10 @@ import { refreshForLeads } from "./followups.ts";
 import type { Q } from "./leads.ts";
 import { checkSocialSeq } from "../socialseq.ts";
 import { checkStep, type StepKind } from "../messagerules.ts";
+import { socialOfferHits } from "../offers.ts";
 import { precheckSocial, partsToList, type SocialChannel, type SocialPart, type SocialType } from "../social.ts";
 import { deriveTouches, summarizeTouches, touchFromSent, parseSentOn, type Touch, type TouchChannel } from "../touches.ts";
-import { resolveInputs } from "../fourstep.ts";
+import { resolveInputs, type StepInputs } from "../fourstep.ts";
 import { dedupeReasons, mentionsRating } from "../messagerules.ts";
 import { isTestReply, ownReplyEmailIds } from "../replies.ts";
 
@@ -158,13 +159,14 @@ async function ratingElsewhere(q: Q, cid: string, lid: string, channel: string):
 const partsMap = (parts: SocialPart[]): Record<string, string> => Object.fromEntries(parts.map((p) => [p.key, p.text]));
 
 /** UAT round 2: the findings of the body checks (opener, rating, "your assistant", refer-back, wrong offer) for a single message (not a sequence), the same rules as a sequence step and as an email. */
-const BODY_IDS = new Set(["noticed-opener", "rating-mentioned", "your-assistant", "no_look_back", "new-offer"]);
-function bodyFindings(channel: SocialChannel, texts: Record<string, string>, type: SocialType, businessName?: string | null): string[] {
+const BODY_IDS = new Set(["noticed-opener", "rating-mentioned", "your-assistant", "no_look_back", "new-offer", "proof-drift", "offer_follow_up", "offer_not_here"]);
+function bodyFindings(channel: SocialChannel, texts: Record<string, string>, type: SocialType, inp: StepInputs, businessName?: string | null): string[] {
   const out: string[] = [];
   for (const [key, text] of Object.entries(texts)) {
     if (!text.trim()) continue;
     const kind: StepKind = key === "note" ? "linkedin_note" : type === "first" ? "social_first" : "social_follow_up";
-    for (const h of checkStep(kind, text, { channel, businessName })) if (BODY_IDS.has(h.id ?? "")) out.push(`Code check: ${h.label}${h.excerpt ? ` ("${h.excerpt}")` : ""}. ${h.because}`.slice(0, 240));
+    const part = kind === "linkedin_note" ? "note" : kind === "social_first" ? "first" : "follow_up";
+    for (const h of [...checkStep(kind, text, { channel, businessName, proofLine: inp.proofLine, freeAsset: inp.offers.social }), ...socialOfferHits(part, text, inp.offers)]) if (BODY_IDS.has(h.id ?? "")) out.push(`Code check: ${h.label}${h.excerpt ? ` ("${h.excerpt}")` : ""}. ${h.because}`.slice(0, 240));
   }
   return out;
 }
@@ -204,7 +206,7 @@ async function demoteReady(q: Q, rec: Rec): Promise<Rec | null> {
   }
   if (rec.review_status !== "ready") return null;
   const type = (rec.type ?? "first") as SocialType;
-  const found = [...precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(rec.parts), type).map((x) => x.replace(/^Code check: /, ""))];
+  const found = [...precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(rec.parts), type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "")).map((x) => x.replace(/^Code check: /, ""))];
   if (!found.length) return null;
   await saveRecord(q, { ...rec, review_status: "check", review_reasons: dedupeReasons(["Checked again before it could be used: not Ready.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "code checks", updated_at: now } as Rec);
   return socialRecord(await stepRows(q, rec.campaign_id, rec.lead_id, rec.channel));
@@ -258,7 +260,7 @@ export async function recheckReadySocial(q: Q, opts: { apply: boolean; campaignI
       if (opts.apply) await saveRecord(q, { ...rec, parts, review_status: worst(parts), reviewed_by: "code checks", updated_at: now } as Rec);
     } else {
       const type = (rec.type ?? "first") as SocialType;
-      const found = [...precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(rec.parts), type).map((x) => x.replace(/^Code check: /, ""))];
+      const found = [...precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(rec.parts), type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "")).map((x) => x.replace(/^Code check: /, ""))];
       if (!found.length) continue;
       downgraded++;
       if (opts.apply) await saveRecord(q, { ...rec, review_status: "check", review_reasons: dedupeReasons(["Re-checked with the current rules: not Ready.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "code checks", updated_at: now } as Rec);
@@ -355,7 +357,7 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
       if (!link) fail(400, `This lead has no ${channel} page saved, so there is nowhere to send a message.`);
       const given = Object.fromEntries(Object.entries(parts!).map(([k, v]) => [k, String(v ?? "").trim()]));
       const next = partsToList(channel, given, "first");
-      const found = [...precheckSocial(channel, partsMap(next), { type: "first", factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), "first", lead.name as string | null).map((x) => x.replace(/^Code check: /, ""))];
+      const found = [...precheckSocial(channel, partsMap(next), { type: "first", factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), "first", resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null).map((x) => x.replace(/^Code check: /, ""))];
       const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: link.url as string, parts: next, status: "drafted", type: "first", review_status: "check",
         review_reasons: dedupeReasons(["Written by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", written_by: "you", created_at: now, updated_at: now } as unknown as Rec;
       await saveRecord(q, saved);
@@ -385,7 +387,7 @@ export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: 
       }
       const type = (rec.type ?? "first") as SocialType;
       const next = partsToList(rec.channel, { ...partsMap(rec.parts), ...given }, type);
-      const found = [...precheckSocial(rec.channel, partsMap(next), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(next), type).map((x) => x.replace(/^Code check: /, ""))];
+      const found = [...precheckSocial(rec.channel, partsMap(next), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(next), type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "")).map((x) => x.replace(/^Code check: /, ""))];
       const saved = { ...rec, parts: next, review_status: "check", review_reasons: dedupeReasons(["Edited by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", updated_at: now } as Rec;
       await saveRecord(q, saved);
       return socialRecord(await stepRows(q, rec.campaign_id, rec.lead_id, rec.channel));

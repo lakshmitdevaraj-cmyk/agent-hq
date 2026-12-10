@@ -42,19 +42,19 @@ describe("the free body checks flag every item on the list", () => {
   });
 });
 
-describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped answer is checked", () => {
-  const PROOF = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
-  const inp = { freeAsset1: "a 2-minute recording of one answering a call for Made-up Plumbing", freeAsset2: "", proofLine: PROOF, namedSources: "" };
+describe("the social writer prompt follows writing-rules v3, and a Gemini-shaped answer is checked", () => {
+  const PROOF = "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job.";
+  const inp = { freeAsset1: "2-minute recording", freeAsset2: "", proofLine: PROOF, namedSources: "", offers: { email1: "2-minute recording", email2: "", email3: "", social: "Want a short recording of it answering a call for [Business]?" } };
   let sq;
   before(async () => { sq = await import("../../../netlify/functions/lib/socialseq.ts"); });
   const GOOD = {
     first: "Hi there, Made-up Plumbing has been serving Katy for years, and a crew that busy is often out on a job when the phone rings. The call goes to voicemail, the caller tries the next company on the list, and that job is gone for good before you even see the missed call. Does that happen to you?",
-    follow_up: "Hi there, I messaged you last week about missed calls. " + PROOF + " Want a 2-minute recording of one answering a call for Made-up Plumbing?",
+    follow_up: "Hi there, I messaged you last week about missed calls. " + PROOF + " Want a short recording of it answering a call for Made-up Plumbing?",
     last: "Hi there, this is my last message. Who handles new customer calls? A simple no is fine.",
   };
   test("the prompt says what the rules say", () => {
     const p = sq.SOCIAL_SEQ_SYSTEM_PROMPT;
-    for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /Want a 2-minute recording of one answering a call for BUSINESS\?/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
+    for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /FREE THING, word for word/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
     assert.doesNotMatch(p, /State their rating or review count only/);
     assert.doesNotMatch(p, /my agency|never "my own website"/);
   });
@@ -69,7 +69,7 @@ describe("the social writer prompt follows writing-rules v2, and a Gemini-shaped
     const out = sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: GOOD.follow_up, last: GOOD.last }, inp);
     for (const c of out) assert.deepEqual(c.hits.map((h) => h.id), [], `${c.key}: ${c.hits.map((h) => h.id).join(",")}`);
   });
-  test("a draft that still says 'my agency's website' is flagged once Settings holds the v2 proof line, in a follow-up and in an email", async () => {
+  test("a draft that still says 'my agency's website' is flagged once Settings holds the v3 proof line, in a follow-up and in an email", async () => {
     const OLD = "Hi there, I messaged you last week about missed calls. I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call. Want a 2-minute recording of one answering a call for Made-up Plumbing?";
     const f = sq.checkSocialSeq("facebook", { message: GOOD.first, follow_up: OLD, last: GOOD.last }, inp).find((c) => c.key === "follow_up");
     assert.ok(f.hits.some((h) => h.id === "proof-drift") && f.status === "check", f.hits.map((h) => h.id).join(","));

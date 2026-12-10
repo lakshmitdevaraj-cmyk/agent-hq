@@ -162,7 +162,7 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   // Pre-reply: no link, no address, no phone number in any message.
   if (URL_RE.test(t) || ADDRESS_RE.test(t) || PHONE_RE.test(t)) hits.push(H("link-before-reply", "hard", "Link, address or number before they replied", "Nothing to click or call goes in before a reply; send it by hand after a yes."));
   // Pre-reply: never a call, meeting or demo ask.
-  const forCallAsk = /discussion call/i.test(ctx.proofLine ?? "") ? t.replace(/\bbooks? a discussion calls?\b/gi, "books a booking") : t; // the Settings proof line itself says "books a discussion call": that is the proof, not an ask
+  const forCallAsk = t.replace(/\bbooks? a discussion calls?\b/gi, "books a booking"); // "books a discussion call" is (old) proof wording, not an ask: proof-drift flags it
   if (CALL_ASK_RE.test(forCallAsk)) hits.push(H("call-ask", "hard", "A call, meeting or demo ask", "Before a reply the only ask is a yes or no to receive something free."));
   if (UNSOURCED_RE.test(t) && !(ctx.namedSources ?? "").trim()) hits.push(H("unsourced-figure", "hard", "A demo or statistic figure with no named source", "Demo figures and chatbot statistics are not results. Add a named source in Settings or leave them out."));
   if (CRITICISM_RE.test(t) || SITE_LACKS_RE.test(t)) hits.push(H("site-criticism", "hard", "Criticises their website", "Describe the problem as lost calls or customers, never as what their website, form, chat or booking lacks."));
@@ -178,6 +178,8 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   }
   // 10 Dec (Lakshmi): drafts written with the old default proof line ("my agency's website") are flagged once Settings holds a proof line that does not say it.
   if (ctx.proofLine?.trim() && !/\bagency\b/i.test(ctx.proofLine) && /\bmy agency\b|\bagency'?s website\b/i.test(t)) hits.push(H("proof-drift", "soft", "Old proof line (\"my agency's website\")", "Your Settings proof line says it differently now; use the Settings proof line word for word."));
+  // v3 (9 Dec): the website chatbot proof line is retired.
+  if (ctx.proofLine?.trim() && !/website|discussion call/i.test(ctx.proofLine) && /\b(?:my|our) (?:own )?website\b|\bbooks? a discussion calls?\b/i.test(t) && !hits.some((h) => h.id === "proof-drift")) hits.push(H("proof-drift", "soft", "Old proof line (website chatbot wording)", "Your Settings proof line says it differently now; use the Settings proof line word for word."));
   const earlierMin = (ctx.earlierChars ?? []).length ? Math.min(...(ctx.earlierChars ?? [])) : null;
 
   if (kind === "email1") {
@@ -256,7 +258,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 10; // 10: the default proof line is the v2 one (my own website), the social writer prompt follows the v2 rules. 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 11; // 11: writing rules v3 (new proof line; each step's offer is the Settings text; website chatbot proof wording is flagged), 9 Dec. 10: 10: the default proof line is the v2 one (my own website), the social writer prompt follows the v2 rules. 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.

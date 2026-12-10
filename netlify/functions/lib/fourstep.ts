@@ -9,26 +9,31 @@
  *   email 4 (day 15): the last email: who is the right person, says it is the last, a no is fine
  * Each email is shorter than the one before. The days come from Settings.
  */
+import { resolveOffers, fillOffer, type Offers } from "./offers";
 import { checkStep, checkSubject, statusOf, mentionsRating, dedupeReasons, tidySubject, type Hit, type StepStatus } from "./messagerules";
 
 export const DEFAULT_ASSET_1 = "a 2-minute recording of an AI receptionist answering a call for [business name]: taking the job details and booking it";
 export const DEFAULT_ASSET_2 = "a phone number you can call to hear the assistant yourself";
-export const DEFAULT_PROOF = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
+export const DEFAULT_PROOF = "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job.";
+/** Earlier built-in proof lines (website chatbot wording): a Settings value that is only one of these counts as never saved. */
+export const OLD_PROOFS = [
+  "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.",
+  "I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call.",
+];
+export const currentProof = (saved: string | undefined): string => (saved === undefined || OLD_PROOFS.includes(saved.trim()) ? DEFAULT_PROOF : saved).trim();
 export const DEFAULT_GAPS = [3, 8, 15];
 
-export type StepInputs = { freeAsset1: string; freeAsset2: string; proofLine: string; namedSources: string };
+export type StepInputs = { freeAsset1: string; freeAsset2: string; proofLine: string; namedSources: string; offers: Offers };
 
-type SettingsLike = { free_asset_1?: string; free_asset_2?: string; proof_line?: string; named_sources?: string };
+type SettingsLike = { proof_line?: string; named_sources?: string; offer_email1?: string; offer_email2?: string; offer_email3?: string; offer_social?: string };
 
 /** A field never saved gets the default; one the user cleared stays empty (the writer then refuses rather than inventing one). */
 export function resolveInputs(s: SettingsLike, businessName: string): StepInputs {
-  const sub = (t: string) => t.replace(/\[business name\]/gi, businessName || "your business");
-  return {
-    freeAsset1: sub(s.free_asset_1 ?? DEFAULT_ASSET_1).trim(),
-    freeAsset2: sub(s.free_asset_2 ?? DEFAULT_ASSET_2).trim(),
-    proofLine: (s.proof_line ?? DEFAULT_PROOF).trim(),
-    namedSources: (s.named_sources ?? "").trim(),
-  };
+  const o = resolveOffers(s);
+  const fill = (t: string) => (t ? fillOffer(t, businessName) : "");
+  const offers: Offers = { email1: fill(o.email1), email2: fill(o.email2), email3: fill(o.email3), social: fill(o.social) };
+  // freeAsset1/2 = what emails 1 and 2 offer (the older writer and the checks read these names).
+  return { freeAsset1: offers.email1, freeAsset2: offers.email2, proofLine: currentProof(s.proof_line), namedSources: (s.named_sources ?? "").trim(), offers: o };
 }
 
 /** Follow-up gaps in days after the first message: "3, 8, 15" or an array -> [3, 8, 15]. Invalid input gives the defaults. */
@@ -43,7 +48,7 @@ export function parseGaps(v: unknown): number[] {
 
 export const SEQUENCE_SYSTEM_PROMPT = `You write a four-email cold sequence from Lakshmi Devaraj (ShiftForge AI) to the owner or office of a local home-service business in the US. Each email is plain text, one person writing to one other person, in plain English a teenager could follow. "I" is Lakshmi.
 
-You are given: BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS ABOUT THEM (numbered, saved from their own site or Google), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), HOW THE ASSISTANT WORKS (background), FREE THING 1, FREE THING 2 and PROOF LINE.
+You are given: BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS ABOUT THEM (numbered, saved from their own site or Google), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), HOW THE ASSISTANT WORKS (background), FREE THING 1, FREE THING 2, OFFER 3 and PROOF LINE.
 
 Write all four at once and answer with JSON only:
 {"subject": "...", "email_1": "...", "email_2": "...", "email_3": "...", "email_4": "...", "fact_used": <number of the fact used, or null>}
@@ -53,17 +58,17 @@ EMAIL 1 (sent on day 0; about 400 characters at most)
 - First sentence: one specific true thing about THEM that the reader could check in a minute. Take it from TRUE DETAILS or FACTS only. State a rating plainly if you use one, with no praise.
 - Then say what you do, in first person, in the shape "I help <their kind of business> <one concrete outcome>". The outcome is about calls they would otherwise lose.
 - NO proof line and no sentence about where or how the assistant is used: the proof belongs in email 3 only. Never say "my business" or "my company": the sender does not run one. Never invent a client, a result or a number.
-- Close with one yes/no question offering to send FREE THING 1. Never ask for a call, a meeting, a demo or any time.
+- Close with one yes/no question that contains FREE THING 1 word for word. Never ask for a call, a meeting, a demo or any time.
 - After the first sentence, use "you" and "your" more than "I" (the one "I help ..." sentence is not counted). No links, no email addresses, no phone numbers.
 
 EMAIL 2 (sent on day 3; shorter than email 1, aim for about 280 characters and never above 340)
 - Greeting, then open with one short clause that points back at email 1 (for example "I wrote to you earlier about missed calls."), without repeating what it said.
 - The same help seen from a new angle (a different moment in their day when a call is lost; do not repeat a fact from email 1, and do not state their rating again).
-- Close with one yes/no question offering FREE THING 2, which is different from FREE THING 1.
+- Close with one yes/no question offering FREE THING 2 word for word, which is different from FREE THING 1.
 
 EMAIL 3 (sent on day 8; shorter than email 2, aim for about 220 characters and never above 290)
-- Greeting, then the PROOF LINE copied WORD FOR WORD as one sentence, with no word added, dropped or swapped (so "agency's website" stays "agency's website", never "my own website"; never "my business", never "the same assistant", never claim you own or run a home-service business; the proof line's "books a discussion call" is part of the proof, not an ask; if the PROOF LINE is empty, skip the proof and say one plain true thing about calls instead).
-- Close with a short yes/no re-offer of FREE THING 1 in NEW words, for example "Do you still want the recording?" or "Should I still send that recording?". Do NOT copy any sentence from email 1: not the proof, not the offer. Never describe the recording again in the same words.
+- Greeting, then the PROOF LINE copied WORD FOR WORD, with no word added, dropped or swapped (never "my business" or "my website"; never "the same assistant", never claim you own or run a home-service business; if the PROOF LINE is empty, skip the proof and say one plain true thing about calls instead).
+- Close with OFFER 3, word for word.
 - No new argument.
 
 EMAIL 4 (sent on day 15; the shortest, aim for about 160 characters and never above 230)
@@ -90,9 +95,9 @@ export const FOUR_STEP_REVIEW_PROMPT = `You check four cold emails written for S
 For each email answer with a verdict:
 - "ready": nothing to fix.
 - "check": a person should look (thin evidence, awkward wording).
-- "blocked": a claim about the business that SAVED_EVIDENCE does not support, a result or client that is invented, a claim that the sender runs a business of their own (the assistant was built on the sender's own website), or a wrong owner name in the greeting.
+- "blocked": a claim about the business that SAVED_EVIDENCE does not support, a result or client that is invented, a claim that the sender runs a business of their own (the sender built a demo AI receptionist for a home-service business and does not run one), or a wrong owner name in the greeting.
 
-SENDER_SETTINGS holds the sender's own proof line and two free things. The proof line is TRUE and allowed to be quoted or closely paraphrased, even though it says the assistant was built for the sender's agency's website (that is not a claim that the sender runs a home-service business) and even if it mentions a call. The proof line belongs in email 3 only; email 1 must not carry it. A free thing that is a recording or a number to ring to hear the assistant is the free offer itself, not a request for a call or meeting with the sender.
+SENDER_SETTINGS holds the sender's own proof line and two free things. The proof line is TRUE and allowed to be quoted or closely paraphrased, even though it speaks of a home-service business (it is a demo: that is not a claim that the sender runs one). The proof line belongs in email 3 only; email 1 must not carry it. A free thing that is a recording or a number to ring to hear the assistant is the free offer itself, not a request for a call or meeting with the sender.
 
 Email 4 is meant to ask who the right person is for new customer calls; that is not a request for a call or meeting and is no reason for "check".
 
@@ -119,6 +124,7 @@ export function sequenceUserPrompt(l: SequenceLead, inp: StepInputs, offerBackgr
     `HOW THE ASSISTANT WORKS (background, rewrite in your own words): ${offerBackground}`,
     `FREE THING 1 (offer it in email 1; email 3 re-offers it in new words): ${inp.freeAsset1 || "(empty)"}`,
     `FREE THING 2 (offer it in email 2): ${inp.freeAsset2 || "(empty)"}`,
+    `OFFER 3 (email 3 ends with this): ${fillOffer(inp.offers.email3, l.name) || "(empty)"}`,
     `PROOF LINE: ${inp.proofLine || "(empty)"}`,
     ratingElsewhere ? "RATING ALREADY USED: another message to this business already states their rating or review count. Do NOT state any rating, star count or review count in these emails." : "",
     hint ? `\nYOUR LAST ANSWER FAILED THESE CHECKS: ${hint}\nWrite all four again and fix them. JSON only.` : "",
@@ -148,7 +154,7 @@ export function checkSequence(steps: SeqStep[], inp: StepInputs, opts: { ratingE
   const lens: number[] = [];
   let ratingSeen = !!opts.ratingElsewhere; // another message of this lead (any channel) already stated the rating
   return steps.map((s, i) => {
-    const hits = checkStep(kinds[i], s.body, { channel: "email", earlierChars: lens.slice(), ratingAlready: ratingSeen, freeAsset: i === 1 ? inp.freeAsset2 : inp.freeAsset1, proofLine: inp.proofLine, earlierTexts: steps.slice(0, i).map((x) => x.body), namedSources: inp.namedSources });
+    const hits = checkStep(kinds[i], s.body, { channel: "email", earlierChars: lens.slice(), ratingAlready: ratingSeen, freeAsset: fillOffer(i === 1 ? inp.offers.email2 : inp.offers.email1, null), proofLine: inp.proofLine, earlierTexts: steps.slice(0, i).map((x) => x.body), namedSources: inp.namedSources });
     if (i === 0) hits.push(...checkSubject(s.subject));
     lens.push(s.body.length);
     if (mentionsRating(s.body)) ratingSeen = true;

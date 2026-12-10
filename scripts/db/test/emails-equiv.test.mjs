@@ -101,11 +101,11 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
       ["empty subject", { subject: "  " }],
       ["unknown", { email_id: "no-such-email", subject: "x" }],
       ["no ids", { email_id: undefined, campaign_id: undefined, subject: "x" }],
-      ["edit", { subject: " plumbing ", body_text: "Hello. I noticed your plumbing crew works around Katy. Would you like me to send a short recording of an assistant answering a call?" }],
+      ["edit", { subject: " plumbing ", body_text: "Hello. I noticed your plumbing crew works around Katy. Would you like me to send a 2-minute recording of an assistant answering a call?" }],
       ["address", { to_email: " New.Address@Equiv-Test.invalid " }],
       ["hard hit", { body_text: "Quick question about your crew. Would you like me to send a short recording?" }],
       ["ready while hard", { review_status: "ready" }],
-      ["fix", { body_text: "Hello. I noticed your plumbing crew works around Katy. Would you like me to send a short recording of an assistant answering a call?" }],
+      ["fix", { body_text: "Hello. I noticed your plumbing crew works around Katy. Would you like me to send a 2-minute recording of an assistant answering a call?" }],
       ["ready", { review_status: "ready", acknowledge: true }], // UAT 1: soft findings need a yes (acknowledge); the old path ignores the extra field
     ];
     const n = await fresh.callWrite(async (tx) => {

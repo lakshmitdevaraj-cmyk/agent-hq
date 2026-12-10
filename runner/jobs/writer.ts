@@ -16,9 +16,16 @@ import { draftAllowed } from "../../netlify/functions/lib/sql/fitflags.ts";
 import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { channelsFor, partsFor, type SocialChannel, type SocialType } from "../../netlify/functions/lib/social";
 import { writeSocialPart } from "../../netlify/functions/lib/writer/social";
+import { resolveInputs } from "../../netlify/functions/lib/fourstep";
 import { PauseJob, type Handler } from "../run.ts";
 import { inTx } from "../tx.ts";
 import { randomUUID } from "node:crypto";
+
+/** The proof line and offers as saved in Settings > Writing (defaults when never saved). */
+async function writingInputs(q: Parameters<Handler>[0]["q"]) {
+  const [s] = await q`select data from outreach_settings where key = 'settings'`;
+  return resolveInputs((s?.data ?? {}) as Parameters<typeof resolveInputs>[0], "");
+}
 
 export type WriterOpts = { gemini?: GeminiCall; rules?: string };
 const code = (c: string) => Object.assign(new Error(c), { code: c });
@@ -40,7 +47,8 @@ export function writeEmailJob(o: WriterOpts = {}): Handler {
     const steps = typeof p.step === "number" ? [p.step] : framework === "four-step" ? [1, 2, 3, 4] : [1];
     const gemini = o.gemini ?? realGemini(process.env, fetch, { onCall: () => { void countUsage(ctx.q, "gemini", { source: "runner" }); } });
     const rules = o.rules ?? loadRules();
-    const deps = { aiAvailable: async () => true, writeDraft: (input: Parameters<typeof writeEmail>[0]) => writeEmail(input, { gemini, rules }) };
+    const inputs = await writingInputs(ctx.q);
+    const deps = { aiAvailable: async () => true, writeDraft: (input: Parameters<typeof writeEmail>[0]) => writeEmail(input, { gemini, rules, inputs }) };
     let done = 0;
     await ctx.progress({ done, total: steps.length, note: "writing_emails" });
     for (const step of steps) {
@@ -113,13 +121,14 @@ export function writeSocialJob(o: WriterOpts = {}): Handler {
     if (!url) throw code("no_channel_link");
     if (await socialRecordExists(ctx.q, p.campaign_id, p.lead_id, channel)) { await ctx.progress({ done: 1, total: 1, note: "writing_social" }); return; }
     const specs = partsFor(channel, type);
+    const inputs = await writingInputs(ctx.q);
     const gemini = o.gemini ?? realGemini(process.env, fetch, { onCall: () => { void countUsage(ctx.q, "gemini", { source: "runner" }); } }), rules = o.rules ?? loadRules();
     const written: Array<{ key: (typeof specs)[number]["key"]; text: string; blocked: boolean; reasons: string[] }> = [];
     let model = "", calls = 0;
     await ctx.progress({ done: 0, total: specs.length, note: "writing_social" });
     for (const spec of specs) {
       try {
-        const r = await writeSocialPart({ channel, type, key: spec.key, lead, earlier: written.map((w) => w.text) }, { gemini, rules });
+        const r = await writeSocialPart({ channel, type, key: spec.key, lead, earlier: written.map((w) => w.text) }, { gemini, rules, inputs });
         model = r.model; calls += r.retried ? 2 : 1;
         const hard = r.hits.filter((h) => h.level === "hard");
         written.push({ key: spec.key, text: r.text, blocked: hard.length > 0, reasons: hard.map((h) => `${h.label}. ${h.because}`.slice(0, 240)) });

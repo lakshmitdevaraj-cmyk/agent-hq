@@ -44,7 +44,8 @@ import { ingestInboundReply, ownAddressList } from "./lib/inbound";
 import { debugLog } from "./lib/debuglog";
 import { possibleTypoDomain, domainLeadGenFlag, categoryFitFlag } from "./lib/leadflags";
 import { leadGenDecision, otherRuleDecision, isContacted, autoFitFields } from "./lib/leadgen";
-import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
+import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, currentProof, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
+import { DEFAULT_OFFERS } from "./lib/offers";
 import { channelsFor, socialSkipReason, socialTypeFor, precheckSocial, socialContextLines, type EarlierMessage, type EarlierEmail, partsFromAnswer, partsToList, limitsText, type SocialChannel, type SocialPart, type SocialType } from "./lib/social";
 import { deriveTouches, summarizeTouches, touchFromSent, parseSentOn, filterMatches, legacySocialRef, type Touch, type TouchChannel } from "./lib/touches";
 
@@ -164,6 +165,10 @@ type OutreachSettings = {
   // Batch 8c drafting inputs (a field never saved uses the default; one saved empty stays empty and the writer refuses).
   free_asset_1?: string;
   free_asset_2?: string;
+  offer_email1?: string; // writing rules v3: what each step offers (Settings > Writing)
+  offer_email2?: string;
+  offer_email3?: string;
+  offer_social?: string;
   proof_line?: string;
   named_sources?: string; // a named source for the demo / statistic figures, if any
   booking_link?: string;
@@ -461,7 +466,12 @@ async function settingsView(rec: OutreachSettings): Promise<Record<string, unkno
     browser_check_cap: rec.browser_check_cap ?? BROWSER_DEFAULT_CAP,
     free_asset_1: rec.free_asset_1 ?? DEFAULT_ASSET_1,
     free_asset_2: rec.free_asset_2 ?? DEFAULT_ASSET_2,
-    proof_line: rec.proof_line ?? DEFAULT_PROOF,
+    proof_line: currentProof(rec.proof_line),
+    offer_email1: rec.offer_email1 ?? DEFAULT_OFFERS.email1,
+    offer_email2: rec.offer_email2 ?? DEFAULT_OFFERS.email2,
+    offer_email3: rec.offer_email3 ?? DEFAULT_OFFERS.email3,
+    offer_social: rec.offer_social ?? DEFAULT_OFFERS.social,
+    default_offers: DEFAULT_OFFERS,
     named_sources: rec.named_sources ?? "",
     booking_link: rec.booking_link ?? "",
     time_zone: rec.time_zone ?? "",
@@ -4920,7 +4930,7 @@ export const handler: Handler = async (event) => {
           if (typeof p[k] !== "string") return null;
           return (p[k] as string).trim().slice(0, max);
         };
-        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["named_sources", 400]] as const) {
+        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["named_sources", 400], ["offer_email1", 300], ["offer_email2", 300], ["offer_email3", 300], ["offer_social", 300]] as const) {
           const v = text(k, max);
           if (v === null) return fail(400, `${k} must be a string`);
           if (v !== undefined) next[k] = v;

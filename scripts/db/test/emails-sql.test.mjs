@@ -138,8 +138,8 @@ describe("codeCheckDraft: the SQL twin of codeCheckSavedEmail", () => {
     assert.ok(!(await checks.codeCheckDraft(tx, draft({ lead_id: "e5-l3", id: "e5-r4", body_text: rated }))).hits.some((h) => h.id === "rating-twice"));
   }));
 
-  test("the settings come from outreach_settings: a cleared free asset is a soft 'no asset' hit on a four-step email", () => withFx(async (tx) => {
-    await tx`update outreach_settings set data = data || '{"free_asset_1": ""}'::jsonb where key = 'settings'`;
+  test("the settings come from outreach_settings: a cleared offer is a soft 'no asset' hit on a four-step email", () => withFx(async (tx) => {
+    await tx`update outreach_settings set data = data || '{"offer_email1": ""}'::jsonb where key = 'settings'`;
     const r = await checks.codeCheckDraft(tx, draft({ framework: "four-step", sequence_position: 1, body_text: BODY }));
     assert.ok(r.hits.some((h) => h.id === "no-asset"));
   }));
