@@ -133,3 +133,13 @@
 
 - 10 Dec (UAT round 1, Lakshmi): I ran database area tests from the Mac (7 min for one file) after the rule said InstaBox. Rule from now on: any test that touches the database runs on InstaBox (`npm run test:box -- --area <files>`); only screen tests (scripts/ui/test, no database) run on the Mac. Now enforced: `test:area` refuses `scripts/db/` files on the Mac unless `--local` (test `p4-area-guard`).
 - UAT fixes (10 Dec): after each fix run only `npm run test:box -- --area <files>`; one full suite only when Lakshmi writes "final run" (a full suite after each fix wastes ~45 min of box time and UAT rows in alcance-test fail the equivalence tests anyway).
+
+- 11 Dec (UAT4 A1): the due-social reader looked at one channel at a time. A rule across channels ("finish one first") needs a test with two channels, and every way of sending (by hand, whole message) must start the follow-ups.
+- 11 Dec (UAT4 A6): fixtures had single-part messages only, so "any Ready part" passed for "the first part". Fixtures for sequences have all the parts, in mixed states.
+- 11 Dec (UAT4 A2): wording said the filter showed only test leads. Read each filter label as a sentence about what the list will hold.
+- 11 Dec (UAT4 A3): server tests posted the token themselves, so a page that dropped it passed. A link flow needs a test of the URL the page calls.
+- 11 Dec (UAT4 A4): the Settings offers were never run through the checks. Any saved wording gets a test that the checks accept it.
+- 11 Dec (UAT4 A5): the old social checks stayed when the new rules arrived, and the label said "first" without looking. When rules change, search for every checker of the old rules and remove it.
+- 11 Dec (UAT4 B3): rows linked to the campaign page; nothing tested where a click lands. Each list row has one tested link target.
+- 11 Dec (UAT4 B4): greys passed 4.5:1 and were still hard to read. Small grey text aims for 7:1.
+- 11 Dec (UAT4): starting a second `alcance-uat` preview deletes the running one's sign-in key (dev-app removes all temporary keys). Check port 8888 first and reuse the running preview.

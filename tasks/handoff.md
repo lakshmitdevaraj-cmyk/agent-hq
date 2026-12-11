@@ -596,3 +596,4 @@ Area tests only, all on the box; the only failure left in the files run is email
 - A4: done (3baf213). Saved step offer counts as the yes/no offer; 'would it help' added; rules version 13 (unsent drafts are re-checked once). 149/149 on the box; screen test uat4-offer-ask. tracker-helpers 'Status and Social choices' fails on old code too.
 - A5: done (2663d56). Hand-written social messages: v3 checks only (no 40-80 words, no 30-minute call), saved as first / follow-up / last from what was sent. No Gemini prompt changed; places still asking for a call are listed in the report. 101/102 on the box; the one failure (today-sql 'no page' refusal) is old.
 - B3: done (3bf3e39). Rows on Today and Follow-ups open the lead panel on the draft (email step read-only, or social channel card).
+- B4: made, NOT committed (src/app.css + scripts/ui/test/uat4-secondary-text.test.mjs in the working tree); waits for Lakshmi's OK. Report: p4-reports/uat4-fixes-report.md.
