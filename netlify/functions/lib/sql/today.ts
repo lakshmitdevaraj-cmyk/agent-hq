@@ -172,8 +172,8 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   const by_channel: Record<string, { drafts: number; ready: number }> = {};
   for (const ch of CHANNELS) { const r = bySocial.find((x) => x.channel === ch); by_channel[ch] = { drafts: (r?.drafts as number) ?? 0, ready: (r?.ready as number) ?? 0 }; }
   const socialReady = (await q`select * from (
-      select distinct on (m.record_id) m.record_id, m.campaign_id, m.lead_id, m.channel, m.step_key, m.label, m.body, m.url, l.name as business, m.created_at
-      from social_messages m join leads l on l.id = m.lead_id
+      select distinct on (m.record_id) m.record_id, m.campaign_id, m.lead_id, m.channel, m.step_key, m.label, m.body, m.url, l.name as business, c.name as campaign_name, m.created_at
+      from social_messages m join leads l on l.id = m.lead_id left join campaigns c on c.id = m.campaign_id
       where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready' and l.merged_into is null and not l.excluded
         and l.stop_state not in ('do_not_contact', 'replied')
         -- UAT 4: a run with nothing sent yet is offered by its first step only, and not while another channel is under way.
@@ -225,7 +225,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
       not_ready: group("not_ready").map(shape), not_ready_count: total("not_ready"),
       blocked: group("blocked").map(shape), blocked_count: total("blocked"),
     },
-    social: { by_channel, ready: socialReady.map((r) => ({ record_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, label: r.label, body: r.body, url: r.url, business: r.business })) },
+    social: { by_channel, ready: socialReady.map((r) => ({ record_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, label: r.label, body: r.body, url: r.url, business: r.business, campaign_name: r.campaign_name })) },
     approvals, alerts,
   };
 }

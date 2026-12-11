@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Loader2, RefreshCw, AlertCircle, CalendarClock } from "lucide-react";
 import { Button, Input, SearchBox, StatusChip, PageHeader, type Status } from "@/components/ui";
 import { call } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { sendTodayText } from "@/lib/sendToday";
 import { matchesFollowUp, isCheckBack, countRows, tabLabel, dueNowLabel, comingUpLabel, lateLine } from "@/lib/followups";
+import { followRowPath, isRowClick } from "@/lib/rowLinks";
 
 // Follow-ups: what is due next for every lead, by channel. Nothing here sends by itself: emails go out only when you press Send and confirm,
 // and social messages are copied and sent by hand, then marked as sent.
@@ -37,6 +38,7 @@ const kept: { tab: "email" | "social"; scope: "due" | "week"; ticked: Set<string
 const persist = () => { try { sessionStorage.setItem("followups-state", JSON.stringify({ tab: kept.tab, scope: kept.scope, ticked: [...kept.ticked], scroll: kept.scroll, search: kept.search })); } catch { /* fine without it */ } };
 
 export default function FollowUps() {
+  const navigate = useNavigate();
   const liveList = useLive<Listing>("followups", () => call<Listing>("followups.list"));
   const data = liveList.data ?? null;
   const [shownErr, setErr] = useState<string | null>(null);
@@ -217,12 +219,12 @@ export default function FollowUps() {
           const full = open.has(k);
           const preview = full || r.text.length <= 180 ? r.text : `${r.text.slice(0, 180).trim()}...`;
           return (
-            <section key={k} className={card} aria-label={`${r.name}, ${r.step_label}`}>
+            <section key={k} className={`${card} cursor-pointer`} aria-label={`${r.name}, ${r.step_label}`} onClick={(e) => { if (isRowClick(e.target, window.getSelection()?.toString() ?? "")) navigate(followRowPath(r)); }}>
               <div className="flex items-start gap-3">
                 <input type="checkbox" checked={ticked.has(k)} disabled={!tickable(r)} title={checkBack ? "A check back is decided by you, not sent from here." : tickable(r) ? undefined : r.channel === "email" ? "Only Ready emails can be sent from here. Open the campaign to fix this one." : "This message cannot be marked as sent yet."} onChange={() => toggle(k)} aria-label={`Tick ${r.name}`} className="mt-1 shrink-0 disabled:opacity-30" />
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="min-w-0 break-words font-semibold text-fg">{r.name}</span>
+                    <Link to={followRowPath(r)} className="min-w-0 break-words font-semibold text-fg hover:underline">{r.name}</Link>
                     <span className="text-label text-muted">{checkBack ? "Check back" : CH[r.channel]}</span>
                     <Link to={`/outreach/${r.campaign_id}`} className="min-w-0 break-words text-label text-primary hover:underline">{r.campaign_name}</Link>
                     {r.review_status && !checkBack && <StatusChip status={STATUS_TONE[r.review_status]}>{STATUS_TEXT[r.review_status]}</StatusChip>}
@@ -234,7 +236,7 @@ export default function FollowUps() {
                     <>
                       <p className="text-sm text-fg2">They said not now. Decide whether to write again.</p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Link to={`/leads?lead=${encodeURIComponent(r.lead_id)}`} className="text-sm font-semibold text-primary hover:underline">Open lead</Link>
+                        <Link to={followRowPath(r)} className="text-sm font-semibold text-primary hover:underline">Open lead</Link>
                       </div>
                     </>
                   ) : (
@@ -286,7 +288,7 @@ export default function FollowUps() {
             {rows.waiting.map((r) => (
               <section key={rowKey(r)} className="glass min-w-0 p-3" aria-label={`${r.name}, invitation waiting`}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 break-words text-sm font-semibold text-fg">{r.name}</span>
+                  <Link to={followRowPath(r)} className="min-w-0 break-words text-sm font-semibold text-fg hover:underline">{r.name}</Link>
                   <span className="min-w-[14rem] flex-1 text-label text-muted">{r.waiting_text}</span>
                   <Button className="!h-9" onClick={() => void act("acc", () => call("followups.linkedin", { lead_id: r.lead_id, op: "accepted" }))}>They accepted</Button>
                   {r.withdraw_prompt && <Button className="!h-9" onClick={() => { if (confirm("Withdraw this LinkedIn invitation yourself on LinkedIn, then press OK here to stop waiting.")) void act("wd", () => call("followups.linkedin", { lead_id: r.lead_id, op: "withdrawn" })); }}>I withdrew it</Button>}
@@ -303,7 +305,7 @@ export default function FollowUps() {
           <div className="flex flex-col gap-2">
             {rows.stopped.map((r) => (
               <div key={rowKey(r)} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg2">
-                <span className="min-w-0 break-words font-medium text-fg">{r.name}</span><span className="text-label text-muted">{CH[r.channel]}</span>
+                <Link to={followRowPath(r)} className="min-w-0 break-words font-medium text-fg hover:underline">{r.name}</Link><span className="text-label text-muted">{CH[r.channel]}</span>
                 <Link to={`/outreach/${r.campaign_id}`} className="min-w-0 break-words text-label text-primary hover:underline">{r.campaign_name}</Link>
                 <span className="text-amber">{STOP_TEXT[r.stopped_reason ?? "replied"]}</span>
                 {r.stopped_reason === "replied" && r.by_hand && <Button className="!h-9" onClick={() => void act("undo", () => call("followups.replied", { lead_id: r.lead_id, undo: true }))}>Undo "replied"</Button>}

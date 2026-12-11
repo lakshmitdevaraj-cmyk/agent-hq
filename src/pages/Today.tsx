@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { call } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { timeAgo } from "@/lib/utils";
 import { planGroups, isQuiet, approvalPath, todayTiles, type TodayTilesIn } from "@/lib/today";
 import { Button, StatusChip, PageHeader } from "@/components/ui";
+import { isRowClick, planRowPath, socialRowPath } from "@/lib/rowLinks";
 
 // Today: what needs you right now. One call (outreach.today); nothing here sends, approves or changes anything.
 // The Approve button only opens the existing approve page.
 
 type PlanRow = { email_id: string; campaign_id: string; campaign_name: string; lead_id: string; business: string; step: number | string; kind?: string; reason?: string };
-type SocialDraft = { record_id: string; campaign_id: string; lead_id: string; channel: string; step_key: string; label: string; body: string; url: string | null; business: string };
+type SocialDraft = { record_id: string; campaign_id: string; lead_id: string; channel: string; step_key: string; label: string; body: string; url: string | null; business: string; campaign_name?: string | null };
 type TodayData = {
   day: string;
   time_zone: string;
@@ -71,6 +72,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 export default function Today() {
+  const navigate = useNavigate();
   const live = useLive<TodayData>("today", () => call<TodayData>("outreach.today"));
   const data = live.data ?? null;
   const err = live.error;
@@ -207,7 +209,7 @@ export default function Today() {
                     <ul className="flex flex-col divide-y divide-line">
                       {(g.items as PlanRow[]).map((r) => (
                         <li key={r.email_id}>
-                          <Link to={`/outreach/${r.campaign_id}`} className="block py-2 text-sm hover:bg-inset">
+                          <Link to={planRowPath(r)} className="block py-2 text-sm hover:bg-inset">
                             <div className="truncate font-semibold text-fg">{r.business}</div>
                             <div className="text-label text-fg2">{[`step ${r.step}`, r.campaign_name].filter(Boolean).join(", ")}</div>
                             {showReason && r.reason && <div className="text-label text-fg">{r.reason}</div>}
@@ -238,11 +240,12 @@ export default function Today() {
           {t.social.ready.length > 0 && (
             <ul className="flex flex-col gap-3">
               {t.social.ready.map((d) => (
-                <li key={d.record_id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-card p-3">
+                <li key={d.record_id} onClick={(e) => { if (isRowClick(e.target, window.getSelection()?.toString() ?? "")) navigate(socialRowPath(d)); }} className="flex cursor-pointer flex-wrap items-start justify-between gap-3 rounded-lg border border-line bg-card p-3 hover:bg-inset">
                   <div className="min-w-0 flex-1 basis-64">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <Link to={`/outreach/${d.campaign_id}`} className="font-semibold text-fg hover:underline">{d.business}</Link>
+                      <Link to={socialRowPath(d)} className="font-semibold text-fg hover:underline">{d.business}</Link>
                       <StatusChip status="neutral">{channelName(d.channel)}</StatusChip>
+                      {d.campaign_name && <span className="text-label text-fg2">{d.campaign_name}</span>}
                     </div>
                     <p className="mt-1 line-clamp-3 whitespace-pre-line text-sm text-fg2">{d.body}</p>
                   </div>

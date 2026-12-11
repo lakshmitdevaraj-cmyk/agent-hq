@@ -12,6 +12,7 @@
     "scripts/db/test/p4-runner-core.test.mjs",
     "scripts/db/test/p4-runner-race.test.mjs",
     "scripts/db/test/p6-uat4-forms.test.mjs",
+    "scripts/db/test/p6-uat4-row-links.test.mjs",
     "scripts/db/test/p6-uat4-social-order.test.mjs",
     "scripts/db/test/p6-uat4-social-write.test.mjs",
     "scripts/db/test/prompt-names.test.mjs",

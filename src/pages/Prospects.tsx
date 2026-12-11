@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { Button, DataTable, PageHeader, SearchBox, Select, StatusChip, makeLatest, type Column } from "@/components/ui";
 import LeadPanel from "@/components/tracker/LeadPanel";
+import { draftFocus } from "@/lib/rowLinks";
 import AddLeadModal from "@/components/tracker/AddLeadModal";
 import { call } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
@@ -194,7 +195,7 @@ export default function Prospects() {
         </nav>
       )}
 
-      {openId && <LeadPanel key={openId} leadId={openId} onClose={closeLead} onChanged={() => void load()} />}
+      {openId && <LeadPanel key={openId} leadId={openId} focus={draftFocus(params)} onClose={closeLead} onChanged={() => void load()} />}
       {adding && <AddLeadModal campaigns={campaigns} onClose={() => setAdding(false)} onAdded={(m) => { setAdding(false); setNotice(m); void load(); }} />}
     </div>
   );

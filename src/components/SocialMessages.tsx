@@ -80,7 +80,7 @@ export function TouchTimeline({ touches, order, onDelete }: { touches: Touch[]; 
  * Copy, open their page, mark as sent on a date (earlier dates allowed) and undo; or record a message sent by hand.
  * The app never posts or opens a conversation itself. Used in the Prospects panel and the campaign lead pop-up.
  */
-export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChanged, order = "newest" }: { lead: LeadRef; emailedOn?: string | null; busy?: boolean; jobSeq?: string; onWrite?: (regenerate: boolean) => void; onChanged?: (state: { summary: TouchSummary; social_drafts: Array<{ channel: string; review_status: string | null; type: string }> }) => void; order?: "newest" | "oldest" }) {
+export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, onWrite, onChanged, order = "newest" }: { focusChannel?: string; lead: LeadRef; emailedOn?: string | null; busy?: boolean; jobSeq?: string; onWrite?: (regenerate: boolean) => void; onChanged?: (state: { summary: TouchSummary; social_drafts: Array<{ channel: string; review_status: string | null; type: string }> }) => void; order?: "newest" | "oldest" }) {
   const [rows, setRows] = useState<SocialRow[]>([]);
   const [state, setState] = useState<TouchState | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -119,6 +119,10 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
   useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
+  // A row on Today or Follow-ups opened the panel on this channel: bring its card into view once the messages are there.
+  const focused = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (state) focused.current?.scrollIntoView({ block: "start" }); }, [!!state, focusChannel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cardProps = (channel: string, base: string) => (channel === focusChannel ? { ref: focused, className: `${base} ring-2 ring-primary/60`, "data-focused": true } : { className: base });
   const sentChannels = new Set((state?.touches ?? []).map((t) => t.channel));
   const checked = !!lead.site_check?.checked_at && !lead.site_check?.error;
   const hasFb = !!lead.social?.facebook;
@@ -274,7 +278,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
         const r = byChannel.get(channel);
         if (!r) {
           return (
-            <div key={channel} className="rounded-md border border-line bg-inset p-2.5 min-w-0 flex items-center gap-2 flex-wrap">
+            <div key={channel} {...cardProps(channel, "rounded-md border border-line bg-inset p-2.5 min-w-0 flex items-center gap-2 flex-wrap")}>
               <span className="text-sm font-semibold text-fg">{LABEL[channel]}</span>
               <span className="text-label text-muted">No message yet.</span>
               <div className="flex-1" />
@@ -284,7 +288,7 @@ export function SocialMessages({ lead, emailedOn, busy, jobSeq, onWrite, onChang
           );
         }
         return (
-          <div key={channel} className="rounded-md border border-line bg-inset p-2.5 space-y-2 min-w-0">
+          <div key={channel} {...cardProps(channel, "rounded-md border border-line bg-inset p-2.5 space-y-2 min-w-0")}>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-semibold text-fg">{LABEL[channel]}</span>
               <span className="px-1.5 py-0.5 rounded-md border border-line text-label text-fg2">{TYPE_TEXT[r.type ?? "first"]}</span>

@@ -195,12 +195,13 @@ export async function list(sql: Q, params: Row): Promise<Row[]> {
   if (typeof campaign_id !== "string") fail(400, "campaign_id required");
   const cid = campaign_id as string;
   const max = typeof limit === "number" ? Math.max(0, Math.floor(limit)) : 500;
+  const lead = typeof params.lead_id === "string" && params.lead_id ? params.lead_id : null; // one lead's emails (the lead panel)
   // P4 (F44): a list shows the stored verdict and writes nothing. Old drafts are re-checked after a rules change by the
   // `recheck_drafts` runner job (runner/jobs/recheck.ts); `outreach.emails.recheck_status` tells a page how many wait.
   const rows = await sql`
     select e.*, l.excluded as lead_excluded, l.is_test as lead_is_test
     from emails e left join leads l on l.id = e.lead_id and l.campaign_id = e.campaign_id
-    where e.campaign_id = ${cid} and not e.is_duplicate and l.merged_into is null
+    where e.campaign_id = ${cid} and not e.is_duplicate and l.merged_into is null and (${lead}::text is null or e.lead_id = ${lead})
     order by e.created_at desc nulls last, e.id
     limit ${max}`;
   const drafts = rows.filter((r) => r.status === "drafted");

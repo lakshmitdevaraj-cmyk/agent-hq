@@ -6,6 +6,8 @@ import { OwnerField, SiteDetails } from "@/components/SiteDetails";
 import { SocialMessages } from "@/components/SocialMessages";
 import WriteEmailModal from "@/components/campaign/WriteEmailModal";
 import ReplyStatus from "./ReplyStatus";
+import FocusedEmail from "./FocusedEmail";
+import type { DraftFocus } from "@/lib/rowLinks";
 import { call } from "@/lib/api";
 import { EmailIcon, LinkIcons, leadLinks, shortDate } from "@/lib/leadInfo";
 import { FB_RESULT_LABEL, NOT_FIT_REASONS, REVIEW_LABEL, autoFlagLabel, autoHidden, isNotFit, reasonLabel, touchesText, type Prospect } from "@/lib/prospects";
@@ -150,7 +152,7 @@ function NotAFit({ lead, patch, onSaved }: { lead: TrackerLead; patch: (p: Recor
 }
 
 /** One lead in a side panel. Every change re-reads the lead and tells the page to refresh its rows. */
-export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: string; onClose: () => void; onChanged: () => void }) {
+export default function LeadPanel({ leadId, focus, onClose, onChanged }: { leadId: string; focus?: DraftFocus; onClose: () => void; onChanged: () => void }) {
   const [lead, setLead] = useState<TrackerLead | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
@@ -185,6 +187,7 @@ export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: stri
             {lead.campaign_id && <Link to={`/outreach/${lead.campaign_id}`} className="text-sm text-primary hover:underline">{lead.campaign_name}</Link>}
             <span className="flex gap-1.5"><EmailIcon email={lead.email} bounced={lead.status === "bounced" || !!lead.bounce} size={13} /><LinkIcons items={leadLinks(lead)} size={13} /></span>
           </div>
+          {focus?.email && lead.campaign_id && <FocusedEmail key={`fe-${lead.id}-${focus.email}`} campaignId={lead.campaign_id} leadId={lead.id} step={focus.email} />}
           <ReplyStatus leadId={lead.id} status={lead.reply_status} checkBackOn={lead.check_back_on} onChanged={changed} onDialog={onDialog} />
           <EmailField key={`e-${lead.id}`} lead={lead} onSaved={changed} />
           {lead.bounce && (
@@ -197,7 +200,7 @@ export default function LeadPanel({ leadId, onClose, onChanged }: { leadId: stri
           <section className={box} aria-label="History">
             <h3 className="text-sm font-semibold text-fg">History</h3>
             <p className="text-sm text-fg2">{touchesText(lead) || "Not contacted yet"}{lead.touches?.replied ? " · Replied" : ""}</p>
-            <SocialMessages key={`s-${lead.id}`} lead={lead} emailedOn={lead.emailed_at} order="newest" onChanged={(st) => { patch({ touches: st.summary, social_drafts: st.social_drafts }); onChanged(); }} />
+            <SocialMessages key={`s-${lead.id}`} focusChannel={focus?.channel} lead={lead} emailedOn={lead.emailed_at} order="newest" onChanged={(st) => { patch({ touches: st.summary, social_drafts: st.social_drafts }); onChanged(); }} />
           </section>
           <section className={box} aria-label="Next email draft">
             <h3 className="text-sm font-semibold text-fg">Next email draft</h3>
