@@ -182,7 +182,7 @@ async function firstMessageRows(q: Q, today: string, worked: Array<FollowRow & R
     const own = channelsFor({ social: (byLead.get(r.lead_id as string) ?? {}) as never }).find((c) => c.channel === r.channel)?.url ?? "";
     return {
       lead_id: r.lead_id as string, campaign_id: String(r.campaign_id ?? ""), name: String(r.name ?? r.lead_id), channel: r.channel as FollowRow["channel"],
-      step_key: r.step_key as string, step_label: "First message", position: Number(r.step) || 1, due_date: today, bucket: "today", days_late: 0,
+      step_key: r.step_key as string, step_label: r.step_key === "note" ? "Connection note" : "First message", position: Number(r.step) || 1, due_date: today, bucket: "today", days_late: 0,
       last_sent_at: null, text: String(r.body ?? ""), review_status: "ready", moved: false, can_mark: true, whole: true, by_hand: false,
       campaign_name: (r.campaign_name as string | null) ?? String(r.campaign_id ?? ""), page_url: /^https?:\/\//i.test(own.trim()) ? own.trim() : null,
     } as FollowRow & Row;

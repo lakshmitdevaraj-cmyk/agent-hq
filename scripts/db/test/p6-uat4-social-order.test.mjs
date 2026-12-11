@@ -141,4 +141,38 @@ describe("A1. one social channel at a time", () => {
     assert.deepEqual(s.todayList, []);
     agree(s);
   }));
+
+  // A6: only the first part (step 1) of an untouched run can be due, and only when that part itself is Ready.
+  test("A6: first and follow-up Check, last Ready: nothing is due anywhere", () => inTx(async (tx) => {
+    const cp = await world(tx);
+    await sequence(tx, cp.id, "facebook", ["last"]);
+    const s = await seen(tx);
+    assert.deepEqual([s.due, s.todayList, s.tile.total, s.badge], [[], [], 0, 0]);
+  }));
+
+  test("A6: first Ready is due, with the first part's own label and text", () => inTx(async (tx) => {
+    const cp = await world(tx);
+    await sequence(tx, cp.id, "facebook", ["message", "last"]);
+    const s = await seen(tx);
+    assert.deepEqual(s.rows.map((r) => [r.step_key, r.step_label, r.text]), [["message", "First message", "Sample facebook message"]]);
+    assert.deepEqual(s.todayList, ["facebook:message"]);
+    agree(s);
+  }));
+
+  test("A6: the first part skipped: a later Ready part does not become the first message", () => inTx(async (tx) => {
+    const cp = await world(tx);
+    await sequence(tx, cp.id, "facebook");
+    await tx`update social_messages set skipped = true, status = 'skipped' where id = 'u4-facebook:message'`;
+    const s = await seen(tx);
+    assert.deepEqual([s.due, s.todayList], [[], []]);
+    agree(s);
+  }));
+
+  test("A6: a LinkedIn run's first part is the connection note, and is labelled so", () => inTx(async (tx) => {
+    const cp = await world(tx);
+    await tx`insert into social_messages (id, record_id, campaign_id, lead_id, channel, step_key, step, label, body, status, type, review_status, created_at)
+      values ('u4-li:note', 'u4-li', ${cp.id}, 'u4-a', 'linkedin', 'note', 1, 'Connection note', 'Sample note', 'drafted', 'sequence', 'ready', now())`;
+    const s = await seen(tx);
+    assert.deepEqual(s.rows.map((r) => [r.step_key, r.step_label, r.text]), [["note", "Connection note", "Sample note"]]);
+  }));
 });
