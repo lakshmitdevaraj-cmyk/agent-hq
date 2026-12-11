@@ -2,6 +2,7 @@
 // the wrong offer for the step, email 1 too long, a follow-up that does not refer back. All soft ("Check this"), never Blocked. Made-up text only.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 let n, checks, rules;
 before(async () => {
   n = (await import("../equiv/new-path.mjs")).openNew("dev");
@@ -53,8 +54,8 @@ describe("the social writer prompt follows writing-rules v3, and a Gemini-shaped
     last: "Hi there, this is my last message. Who handles new customer calls? A simple no is fine.",
   };
   test("the prompt says what the rules say", () => {
-    const p = sq.SOCIAL_SEQ_SYSTEM_PROMPT;
-    for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /FREE THING, word for word/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
+    const p = sq.socialSeqSystemPrompt(readFileSync("docs/writing-rules.md", "utf8"));
+    for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /the offer, word for word/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
     assert.doesNotMatch(p, /State their rating or review count only/);
     assert.doesNotMatch(p, /my agency|never "my own website"/);
   });

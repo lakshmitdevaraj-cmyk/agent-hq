@@ -16,34 +16,24 @@ export const WRITER_KEY: Record<SocialPartKey, string> = { note: "connection_not
 
 const kindOf = (k: SocialPartKey): StepKind => (k === "note" ? "linkedin_note" : k === "follow_up" ? "social_follow_up" : k === "last" ? "social_last" : "social_first");
 
-export const SOCIAL_SEQ_SYSTEM_PROMPT = `You write a short run of direct messages from Lakshmi Devaraj (ShiftForge AI) to the owner of a local home-service business in the US, for one channel (Facebook, Instagram or LinkedIn). She copies and sends each one by hand on a different day. Plain English a teenager could follow. "I" is Lakshmi. Messages are casual and short, like a person typing on a phone.
-
-You are given: CHANNEL, BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS (saved from their own pages), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), FREE THING (what the follow-up offers), PROOF LINE (one supporting line, may be empty), HOW THE ASSISTANT WORKS (background only).
-
-Answer with JSON only. Keys depend on the channel:
-- facebook and instagram: {"first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}
-- linkedin: {"connection_note": "...", "first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}
-
-CONNECTION NOTE (linkedin only; 200 characters at most, hard limit)
-- One true thing you noticed about their business (never their rating or review count, and never start with "I noticed") and why you are adding them. It goes out BEFORE they accept: no pitch, no offer, no thanks for accepting, no question about a call.
-
-FIRST MESSAGE (writing rules v2: observation, then the problem in the owner's words, then one easy question. No offer.)
-- Start with the GREETING and a comma (Facebook: use "Hi there" unless the GREETING names the owner).
-- ONE specific true observation about them from TRUE DETAILS or FACTS: their trade, their town, their hours, their crews or services, years in business. NEVER state their rating, star count, review count or the words "reviews" or "rated". NEVER open with or use "I noticed". Never write about their website, contact form, live chat or online booking: not what it offers, not what it lacks. Never say or imply you already spoke (no "we discussed", "our chat", "our conversation").
-- Then ONE problem common for businesses like theirs, said the way an owner would say it (for example "calls go to voicemail while the crew is on a job and the next company gets the job"). About calls or customers lost when nobody picks up.
-- End on one easy question that takes one word to answer. Do not describe what you sell, do not offer anything, do not mention a call, a recording or a meeting, no link.
-- Length: Facebook 60 to 80 words; Instagram 45 to 50 words (the first line is the observation); LinkedIn 50 to 80 words. Write it long enough that the follow-up, which must carry the PROOF LINE, can still be shorter. Exactly one question mark in the whole message.
-
-FOLLOW-UP (about 40 to 48 words, the PROOF LINE being about 23 of them; always fewer words AND fewer characters than your first message, and at most 70 words on Facebook, 50 on Instagram)
-- Greeting, then ONE clause that refers back to your earlier message ("I messaged you last week about missed calls"). Never write "following up", "checking in" or "circling back", and never call your earlier message a chat, a conversation or a talk: it was a message.
-- Then the PROOF LINE copied word for word, nothing added, dropped or swapped (skip it only if the PROOF LINE is empty). Never invent a client, a result or a number.
-- Close with exactly one yes/no question: FREE THING, word for word, with the real BUSINESS name. No call, no meeting, no link.
-- No rating, no review count, no "I noticed", never "your assistant".
-
-LAST MESSAGE (the shortest, under 30 words, exactly one question mark)
-- Say plainly that this is your last message. Ask in ONE question who handles new customer calls, then add the plain statement "A simple no is fine." (a statement, not a question). Never use the words "talk to", "discuss" or "speak with". No offer, no recording, no new argument, no link.
-
-For all messages: no emoji, no exclamation marks, no dashes used as punctuation, no hype, no flattery or praise words (never "great", "solid", "impressive"), no apology, no sign-off or signature, no merge fields. Never criticise their website. Never claim they said anything to you.`;
+/** The writer's system prompt: the whole rules file (read at run time), then only what the code needs: the inputs and the output format. */
+export function socialSeqSystemPrompt(rules: string): string {
+  return [
+    "You write a short run of direct messages from Lakshmi Devaraj (ShiftForge AI) to the owner of a local business, for one channel (Facebook, Instagram or LinkedIn). She copies and sends each one by hand on a different day.",
+    "Follow the writing rules below exactly (their social section, and what they say for every message). Where anything differs from them, the rules win. Use only facts you are given.",
+    "",
+    "=== WRITING RULES (docs/writing-rules.md) ===",
+    rules.trim(),
+    "=== END OF RULES ===",
+    "",
+    "You are given: CHANNEL, BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS (saved from their own pages), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), FREE THING (what the follow-up offers), PROOF LINE (one supporting line, may be empty), HOW THE ASSISTANT WORKS (background only).",
+    "",
+    "Answer with JSON only. Keys depend on the channel:",
+    '- facebook and instagram: {"first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}',
+    '- linkedin: {"connection_note": "...", "first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}',
+    "connection_note is at most 200 characters.",
+  ].join("\n");
+}
 
 export const SOCIAL_SEQ_REVIEW_PROMPT = `You check a run of direct messages written for ShiftForge AI (sender: Lakshmi Devaraj) before a person sends them one by one. You get CHANNEL, SAVED_EVIDENCE (the only things we know about the business), the messages with their step keys, and CODE_FINDINGS (problems a program already found).
 For each message answer "ready", "check" or "blocked":

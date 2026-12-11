@@ -97,7 +97,7 @@ describe("the writers use Settings", () => {
     const inp = F.resolveInputs({ offer_social: "Fancy hearing it answer for [Business]?" }, BIZ);
     const p = S.socialSeqUserPrompt("facebook", { name: BIZ, greeting: "Hi there", city: "", trade: "plumbing", details: [], facts: [] }, inp, "x");
     assert.match(p, /FREE THING \(offered in the follow-up\): Fancy hearing it answer for Made-up Plumbing\?/);
-    assert.doesNotMatch(S.SOCIAL_SEQ_SYSTEM_PROMPT, /2-minute recording/);
+    assert.doesNotMatch(S.socialSeqSystemPrompt(""), /2-minute recording/);
   });
   test("docs/writing-rules.md is v3 and carries the same texts", () => {
     const rules = readFileSync("docs/writing-rules.md", "utf8");

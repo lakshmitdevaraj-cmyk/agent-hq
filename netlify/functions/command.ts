@@ -1,7 +1,7 @@
 import { scanBanned, checkStep, checkSubject, statusOf, mentionsRating, dedupeReasons, RULES_VERSION, type Hit } from "./lib/messagerules";
 import { countSentToday, limitOrDefault, DEFAULT_COUNT_TZ, type SentRow } from "./lib/sendcount";
 import { nextFollowUp, countDue, gapsOrDefault, type FollowRow, type FollowState, type FollowStepIn, type StoppedReason } from "./lib/followups";
-import { SOCIAL_SEQ_SYSTEM_PROMPT, SOCIAL_SEQ_REVIEW_PROMPT, socialSeqUserPrompt, parseSocialSeq, checkSocialSeq, socialFailureLines, parseSocialReview, mergeSocial, type SeqLeadInfo, type SocialStepCheck } from "./lib/socialseq";
+import { socialSeqSystemPrompt, SOCIAL_SEQ_REVIEW_PROMPT, socialSeqUserPrompt, parseSocialSeq, checkSocialSeq, socialFailureLines, parseSocialReview, mergeSocial, type SeqLeadInfo, type SocialStepCheck } from "./lib/socialseq";
 import type { Handler } from "@netlify/functions";
 import { STATE_TZ, stateFromAddress, validTimeZone, proposeSlots, REPLY_SYSTEM_PROMPT, replyUserPrompt, assembleReply, sentenceCount, firstSentences, firstNameFromSender } from "./lib/replydraft";
 import { connectLambda } from "@netlify/blobs";
@@ -46,6 +46,7 @@ import { possibleTypoDomain, domainLeadGenFlag, categoryFitFlag } from "./lib/le
 import { leadGenDecision, otherRuleDecision, isContacted, autoFitFields } from "./lib/leadgen";
 import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, currentProof, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
 import { DEFAULT_OFFERS, resolveOffers } from "./lib/offers";
+import { loadRules } from "./lib/writer/rules";
 import { channelsFor, socialSkipReason, socialTypeFor, precheckSocial, socialContextLines, type EarlierMessage, type EarlierEmail, partsFromAnswer, partsToList, limitsText, type SocialChannel, type SocialPart, type SocialType } from "./lib/social";
 import { deriveTouches, summarizeTouches, touchFromSent, parseSentOn, filterMatches, legacySocialRef, type Touch, type TouchChannel } from "./lib/touches";
 
@@ -2688,7 +2689,7 @@ async function writeSocialSequence(campaign_id: string, item: SocialPlanItem, ct
   const ratingElsewhere = await leadRatingUsed(String(lead.campaign_id ?? ""), String(lead.id ?? ""), { channel: item.channel }); // an email or another channel already states it
   for (let attempt = 0; attempt < 2; attempt++) {
     calls++;
-    const ans = await aiJson("draft", { system: SOCIAL_SEQ_SYSTEM_PROMPT, user: socialSeqUserPrompt(item.channel, li, inp, ctx.offer, hint || undefined, ratingElsewhere), temperature: 0.5 }, ai);
+    const ans = await aiJson("draft", { system: socialSeqSystemPrompt(loadRules()), user: socialSeqUserPrompt(item.channel, li, inp, ctx.offer, hint || undefined, ratingElsewhere), temperature: 0.5 }, ai);
     model = ans.model;
     const parsed = parseSocialSeq(item.channel, ans.json);
     if (!parsed) { hint = "the answer did not contain every message in the JSON shape"; debugLog("social", { lead: lead.name, channel: item.channel, attempt: attempt + 1, code_failures: [hint] }); continue; }
