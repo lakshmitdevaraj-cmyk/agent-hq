@@ -10,6 +10,7 @@
 //   - `outreach.reply.draft` answers 501 until P4 (it needs the AI writer, as generate_one does since chunk 5).
 // AgentMail comes in only through `deps.agentmail`; tests pass a stub and the harness refuses every real network call.
 import { refreshForLeads } from "./followups.ts";
+import { formPosts } from "./formposts.ts";
 import type { Sql, Tx } from "../db/client.ts";
 import { CampaignError } from "./campaigns.ts";
 import { enqueue } from "./outbox.ts";
@@ -252,7 +253,15 @@ async function inboxList(q: Q, params: Row) {
       flag: (row.flag as string | null) ?? null, is_test: row.is_test === true, opt_out: row.opt_out === true, kind: row.kind ?? null, our_reply: rec.our_reply ?? null,
     };
   });
-  return { items, counts: { ...counts, waiting: counts.not_sorted, all: counts.not_sorted + counts.interested + counts.not_now + counts.do_not_contact } };
+  // UAT 4: personal-link form submissions are listed with the replies under their lead's status. They are never "waiting" (the menu
+  // badge counts replies only), so one re-sorted to Replied shows under All and is not counted under "Not sorted yet".
+  const posts = system ? [] : await formPosts(q, { campaignId: cid, days, search: term, limit });
+  for (const f of posts) if (f.lead_status !== "not_sorted") counts[f.lead_status]++;
+  const formItems = posts.filter((f) => status === "all" || (status !== "not_sorted" && f.lead_status === status))
+    .map((f) => ({ ...f, id: `form:${f.id}`, kind: "form", waiting: false, flag: null, opt_out: false, our_reply: null }));
+  const merged = [...items, ...formItems].sort((a, b) => Number(b.waiting) - Number(a.waiting) || String(b.received_at ?? "").localeCompare(String(a.received_at ?? ""))).slice(0, limit);
+  const posted = posts.filter((f) => f.lead_status === "not_sorted").length;
+  return { items: merged, counts: { ...counts, waiting: counts.not_sorted, all: counts.not_sorted + counts.interested + counts.not_now + counts.do_not_contact + posted } };
 }
 
 async function list(q: Q, params: Row) {

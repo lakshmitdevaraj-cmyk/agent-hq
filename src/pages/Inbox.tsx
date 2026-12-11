@@ -163,7 +163,9 @@ export default function Inbox() {
                   {selected.flag && <p className="mt-1 text-label text-warn">{FLAG_TIP[selected.flag]}</p>}
                   {selected.opt_out && <p className="mt-1 text-label text-bad">This reply asked us to stop. The lead is marked do-not-contact and will not be emailed again.</p>}
                 </div>
-                <Button variant="danger" className="!h-9 !px-3" disabled={busy} onClick={() => void deleteReply(selected.id)}><Trash2 size={14} aria-hidden /> Delete</Button>
+                {selected.kind === "form"
+                  ? <Link to={`/leads?lead=${encodeURIComponent(selected.lead_id ?? "")}`} className="text-sm font-semibold text-primary hover:underline">Open lead</Link>
+                  : <Button variant="danger" className="!h-9 !px-3" disabled={busy} onClick={() => void deleteReply(selected.id)}><Trash2 size={14} aria-hidden /> Delete</Button>}
               </div>
               <h3 className="break-words text-base font-semibold text-fg">{selected.subject ?? "(no subject)"}</h3>
               {/* Plain text only: an inbound email's own HTML is never rendered. */}
@@ -172,7 +174,7 @@ export default function Inbox() {
               {selected.lead_id
                 ? <ReplyStatus leadId={selected.lead_id} status={selected.lead_status === "not_sorted" ? null : selected.lead_status} checkBackOn={selected.check_back_on} onChanged={() => void load()} />
                 : <p className="text-sm text-fg2">This reply is not matched to a lead, so it cannot be sorted.</p>}
-              <ReplyComposer item={selected} onSent={load} />
+              {selected.kind !== "form" && <ReplyComposer item={selected} onSent={load} />}
             </article>
           )}
         </div>

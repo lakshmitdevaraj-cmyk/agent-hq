@@ -23,6 +23,8 @@ export type InboxItem = {
   id: string; lead_id: string | null; campaign_id: string | null; campaign_name: string | null; business: string | null;
   from: string | null; subject: string | null; text: string | null; received_at: string; lead_status: LeadStatus; check_back_on: string | null; waiting: boolean;
   flag: "unauthenticated" | "spam" | "blocked" | null; is_test: boolean; opt_out: boolean; our_reply: { sent_at: string; to: string; subject: string } | null;
+  /** "form" for a submission through the lead's personal form link: nothing to delete or answer here. */
+  kind?: string | null;
 };
 export type InboxCounts = { waiting: number; not_sorted: number; interested: number; not_now: number; do_not_contact: number; all: number };
 export type InboxAnswer = { items: InboxItem[]; counts: InboxCounts };

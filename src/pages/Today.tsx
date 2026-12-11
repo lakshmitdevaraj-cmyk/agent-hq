@@ -15,6 +15,7 @@ type TodayData = {
   day: string;
   time_zone: string;
   replies: { waiting: number; items: Array<{ id: string; lead_id: string; campaign_id: string; business: string; from: string; subject: string; received_at: string }> };
+  forms?: Array<{ id: string; lead_id: string; business: string | null; subject: string; received_at: string }>;
   followups: { email_due: number; social_due: number; overdue: number };
   tiles: TodayTilesIn;
   plan: {
@@ -163,6 +164,21 @@ export default function Today() {
               ))}
             </ul>
             {t.replies.waiting > t.replies.items.length && <p className="text-sm text-fg2">and {t.replies.waiting - t.replies.items.length} more</p>}
+          </Section>
+        )}
+
+        {(t.forms?.length ?? 0) > 0 && (
+          <Section title="Forms filled in" right={<span className="text-sm text-fg2">Last 7 days</span>}>
+            <ul className="flex flex-col divide-y divide-line">
+              {t.forms!.map((f) => (
+                <li key={f.id}>
+                  <Link to={`/leads?lead=${encodeURIComponent(f.lead_id)}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm hover:bg-inset">
+                    <span className="min-w-0"><span className="font-semibold text-fg">{f.business}</span> <span className="text-fg2">{f.subject}</span></span>
+                    <span className="text-label text-muted">{timeAgo(f.received_at)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </Section>
         )}
 

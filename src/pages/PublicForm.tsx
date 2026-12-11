@@ -1,42 +1,46 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import GlassCard from "@/components/GlassCard";
 import type { FormConfig } from "@/lib/types";
+import { formApiUrl, thankYouText } from "@/lib/publicForm";
 
 export default function PublicForm() {
   const { slug } = useParams();
   const [config, setConfig] = useState<FormConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [submitted, setSubmitted] = useState(false);
+  const { search } = useLocation(); // a personal link carries ?l=<token>
+  const [thanks, setThanks] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
     void (async () => {
       try {
-        const res = await fetch(`/api/form/${slug}`);
+        const res = await fetch(formApiUrl(slug, search));
         if (!res.ok) throw new Error("Form not found");
-        setConfig(await res.json());
+        const form = (await res.json()) as FormConfig & { prefill?: Record<string, string> };
+        setConfig(form);
+        if (form.prefill) setValues((v) => ({ ...form.prefill, ...v }));
       } catch (e) {
         setError(e instanceof Error ? e.message : "Error loading form");
       }
     })();
-  }, [slug]);
+  }, [slug, search]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!slug) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/form/${slug}`, {
+      const res = await fetch(formApiUrl(slug, search), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
       });
       if (!res.ok) throw new Error("Submission failed");
-      setSubmitted(true);
+      setThanks(thankYouText(await res.json()));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error submitting");
     } finally {
@@ -54,7 +58,7 @@ export default function PublicForm() {
           </GlassCard>
         )}
 
-        {config && !submitted && (
+        {config && thanks === null && (
           <GlassCard className="p-8">
             <h1 className="page-title text-3xl mb-2">{config.title}</h1>
             {config.description && <p className="text-muted mb-6">{config.description}</p>}
@@ -98,11 +102,10 @@ export default function PublicForm() {
           </GlassCard>
         )}
 
-        {submitted && (
+        {thanks !== null && (
           <GlassCard className="text-center py-12 flex flex-col items-center gap-4">
             <CheckCircle2 size={48} className="text-success" />
-            <h2 className="font-display text-2xl">Got it.</h2>
-            <p className="text-muted max-w-sm">An agent is already on it.</p>
+            <p className="text-fg2 max-w-sm whitespace-pre-line">{thanks}</p>
           </GlassCard>
         )}
       </div>

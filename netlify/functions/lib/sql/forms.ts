@@ -3,8 +3,8 @@
 //   - Form builder data in lead_forms; a personal link per lead and form in form_links (random 22-character token).
 //   - A submission (form-submit.ts): size limit, spam trap (hidden field `_trap`: stored as spam, answered like a success),
 //     rate limit (per address per form, per address over all forms, per personal link; the address is kept only as a
-//     SHA-256), only the form's own fields kept. With a valid personal link the lead is marked interested and stopped
-//     (stop_state replied, "form submission"; never over do-not-contact), its follow-ups are refreshed, and one outbox
+//     SHA-256), only the form's own fields kept. With a valid personal link the lead is marked Interested as the Interested
+//     button does (reply status; stop_state replied, "form submission"; never over do-not-contact), its follow-ups are refreshed, and one outbox
 //     row goes to the CRM handoff (R12). The activity row never copies the form text.
 //   - The old April forms (`forms` / `submissions`) are gone (chunk 12, X8: archived, tables dropped in migration 0019).
 import { createHash } from "node:crypto";
@@ -13,6 +13,7 @@ import type { Q } from "./leads.ts";
 import { enqueue } from "./outbox.ts";
 import { refreshForLeads } from "./followups.ts";
 import { TOKEN_RE, newClickToken } from "./clicks.ts";
+import { setReplyStatus } from "./tracker.ts";
 
 type Row = Record<string, unknown>;
 export type FormAction = "form.create" | "form.list" | "form.submissions" | "form.update" | "form.delete" | "form.link";
@@ -163,6 +164,15 @@ async function limited(q: Q, where: "ip_form" | "ip_all" | "link", key: string, 
   return Math.max(1, Math.ceil((first + lim.minutes * 60_000 - Date.now()) / 1000));
 }
 
+const BUSINESS_NAMES = new Set(["business", "business_name", "company", "company_name"]);
+
+/** The lead a personal link belongs to (for this form only; a merged duplicate has none). */
+async function linkedLead(q: Q, token: string | null, slug: string): Promise<{ id: string; name: string | null } | null> {
+  if (!token || !TOKEN_RE.test(token)) return null;
+  const [r] = await q`select l.id, l.name from form_links k join leads l on l.id = k.lead_id and l.merged_into is null where k.token = ${token} and k.form_slug = ${slug}`;
+  return r ? { id: r.id as string, name: (r.name as string | null) ?? null } : null;
+}
+
 export async function submit(q: Q, req: SubmitRequest, deps: FormDeps): Promise<SubmitResult> {
   const slug = String(req.slug ?? "").trim().toLowerCase();
   const [mine] = SLUG_RE.test(slug) ? await q`select * from lead_forms where slug = ${slug} and active` : [];
@@ -170,7 +180,13 @@ export async function submit(q: Q, req: SubmitRequest, deps: FormDeps): Promise<
   const form = formRecord(mine);
   const fields = (Array.isArray(form.fields) ? form.fields : []) as Field[];
 
-  if (req.method === "GET") return answer(200, { slug: form.slug, title: form.title, description: form.description, fields, thank_you: form.thank_you });
+  if (req.method === "GET") {
+    // UAT 4: a valid personal link fills in the Business name, and nothing else about the lead leaves the database.
+    const field = fields.find((f) => BUSINESS_NAMES.has(f.name) || /^\s*(?:your )?(?:business|company)(?: name)?\s*$/i.test(f.label));
+    const who = field ? await linkedLead(q, req.token, String(form.slug)) : null;
+    const prefill = who?.name ? { prefill: { [field!.name]: who.name } } : {};
+    return answer(200, { slug: form.slug, title: form.title, description: form.description, fields, thank_you: form.thank_you, ...prefill });
+  }
   if (req.method !== "POST") return answer(405, { error: "Method not allowed" });
   if (Buffer.byteLength(req.body ?? "", "utf8") > LIMITS.maxBody) return answer(413, { error: "Too much data" });
   const data = parseBody(req.body ?? "", String(req.contentType ?? ""));
@@ -207,8 +223,7 @@ export async function submit(q: Q, req: SubmitRequest, deps: FormDeps): Promise<
   const missing = fields.filter((f) => f.required && !kept[f.name]).map((f) => f.name);
   if (missing.length) return answer(400, { error: "Missing required fields", missing });
 
-  const [link] = token ? await q`select k.lead_id from form_links k join leads l on l.id = k.lead_id and l.merged_into is null where k.token = ${token} and k.form_slug = ${form.slug as string}` : [];
-  const leadId = (link?.lead_id as string | undefined) ?? null;
+  const leadId = (await linkedLead(q, token, String(form.slug)))?.id ?? null;
   await q`insert into form_submissions ${q({ id, form_slug: form.slug, lead_id: leadId, data: q.json(kept as never), spam: false, ip_hash: ipHash, link_token: token } as never)}`;
 
   if (leadId) {
@@ -218,7 +233,11 @@ export async function submit(q: Q, req: SubmitRequest, deps: FormDeps): Promise<
                              stop_state = case when stop_state in ('none', 'bounced') then 'replied' else stop_state end,
                              updated_at = now()
             where id = ${leadId}`;
-    await refreshForLeads(q, { leadIds: [leadId] });
+    // UAT 4: the same reply status as the Interested button in the lead panel (Lead tracker "Interested"; follow-ups refreshed).
+    // The button can lift a Do not contact; a form never does.
+    const [l] = await q`select stop_state, do_not_contact from leads where id = ${leadId}`;
+    if (l.do_not_contact === true || l.stop_state === "do_not_contact") await refreshForLeads(q, { leadIds: [leadId] });
+    else await setReplyStatus(q, { lead_id: leadId, status: "interested" });
     await enqueue(q, "crm.form_submitted", { submission_id: id, form_slug: form.slug, lead_id: leadId, received_at: new Date().toISOString() });
   }
   await q`insert into activity (id, agent_id, category, summary, details, created_at, data) values (${deps.newId()}, null, 'outreach',

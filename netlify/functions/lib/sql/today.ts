@@ -9,6 +9,7 @@
 //   - outreach.stats: the eight tiles on the Outreach page, from one read-only statement.
 // Follow-up counts come from the stored `follow_ups` rows, which every write to a lead or message keeps current (refreshForLeads).
 import { CampaignError } from "./campaigns.ts";
+import { formPosts } from "./formposts.ts";
 import type { Q } from "./leads.ts";
 import { leadStatusSql, personSql, waitingCount } from "./replywaiting.ts";
 
@@ -161,6 +162,8 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
 
   const fc = await followCounts(q);
   const { social_due } = fc;
+  // UAT 4: forms filled in through a lead's personal link in the last 7 days. The lead is already Interested, so it is not a "waiting reply".
+  const forms = (await formPosts(q, { days: 7, limit: 10 })).map((f) => ({ id: f.id, lead_id: f.lead_id, business: f.business, subject: f.subject, received_at: f.received_at }));
 
   const bySocial = (await q`select m.channel, count(distinct m.record_id)::int as drafts, count(distinct m.record_id) filter (where m.review_status = 'ready')::int as ready
     from social_messages m join leads l on l.id = m.lead_id
@@ -204,6 +207,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   return {
     day: forDay, time_zone: zone.tz as string,
     replies: { waiting: rep.n as number, items: replyRows.map((r) => ({ id: r.id, lead_id: r.lead_id, campaign_id: r.campaign_id, business: r.business ?? null, from: r.from_address, subject: r.subject, received_at: iso(r.received_at) })) },
+    forms,
     followups: { email_due: fc.email_due, social_due: fc.social_due.total, overdue: fc.overdue },
     tiles: {
       replies_to_answer: rep.n as number,

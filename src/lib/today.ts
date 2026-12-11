@@ -59,6 +59,7 @@ export function planGroups(p: Plan) {
 
 type Today = {
   replies: { waiting: number };
+  forms?: unknown[];
   followups: { email_due: number; social_due: number; overdue: number };
   plan: { ready_count: number; not_ready_count: number; blocked_count: number };
   social: { by_channel: Record<string, { drafts: number; ready: number }> };
@@ -67,7 +68,7 @@ type Today = {
 };
 /** True when nothing at all is waiting (so the screen can say so instead of showing empty boxes). */
 export function isQuiet(t: Today): boolean {
-  return t.replies.waiting === 0 && t.followups.email_due === 0 && t.followups.social_due === 0 && t.followups.overdue === 0
+  return t.replies.waiting === 0 && !t.forms?.length && t.followups.email_due === 0 && t.followups.social_due === 0 && t.followups.overdue === 0
     && t.plan.ready_count === 0 && t.plan.not_ready_count === 0 && t.plan.blocked_count === 0
     && Object.values(t.social.by_channel).every((c) => c.drafts === 0) && t.approvals.length === 0 && t.alerts.length === 0;
 }
