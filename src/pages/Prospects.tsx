@@ -147,7 +147,7 @@ export default function Prospects() {
             <Select label="Last contact" value={filters.last_contact_days ? String(filters.last_contact_days) : ""} onChange={(e) => change({ last_contact_days: e.target.value ? Number(e.target.value) : null })} options={[{ value: "", label: "Any" }, ...LAST_CONTACT_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))]} />
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {([["high_gap", "High gap (60+)"], ["lead_gen", "Possible lead-gen (check)"], ["show_test", "Show test leads"]] as const).map(([k, label]) => (
+            {([["high_gap", "High gap (60+)"], ["lead_gen", "Possible lead-gen (check)"], ["show_test", "Include test leads"]] as const).map(([k, label]) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 text-sm text-fg2"><input type="checkbox" className={checkbox} checked={filters[k]} onChange={(e) => change({ [k]: e.target.checked })} />{label}</label>
             ))}
             <Button variant="quiet" className="ml-auto" onClick={clearFilters}>Clear filters</Button>
