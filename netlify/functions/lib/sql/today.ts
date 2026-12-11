@@ -177,7 +177,7 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
       where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready' and l.merged_into is null and not l.excluded
         and l.stop_state not in ('do_not_contact', 'replied')
         -- UAT 4: a run with nothing sent yet is offered by its first step only, and not while another channel is under way.
-        and (exists (select 1 from social_messages s2 where s2.record_id = m.record_id and s2.sent_at is not null)
+        and (m.type in ('follow_up_channel', 'follow_up_email') or exists (select 1 from social_messages s2 where s2.record_id = m.record_id and s2.sent_at is not null)
           or (m.step = 1
             and not exists (select 1 from follow_ups r where r.lead_id = m.lead_id and r.channel <> 'email' and r.stopped_reason is null)))
       order by m.record_id, m.step) x order by x.created_at desc nulls last, x.record_id limit 20`) as unknown as Row[];

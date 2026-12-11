@@ -158,15 +158,19 @@ async function ratingElsewhere(q: Q, cid: string, lid: string, channel: string):
 
 const partsMap = (parts: SocialPart[]): Record<string, string> => Object.fromEntries(parts.map((p) => [p.key, p.text]));
 
-/** UAT round 2: the findings of the body checks (opener, rating, "your assistant", refer-back, wrong offer) for a single message (not a sequence), the same rules as a sequence step and as an email. */
-const BODY_IDS = new Set(["noticed-opener", "rating-mentioned", "your-assistant", "no_look_back", "new-offer", "proof-drift", "offer_follow_up", "offer_not_here"]);
-function bodyFindings(channel: SocialChannel, texts: Record<string, string>, type: SocialType, inp: StepInputs, businessName?: string | null): string[] {
+/**
+ * The writing rules' findings for a single message (not a written run): the same checks as a step of a run and as an email
+ * (messagerules checkStep and the saved offers), whoever wrote it. The step comes from the part's key; an old follow-up record
+ * keeps the key "message" and its type says it is a follow-up.
+ */
+function bodyFindings(channel: SocialChannel, texts: Record<string, string>, type: SocialType, inp: StepInputs, businessName?: string | null, ratingAlready = false): string[] {
   const out: string[] = [];
   for (const [key, text] of Object.entries(texts)) {
     if (!text.trim()) continue;
-    const kind: StepKind = key === "note" ? "linkedin_note" : type === "first" ? "social_first" : "social_follow_up";
-    const part = kind === "linkedin_note" ? "note" : kind === "social_first" ? "first" : "follow_up";
-    for (const h of [...checkStep(kind, text, { channel, businessName, proofLine: inp.proofLine, freeAsset: inp.offers.social }), ...socialOfferHits(part, text, inp.offers)]) if (BODY_IDS.has(h.id ?? "")) out.push(`Code check: ${h.label}${h.excerpt ? ` ("${h.excerpt}")` : ""}. ${h.because}`.slice(0, 240));
+    const part = key === "note" ? "note" : key === "last" ? "last" : key === "follow_up" || type !== "first" ? "follow_up" : "first";
+    const kind: StepKind = part === "note" ? "linkedin_note" : part === "first" ? "social_first" : part === "last" ? "social_last" : "social_follow_up";
+    const hits = [...checkStep(kind, text, { channel, businessName, ratingAlready, proofLine: inp.proofLine, namedSources: inp.namedSources, freeAsset: part === "follow_up" ? inp.offers.social : undefined }), ...socialOfferHits(part, text, inp.offers)];
+    for (const h of hits) out.push(`Code check: ${h.label}${h.excerpt ? ` ("${h.excerpt}")` : ""}. ${h.because}`.slice(0, 240));
   }
   return out;
 }
@@ -363,9 +367,13 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
       const [link] = await q`select url from lead_social_links where lead_id = ${lid} and kind = any(${kind}) order by kind desc limit 1`;
       // UAT 2: no saved page is fine for a message written by hand (the link can be typed on the card later).
       const given = Object.fromEntries(Object.entries(parts!).map(([k, v]) => [k, String(v ?? "").trim()]));
-      const next = partsToList(channel, given, "first");
-      const found = [...precheckSocial(channel, partsMap(next), { type: "first", factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), "first", resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null).map((x) => x.replace(/^Code check: /, ""))];
-      const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: (link?.url as string) ?? "", parts: next, status: "drafted", type: "first", review_status: "check",
+      // UAT 4: saved as the lead's next step on this channel, from what was already sent there (by the app or by hand).
+      const sentHere = (await leadTouchState(q, cid, lid)).touches.filter((t) => t.channel === channel).length;
+      const later = sentHere === 0 ? null : channel === "linkedin" && sentHere === 1 ? { key: "dm" as const, label: "First message" } : sentHere === 1 ? { key: "follow_up" as const, label: "Follow-up" } : { key: "last" as const, label: "Last message" };
+      const type: SocialType = later ? "follow_up_channel" : "first";
+      const next: SocialPart[] = later ? [{ ...later, text: Object.values(given).find(Boolean) ?? "" }] : partsToList(channel, given, "first");
+      const found = [...precheckSocial(channel, partsMap(next), { type, factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), type === "follow_up_channel" && later!.key === "dm" ? "first" : type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null, await ratingElsewhere(q, cid, lid, channel)).map((x) => x.replace(/^Code check: /, ""))];
+      const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: (link?.url as string) ?? "", parts: next, status: "drafted", type, review_status: "check",
         review_reasons: dedupeReasons(["Written by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", written_by: "you", created_at: now, updated_at: now } as unknown as Rec;
       await saveRecord(q, saved);
       return socialRecord(await stepRows(q, cid, lid, channel));
@@ -393,7 +401,7 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
         return socialRecord(await stepRows(q, rec.campaign_id, rec.lead_id, rec.channel));
       }
       const type = (rec.type ?? "first") as SocialType;
-      const next = partsToList(rec.channel, { ...partsMap(rec.parts), ...given }, type);
+      const next: SocialPart[] = type === "first" ? partsToList(rec.channel, { ...partsMap(rec.parts), ...given }, type) : rec.parts.map((x) => ({ key: x.key, label: x.label, text: given[x.key] ?? x.text }));
       const found = [...precheckSocial(rec.channel, partsMap(next), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(rec.channel, partsMap(next), type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "")).map((x) => x.replace(/^Code check: /, ""))];
       const saved = { ...rec, parts: next, review_status: "check", review_reasons: dedupeReasons(["Edited by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", updated_at: now } as Rec;
       await saveRecord(q, saved);
