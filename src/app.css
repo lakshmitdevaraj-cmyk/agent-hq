@@ -14,8 +14,8 @@
   --inset: 241 243 247;    /* fields and code blocks */
   --line: 226 229 235;     /* #E2E5EB */
   --fg: 28 32 48;          /* #1C2030 */
-  --fg2: 85 92 108;        /* #555C6C (darker than #5D6475, which missed 4.5:1 on tinted fills) */
-  --muted: 96 103 117;     /* #606775 (darker than #6B7280, which missed 4.5:1 on tinted rows) */
+  --fg2: 58 64 80;        /* #3A4050 (at least 7:1; #555C6C was hard to read) */
+  --muted: 72 79 95;     /* #484F5F (at least 7:1; #606775 was hard to read) */
   --primary: 47 91 211;    /* #2F5BD3 */
   --on-solid: 255 255 255; /* text on a solid colour */
   /* Text colours for use on tinted backgrounds: a little darker than the solid colours so they pass 4.5:1 */
@@ -41,8 +41,8 @@
     --inset: 11 13 18;
     --line: 38 42 53;      /* #262A35 */
     --fg: 236 237 241;     /* #ECEDF1 */
-    --fg2: 163 168 182;    /* #A3A8B6 */
-    --muted: 138 144 160;  /* #8A90A0 */
+    --fg2: 200 204 214;    /* #C8CCD6 */
+    --muted: 178 183 196;  /* #B2B7C4 */
     --primary: 157 184 245; /* #9DB8F5 */
     --on-solid: 15 17 23;  /* #0F1117 */
     --primary-ink: 157 184 245;
@@ -64,8 +64,8 @@
   --inset: 11 13 18;
   --line: 38 42 53;      /* #262A35 */
   --fg: 236 237 241;     /* #ECEDF1 */
-  --fg2: 163 168 182;    /* #A3A8B6 */
-  --muted: 138 144 160;  /* #8A90A0 */
+  --fg2: 200 204 214;    /* #C8CCD6 */
+  --muted: 178 183 196;  /* #B2B7C4 */
   --primary: 157 184 245; /* #9DB8F5 */
   --on-solid: 15 17 23;  /* #0F1117 */
   --primary-ink: 157 184 245;
