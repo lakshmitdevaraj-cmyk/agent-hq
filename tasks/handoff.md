@@ -590,3 +590,4 @@ Area tests only, all on the box; the only failure left in the files run is email
 
 ## 11 Dec: UAT round 4 (go-live fixes)
 - A1 one social channel at a time: done (0fd0b39). Area test p6-uat4-social-order 8/8 on the box. Failing already on old code: social-equiv social.list and lead.touches, today-sql A4 "no page" refusal.
+- A2: done (345ac4b). Screen test uat4-test-leads-label (Mac, no database).
