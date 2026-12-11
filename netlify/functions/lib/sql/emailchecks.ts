@@ -62,7 +62,7 @@ export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<
   const earlierTexts = earlier.map((e) => String(e.body_text ?? ""));
   const ratingAlready = (row.lead_id ? await socialRatingUsed(sql, campaignId, leadId, businessName) : false) || earlierTexts.some((t) => mentionsRating(t, businessName));
   const kinds = ["email1", "email2", "email3", "email4"] as const;
-  let hits = checkStep(four ? kinds[pos - 1] : "email1", body, { channel: "email", earlierChars: earlierTexts.map((t) => t.length), ratingAlready, freeAsset: pos === 2 ? inp.offers.email2 : inp.offers.email1, proofLine: inp.proofLine, earlierTexts, namedSources: inp.namedSources, businessName });
+  let hits = checkStep(four ? kinds[pos - 1] : "email1", body, { channel: "email", earlierChars: earlierTexts.map((t) => t.length), ratingAlready, freeAsset: pos === 2 ? inp.offers.email2 : inp.offers.email1, stepOffer: [inp.offers.email1, inp.offers.email2, inp.offers.email3][pos - 1], proofLine: inp.proofLine, earlierTexts, namedSources: inp.namedSources, businessName });
   // Older frameworks have no length or structure rules: only hard hits count for them.
   if (!four) hits = hits.filter((h) => h.level === "hard");
   const subjectHits = four && pos === 1 ? checkSubject(subject) : [...scanBanned(subject).filter((h) => h.level === "hard" && h.id !== "dash"), ...checkSubject(subject).filter((h) => h.id === "fake-re" || h.id === "empty-subject")];

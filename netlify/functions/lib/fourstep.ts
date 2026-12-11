@@ -154,7 +154,7 @@ export function checkSequence(steps: SeqStep[], inp: StepInputs, opts: { ratingE
   const lens: number[] = [];
   let ratingSeen = !!opts.ratingElsewhere; // another message of this lead (any channel) already stated the rating
   return steps.map((s, i) => {
-    const hits = checkStep(kinds[i], s.body, { channel: "email", earlierChars: lens.slice(), ratingAlready: ratingSeen, freeAsset: fillOffer(i === 1 ? inp.offers.email2 : inp.offers.email1, null), proofLine: inp.proofLine, earlierTexts: steps.slice(0, i).map((x) => x.body), namedSources: inp.namedSources });
+    const hits = checkStep(kinds[i], s.body, { channel: "email", earlierChars: lens.slice(), ratingAlready: ratingSeen, freeAsset: fillOffer(i === 1 ? inp.offers.email2 : inp.offers.email1, null), stepOffer: [inp.offers.email1, inp.offers.email2, inp.offers.email3][i], proofLine: inp.proofLine, earlierTexts: steps.slice(0, i).map((x) => x.body), namedSources: inp.namedSources });
     if (i === 0) hits.push(...checkSubject(s.subject));
     lens.push(s.body.length);
     if (mentionsRating(s.body)) ratingSeen = true;

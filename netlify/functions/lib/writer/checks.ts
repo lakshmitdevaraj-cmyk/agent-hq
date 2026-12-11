@@ -1,7 +1,7 @@
 // P4 part D: the free code checks the backup writer runs on its own draft BEFORE saving (the same rules the app checks every draft
 // with: checkStep, checkSubject, the banned list), plus the new one: the offer must match the step (docs/writing-rules.md section 4).
 import { checkStep, checkSubject, type Hit, type StepKind, type StepCtx } from "../messagerules";
-import { emailOfferHits, type Offers } from "../offers";
+import { emailOfferHits, DEFAULT_OFFERS, type Offers } from "../offers";
 
 export const offerHits = emailOfferHits;
 
@@ -16,7 +16,7 @@ const KINDS: StepKind[] = ["email1", "email2", "email3", "email4"];
 /** Every hit for one email. `ctx` carries the earlier emails' lengths and the business name for the existing rules. */
 export function checkEmail(step: number, subject: string, body: string, ctx: StepCtx = {}, offers?: Offers): Hit[] {
   const kind = KINDS[Math.min(4, Math.max(1, step)) - 1];
-  const hits = [...checkStep(kind, body, { channel: "email", ...ctx }), ...offerHits(step, body, offers), ...referBackHits(step, body)];
+  const hits = [...checkStep(kind, body, { channel: "email", stepOffer: [(offers ?? DEFAULT_OFFERS).email1, (offers ?? DEFAULT_OFFERS).email2, (offers ?? DEFAULT_OFFERS).email3][step - 1], ...ctx }), ...offerHits(step, body, offers), ...referBackHits(step, body)];
   if (step === 1) hits.push(...checkSubject(subject));
   return hits;
 }

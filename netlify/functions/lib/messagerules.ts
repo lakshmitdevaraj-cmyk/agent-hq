@@ -72,6 +72,8 @@ export type StepCtx = {
   ratingAlready?: boolean;
   /** Settings: free asset and proof line (an empty one makes the writer refuse rather than invent one). */
   freeAsset?: string;
+  /** UAT 4: the offer saved in Settings for THIS step: a message that carries it always counts as the yes/no offer. */
+  stepOffer?: string;
   /** Settings proof line: a claim that the sender built or uses the assistant must stay close to it. */
   proofLine?: string;
   /** Texts of the lead's earlier emails (email 1 first): used to find a sentence repeated word for word. */
@@ -121,7 +123,7 @@ const CRITICISM_RE = /\byour (?:web ?site|site|page|contact form|form|live chat|
 // What their website lacks ("offers a form but no live chat or online booking", "phone only", "only a contact form"): never said, only lost calls and customers.
 const SITE_LACKS_RE = /\b(?:your|their)\s+(?:web ?site|site|page|contact form|form|call-?back form)\b[^.?!]{0,90}\b(?:but|though|however|and|with)\s+(?:no|not|without|nothing|only)\b|\b(?:no|without|lacks?|missing|doesn(?:'|’)?t (?:have|offer|show|list)|does not (?:have|offer|show|list))\s+(?:a |an |any )?(?:live[- ]?chat|chat(?: ?bot| widget| box)?|online (?:booking|scheduling)|booking (?:tool|form|page|widget|system)|scheduling (?:tool|page)|contact form|web ?form|call-?back form)\b|\b(?:phone[- ]only|only (?:a |an )?(?:phone number|contact form|call-?back form))\b|\b(?:site|web ?site|page) (?:offers|has|shows|lists|only) [^.?!]{0,60}\bbut no\b/i;
 const UNSOURCED_RE = /\bapex cooling\b|\+\s?38\s?%|\b38\s?%|\$\s?30\s?k\b|\$\s?45\s?k\b|\b27\s?%\s+of (?:all )?(?:calls|phone calls)\b|\$\s?81\.9\s?k\b|\b81\.9\s?k\b/i;
-const ASSET_ASK_RE = /\b(?:want|would you (?:still |also )?(?:like|(?:be )?interested)|are you (?:still )?interested|shall i|should i|can i|may i|ok if i|okay if i|happy to|glad to|care to|like me to|up for)\b[^.?!]{0,60}\b(?:send|share|record|recording|number|hear|listen|try|demo|sample)\b/i;
+const ASSET_ASK_RE = /\b(?:would it help|want|would you (?:still |also )?(?:like|(?:be )?interested)|are you (?:still )?interested|shall i|should i|can i|may i|ok if i|okay if i|happy to|glad to|care to|like me to|up for)\b[^.?!]{0,60}\b(?:send|share|record|recording|number|hear|listen|try|demo|sample)\b/i;
 const SOCIAL_LOOK_BACK = /\bI (?:wrote|sent|emailed|messaged|mentioned|reached out)\b|\b(?:my|the) (?:last|earlier|first|previous) (?:email|message|note|dm)\b|\blast (?:week|time)\b|\bthe other day\b|\bearlier\b/i;
 const REDIRECT_RE = /\b(?:right person|someone else|who (?:else )?(?:handles|looks after|manages|should)|point me to|pass (?:this|it) (?:on|along))\b/i;
 const LAST_RE = /\b(?:last (?:message|note|email|one)|won(?:'|’)?t (?:message|write|email|bother) (?:you )?again|closing (?:the|this) (?:file|loop)|close (?:the|this) (?:file|loop))\b/i;
@@ -152,12 +154,28 @@ export function iVersusYou(text: string): { i: number; you: number } {
   return { you: (rest.match(/\byou(?:r|rs)?\b/gi) ?? []).length, i: (rest.match(/\b(?:i|i'm|i've|i'll|my)\b/gi) ?? []).length };
 }
 
+const offerWords = (t: string): string[] => t.toLowerCase().replace(/[’']/g, "").match(/[a-z0-9]+/g) ?? [];
+/** Words of `a` found in `b` in the same order (longest common subsequence). */
+function inOrder(a: string[], b: string[]): number {
+  const row = new Array<number>(b.length + 1).fill(0);
+  for (const w of a) for (let j = 1, diag = 0; j <= b.length; j++) { const up = row[j]; row[j] = w === b[j - 1] ? diag + 1 : Math.max(up, row[j - 1]); diag = up; }
+  return row[b.length] ?? 0;
+}
+/** UAT 4: does a question in `text` carry this step's saved offer? The business name may be anything, and about one word in five may differ. */
+export function offerAsked(text: string, offer: string | undefined): boolean {
+  const want = offerWords((offer ?? "").replace(/\[business(?: name)?\]/gi, " "));
+  if (!want.length) return false;
+  const questions = text.match(/[^.?!\n]*\?/g) ?? [];
+  return questions.some((x) => inOrder(want, offerWords(x)) >= Math.ceil(want.length * 0.8));
+}
+
 export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[] {
   const hits: Hit[] = [...scanBanned(text)];
   const t = text.trim();
   if (!t) return [H("empty", "hard", "Empty message", "The writer returned nothing.")];
   const chars = t.length;
   const email = kind.startsWith("email");
+  const asked = ASSET_ASK_RE.test(t) || offerAsked(t, ctx.stepOffer ?? (kind === "social_follow_up" ? ctx.freeAsset : undefined));
 
   // Pre-reply: no link, no address, no phone number in any message.
   if (URL_RE.test(t) || ADDRESS_RE.test(t) || PHONE_RE.test(t)) hits.push(H("link-before-reply", "hard", "Link, address or number before they replied", "Nothing to click or call goes in before a reply; send it by hand after a yes."));
@@ -185,7 +203,7 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
   if (kind === "email1") {
     if (chars > 450) hits.push(H("too-long", "soft", `Email 1 is ${chars} characters`, "About 450 characters at most."));
     if (!ctx.freeAsset?.trim()) hits.push(H("no-asset", "soft", "No free asset in Settings", "Check this: add a free asset in Settings."));
-    else if (!ASSET_ASK_RE.test(t)) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Close by offering to send the free asset."));
+    else if (!asked) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Close by offering to send the free asset."));
     const { i, you } = iVersusYou(t);
     if (ctx.proofLine?.trim() && (/\bI(?:'ve| have)? (?:built|made|created|use|run|put together)\b/i.test(t) || /\bmy own\b|\b(?:my|our) (?:own )?website\b|\bsame assistant\b/i.test(t))) hits.push(H("proof-in-email1", "soft", "The proof line is in email 1", "Email 1 is the observation, what you help with and the offer. The proof line goes in email 3."));
     if (i > you) hits.push(H("more-i-than-you", "soft", "More \"I\" than \"you\"", "Talk about them more than about you."));
@@ -197,7 +215,7 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
     if (chars > 300) hits.push(H("too-long", "soft", `Email 3 is ${chars} characters`, "About 300 characters at most."));
     if (earlierMin !== null && chars >= earlierMin) hits.push(H("not-shorter", "soft", "Not shorter than the earlier emails", "Each email should be shorter than the one before."));
     if (!ctx.freeAsset?.trim()) hits.push(H("no-asset", "soft", "No free asset in Settings", "Check this: add a free asset in Settings."));
-    else if (!ASSET_ASK_RE.test(t)) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Close with one yes/no offer to send the free asset."));
+    else if (!asked) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Close with one yes/no offer to send the free asset."));
     const seen = new Set((ctx.earlierTexts ?? []).flatMap(sentencesOf));
     const rep = sentencesOf(t).find((x) => seen.has(x));
     if (rep) hits.push(H("repeats-earlier", "soft", "Repeats a sentence from an earlier email", "Email 3 must not repeat any sentence of email 1: re-offer the free asset in new, shorter words.", ), );
@@ -228,7 +246,7 @@ export function checkStep(kind: StepKind, text: string, ctx: StepCtx = {}): Hit[
       if (earlierMin !== null && chars >= earlierMin) hits.push(H("not-shorter", "soft", "Not shorter than the first message", "A follow-up should be shorter than the first message."));
       if (!SOCIAL_LOOK_BACK.test(t)) hits.push(H("no_look_back", "soft", "The follow-up does not refer back", "Refer back to your earlier message in one clause, for example \"I messaged you last week about missed calls.\""));
       if (!ctx.freeAsset?.trim()) hits.push(H("no-asset", "soft", "No free asset in Settings", "Check this: add a free asset in Settings."));
-      else if (!ASSET_ASK_RE.test(t)) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Offer to send the free asset so that \"yes\" is the whole reply."));
+      else if (!asked) hits.push(H("no-asset-ask", "soft", "No yes/no offer to send something", "Offer to send the free asset so that \"yes\" is the whole reply."));
     } else {
       if (!REDIRECT_RE.test(t)) hits.push(H("no-redirect", "soft", "No \"who is the right person\" question", "Ask who else is the right person."));
       if (!LAST_RE.test(t)) hits.push(H("not-last", "soft", "Does not say it is the last message", "Say plainly that this is the last message."));
@@ -258,7 +276,7 @@ export type StepStatus = "ready" | "check" | "blocked";
 
 /** Hard hits block the draft; soft hits make it "check". */
 /** Bump this whenever a check rule changes: unsent drafts last checked under an older version are re-checked once (and saved). */
-export const RULES_VERSION = 12; // 11: writing rules v3 (new proof line; each step's offer is the Settings text; website chatbot proof wording is flagged), 9 Dec. 10: 10: the default proof line is the v2 one (my own website), the social writer prompt follows the v2 rules. 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
+export const RULES_VERSION = 13; // 13: a message carrying the step's saved offer counts as the yes/no offer, and "would it help" is an offer word, 11 Dec. 11: writing rules v3 (new proof line; each step's offer is the Settings text; website chatbot proof wording is flagged), 9 Dec. 10: 10: the default proof line is the v2 one (my own website), the social writer prompt follows the v2 rules. 9: the rating rule and a follow-up that does not refer back also apply to social messages, a new offer in the last message is flagged, 10 Dec. 8: soft checks for "I noticed", "your assistant" and a rating in an email (writing rules section 3), 10 Dec. 7: the subject limit is 3 words (was 2 by mistake; the writing rules always said 3), 8 Dec. 6: 6: the offer must match the step and a follow-up refers back (soft, four-step only), 7 Dec. 5: F38 ("5 Star" names) and F39 (sameness ignores the offer; "busy schedules"), 27 Nov
 
 export function statusOf(hits: Hit[]): { status: StepStatus; reasons: string[] } {
   // Every reason is kept (the screens show them all), but the same rule is never listed twice and a reason never repeats itself.
