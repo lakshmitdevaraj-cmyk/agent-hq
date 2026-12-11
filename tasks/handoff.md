@@ -579,3 +579,11 @@ Guard (test:area refuses scripts/db files on the Mac). 1 body checks on save/Rea
 - Tests: area runs on the box only (`p5-writing-v3`, `p5-uat2` and the touched files pass). Already failing before these changes (UAT rows in alcance-test; a re-import clears them): social-equiv `social.list` and `lead.touches`, emails-equiv `emails.list`, leads-equiv `leads.list` and `prospects.list`. No full suite run: waits for "final run".
 - Latent, not changed: Outreach tiles leave out `clicked`/`complained` statuses; Analytics counts `failed`/`sending` as sent.
 - Local UAT app running (preview `alcance-uat`), key file `~/.alcance-uat/key`. When UAT ends: stop it and check no `p3-screens-` key is left.
+
+## 11 Dec: five small fixes (dc05b90..1ca3853 on rebuild/p3-screens)
+1. Email 1 offer default is the whole closing line (an old saved "2-minute recording" counts as unsaved); a recording "for/as <a name>" in email 1 is flagged; rules version 12. On alcance-test all 47 unsent email 1 drafts lack the exact line, so they become Check this when re-checked.
+2. docs/writing-rules.md is v3.1 from her four stated changes (no v3.1 file found on the Mac or in Drive: compare with her project's copy). The app has no clinic/med spa proof-line choice: it still uses the one Settings proof line for every trade.
+3. Lead tracker status "All 4 emails sent, no reply".
+4. Same Maps business twice in one campaign: no (test added; 0 same-campaign duplicates among live alcance-test leads, 97 merged). No database unique index.
+5. `socialseq.ts` prompt = the rules file + output format; the social rules that lived only in code are now in section 5 ("How each social message is written": copy into her project's v3.1). The runner path `writer/social.ts` already sent the file; its length hints stay in code. OPEN: `socialseq.ts` is used only by the old Blobs path in command.ts; on Netlify that path needs `included_files = ["docs/writing-rules.md"]` in netlify.toml (not edited: ask first).
+Area tests only, all on the box; the only failure left in the files run is emails-equiv `emails.list` (old UAT rows).
