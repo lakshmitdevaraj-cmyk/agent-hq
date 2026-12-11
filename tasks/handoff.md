@@ -591,3 +591,4 @@ Area tests only, all on the box; the only failure left in the files run is email
 ## 11 Dec: UAT round 4 (go-live fixes)
 - A1 one social channel at a time: done (0fd0b39). Area test p6-uat4-social-order 8/8 on the box. Failing already on old code: social-equiv social.list and lead.touches, today-sql A4 "no page" refusal.
 - A2: done (345ac4b). Screen test uat4-test-leads-label (Mac, no database).
+- A3: done (af07d71). Personal form links: lead attached, Interested like the button, prefill, own thank-you. Scope does not say how a submission shows: Today 'Forms filled in' (7 days) + Inbox under Interested, her call. Area tests on the box; today-sql A4 refusal fails on old code too.
