@@ -587,3 +587,6 @@ Guard (test:area refuses scripts/db files on the Mac). 1 body checks on save/Rea
 4. Same Maps business twice in one campaign: no (test added; 0 same-campaign duplicates among live alcance-test leads, 97 merged). No database unique index.
 5. `socialseq.ts` prompt = the rules file + output format; the social rules that lived only in code are now in section 5 ("How each social message is written": copy into her project's v3.1). The runner path `writer/social.ts` already sent the file; its length hints stay in code. Her decision (11 Dec): leave netlify.toml as it is. `socialseq.ts` is used only by the old Blobs path in command.ts; on Netlify that path needs `included_files = ["docs/writing-rules.md"]` in netlify.toml.
 Area tests only, all on the box; the only failure left in the files run is emails-equiv `emails.list` (old UAT rows).
+
+## 11 Dec: UAT round 4 (go-live fixes)
+- A1 one social channel at a time: done (0fd0b39). Area test p6-uat4-social-order 8/8 on the box. Failing already on old code: social-equiv social.list and lead.touches, today-sql A4 "no page" refusal.
