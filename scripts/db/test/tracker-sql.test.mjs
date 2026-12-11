@@ -57,6 +57,20 @@ const link = (tx, leadId, kind, url) => tx`insert into lead_social_links (lead_i
 const ids = (r) => r.rows.map((x) => x.id).sort();
 const list = (tx, cid, p = {}) => tr.runTrackerAction(tx, "outreach.tracker.list", { campaign_id: cid, status: "all_good", ...p });
 
+describe("All 4 emails sent, no reply", () => {
+  test("only leads whose email 4 went out and who did not reply, bounce or ask to stop", () => inTx(async (tx) => {
+    const { id: cid } = await camp(tx);
+    const four = async (leadId, o = {}, last = "delivered") => { await lead(tx, leadId, cid, o); for (const s of [1, 2, 3]) await email(tx, `${leadId}-${s}`, leadId, cid, s, "sent"); await email(tx, `${leadId}-4`, leadId, cid, 4, last); };
+    await four("a4-yes");
+    await four("a4-bnc", { stop: "bounced" }, "bounced");
+    await four("a4-rep", { stop: "replied" });
+    await four("a4-dnc", { stop: "do_not_contact", dnc: true });
+    await four("a4-draft", {}, "drafted");
+    await lead(tx, "a4-three", cid); await email(tx, "a4-three-3", "a4-three", cid, 3, "sent");
+    assert.deepEqual(ids(await list(tx, cid, { status: "all_4_no_reply" })), ["a4-yes"]);
+  }));
+});
+
 /** One lead for each status, all in one made-up campaign. */
 async function statuses(tx) {
   const cp = await camp(tx);

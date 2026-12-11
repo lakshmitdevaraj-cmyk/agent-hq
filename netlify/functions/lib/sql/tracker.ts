@@ -30,7 +30,7 @@ const fail = (status: number, message: string): never => { throw new CampaignErr
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : typeof v === "string" ? new Date(v).toISOString() : null);
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
+export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
 export const SOCIAL = ["all", "sent", "page_not_messaged", "none"] as const;
 export const FACEBOOK = ["any", "unchecked", "real", "gone", "not_fit"] as const;
 export const HAS = ["linkedin", "facebook", "instagram", "whatsapp", "contact_form", "email", "phone"] as const;
@@ -151,6 +151,8 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
     all_good: `not ${notFit}`,
     not_a_fit: notFit,
     emailed_no_reply: `s.status_key like 'emailed\\_%'`,
+    // Email 4 went out and nothing stopped them: a reply, a bounce, Do not contact and Not a fit each have their own status.
+    all_4_no_reply: `s.status_key = 'emailed_4'`,
   };
   outer.push(byStatus[f.status] ?? `s.status_key = ${p(f.status)}`);
   if (f.status !== "all_good" && f.status !== "not_a_fit") outer.push(`not ${notFit}`);

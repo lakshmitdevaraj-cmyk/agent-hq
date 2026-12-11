@@ -14,7 +14,7 @@ test("defaults: All good leads, any social, all campaigns, newest gap first, 50 
 });
 
 test("the Status and Social choices are the agreed ones, in order", () => {
-  assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.label), ["All good leads", "Not emailed yet", "Emailed, no reply", "Interested", "Not now", "Replied", "Bounced", "Do not contact", "No email address", "Not a fit"]);
+  assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.label), ["All good leads", "Not emailed yet", "Emailed, no reply", "All 4 emails sent, no reply", "Interested", "Not now", "Replied", "Bounced", "Do not contact", "No email address", "Not a fit"]);
   assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.value), ["all_good", "not_emailed", "emailed_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"]);
   assert.deepEqual(t.SOCIAL_OPTIONS.map((o) => o.label), ["All", "Message sent", "Has a page, not messaged yet", "No social page"]);
   assert.deepEqual(t.HAS_OPTIONS.map((o) => o.label), ["LinkedIn", "Facebook", "Instagram", "WhatsApp", "Contact form", "Email", "Phone"]);

@@ -2,7 +2,7 @@
 // The filters a person sets, what is sent to the database (outreach.tracker.list), the range text, what is remembered
 // between visits, the status colours and the export. The database does the filtering, sorting and paging.
 
-export type StatusValue = "all_good" | "not_emailed" | "emailed_no_reply" | "interested" | "not_now" | "replied" | "bounced" | "do_not_contact" | "no_email" | "not_a_fit";
+export type StatusValue = "all_good" | "not_emailed" | "emailed_no_reply" | "all_4_no_reply" | "interested" | "not_now" | "replied" | "bounced" | "do_not_contact" | "no_email" | "not_a_fit";
 export type SocialValue = "all" | "sent" | "page_not_messaged" | "none";
 export type HasValue = "linkedin" | "facebook" | "instagram" | "whatsapp" | "contact_form" | "email" | "phone";
 export type SortValue = "gap" | "name" | "newest" | "campaign";
@@ -11,6 +11,7 @@ export const STATUS_OPTIONS: Array<{ value: StatusValue; label: string }> = [
   { value: "all_good", label: "All good leads" },
   { value: "not_emailed", label: "Not emailed yet" },
   { value: "emailed_no_reply", label: "Emailed, no reply" },
+  { value: "all_4_no_reply", label: "All 4 emails sent, no reply" },
   { value: "interested", label: "Interested" },
   { value: "not_now", label: "Not now" },
   { value: "replied", label: "Replied" },
