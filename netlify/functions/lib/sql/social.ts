@@ -325,6 +325,13 @@ function need(p: Row, keys: string[], message: string): void {
 }
 
 export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps): Promise<unknown> {
+  const out = await socialAction(q, action, p, deps);
+  // UAT 4: marking a message sent (or undoing it) changes which channel is under way, so the stored follow-ups are made current at once.
+  if (action === "outreach.social.mark_sent" && typeof p.lead_id === "string") await refreshForLeads(q, { leadIds: [p.lead_id] }, deps.now?.() ?? new Date());
+  return out;
+}
+
+async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps): Promise<unknown> {
   const nowD = deps.now?.() ?? new Date();
   const now = nowD.toISOString();
   if (AI_ACTIONS.includes(action)) return fail(501, AI_501, "moves_to_p4");

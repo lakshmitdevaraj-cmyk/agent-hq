@@ -48,14 +48,17 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
          where type = 'sequence' and not is_duplicate and (${all} or lead_id = any(${ids}))) x) as steps,
       (select coalesce(json_agg(x), '[]') from (select * from follow_up_state where ${all} or lead_id = any(${ids})) x) as states,
       (select coalesce(json_agg(x), '[]') from (select lead_id, kind, url from lead_social_links where ${all} or lead_id = any(${ids})) x) as links,
-      (select coalesce(json_agg(x), '[]') from (select lead_id, channel, sent_at from touches where source = 'manual' and sent_at is not null and (${all} or lead_id = any(${ids}))) x) as hand`;
+      -- UAT 4: a whole message (not a written run) marked sent in the app starts its channel's follow-ups like one recorded by hand.
+      (select coalesce(json_agg(x), '[]') from (select lead_id, channel, sent_at, coalesce(data->'snapshot'->>'type', '') = 'sequence' as of_run from touches
+         where sent_at is not null and (source = 'manual' or (source = 'hq' and channel in ('facebook', 'instagram'))) and (${all} or lead_id = any(${ids}))) x) as hand`;
   const settings = (r.settings as Row) ?? {};
   const today = dayIn(String(settings.time_zone ?? "").trim(), now);
   const leads = new Map((r.leads as Row[]).map((l) => [l.id as string, l]));
   const states = new Map((r.states as Row[]).map((s) => [`${s.lead_id}/${s.channel}`, s]));
   // F1c: messages she logged by hand, per lead and channel (the pure step ignores one that is the very moment of a sent step).
   const handBy = new Map<string, string[]>();
-  for (const t of r.hand as Row[]) { const k = `${t.lead_id}/${t.channel}`; (handBy.get(k) ?? handBy.set(k, []).get(k)!).push(new Date(t.sent_at as string).toISOString()); }
+  const finishedRuns = new Set<string>(); // a step of a written run was sent: with no run left, that run is finished, not "started by hand"
+  for (const t of r.hand as Row[]) { if (t.of_run === true) finishedRuns.add(`${t.lead_id}/${t.channel}`); const k = `${t.lead_id}/${t.channel}`; (handBy.get(k) ?? handBy.set(k, []).get(k)!).push(new Date(t.sent_at as string).toISOString()); }
   const links = new Map<string, Row>();
   for (const k of r.links as Row[]) links.set(k.lead_id as string, { ...(links.get(k.lead_id as string) ?? {}), [k.kind as string]: k.url });
   const stopped = (l: Row, channel: string): StoppedReason | null => {
@@ -94,7 +97,7 @@ async function workOut(q: Q, now: Date, leadIds?: string[]): Promise<{ today: st
   for (const [k, times] of handBy) {
     const [lid, channel] = k.split("/");
     const lead = leads.get(lid);
-    if (!lead || bySeq.has(k) || (channel !== "facebook" && channel !== "instagram") || (channel === "facebook" && lead.fb === "gone")) continue;
+    if (!lead || bySeq.has(k) || finishedRuns.has(k) || (channel !== "facebook" && channel !== "instagram") || (channel === "facebook" && lead.fb === "gone")) continue;
     const sent = [...times].sort();
     const steps: FollowStepIn[] = [["message", "First message"], ["follow_up", "Follow-up"], ["last", "Last message"]].map(([key, label], i) => ({ key, label, text: "", sent_at: sent[i] ?? null, status: null }));
     const x = nextFollowUp({ lead_id: lid, campaign_id: String(lead.campaign_id), name: String(lead.name ?? lid), channel, hand: [], steps, state: stateOf(states.get(k)), gaps: gS, stopped: stopped(lead, channel), today });
@@ -205,11 +208,11 @@ const storedRows = async (q: Q): Promise<Array<FollowRow & Row>> =>
 async function list(q: Q, now: Date, full = false): Promise<Row> {
   const t0 = Date.now();
   // One round trip for what decides the work, and the other reads that do not depend on it, side by side.
-  const [[head], stored, found, due] = await Promise.all([
+  const [[head], stored, found] = await Promise.all([
     q`select (select data from outreach_settings where key = 'settings') as settings, (select data from outreach_settings where key = ${MARKER}) as marker,
              clock_timestamp() as db_now, (select count(*)::int from follow_ups where row is null) as unstored,
              (select count(*)::text || ':' || coalesce(md5(string_agg(blob_key || coalesce(value, ''), ',' order by blob_key)), '') from contacts where kind in ('bounced', 'do_not_contact')) as contacts_sig`,
-    storedRows(q), checkBackFound(q), socialDueRows(q),
+    storedRows(q), checkBackFound(q),
   ]);
   const settings = (head.settings as Row) ?? {};
   const today = dayIn(String(settings.time_zone ?? "").trim(), now);
@@ -245,6 +248,7 @@ async function list(q: Q, now: Date, full = false): Promise<Row> {
     const at = (head.db_now instanceof Date ? head.db_now : new Date(String(head.db_now))).toISOString();
     await q`insert into outreach_settings (key, data) values (${MARKER}, ${q.json({ at, day: today, stamp, contacts: contactsSig })}) on conflict (key) do update set data = excluded.data where outreach_settings.data is distinct from excluded.data`;
   }
+  const due = await socialDueRows(q); // UAT 4: after the refresh, because it reads follow_ups to see which channel is under way
   // Run I: "Not now" leads (Lead tracker) come back as a Check back row on their date. They are stopped, so they are not in
   // follow_ups; they are added here for the list and the counts only.
   const all = [...rows, ...checkBackRows(found as unknown as Row[], today), ...(await firstMessageRows(q, today, rows, due))];

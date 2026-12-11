@@ -86,6 +86,10 @@ export async function socialDueRows(q: Q): Promise<Row[]> {
       where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready'
         and l.merged_into is null and not l.excluded and l.stop_state not in ('do_not_contact', 'replied')
         and not exists (select 1 from social_messages s2 where s2.lead_id = m.lead_id and s2.channel = m.channel and s2.sent_at is not null)
+        -- UAT 4: only the run's FIRST step is a first message (a Ready later step is not), and one channel at a time: nothing new starts
+        -- while any social channel of this lead has a step still to come (a follow_ups row that is not stopped).
+        and not exists (select 1 from social_messages s3 where s3.record_id = m.record_id and s3.step < m.step and not s3.is_duplicate and not s3.skipped)
+        and not exists (select 1 from follow_ups r where r.lead_id = m.lead_id and r.channel <> 'email' and r.stopped_reason is null)
       order by m.lead_id, m.channel, m.step)
     )
     select * from due where lead_id not in (select id from in_seq)`) as unknown as Row[];
@@ -169,6 +173,10 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
       from social_messages m join leads l on l.id = m.lead_id
       where m.status = 'drafted' and not m.is_duplicate and not m.skipped and m.review_status = 'ready' and l.merged_into is null and not l.excluded
         and l.stop_state not in ('do_not_contact', 'replied')
+        -- UAT 4: a run with nothing sent yet is offered by its first step only, and not while another channel is under way.
+        and (exists (select 1 from social_messages s2 where s2.record_id = m.record_id and s2.sent_at is not null)
+          or (not exists (select 1 from social_messages s3 where s3.record_id = m.record_id and s3.step < m.step and not s3.is_duplicate and not s3.skipped)
+            and not exists (select 1 from follow_ups r where r.lead_id = m.lead_id and r.channel <> 'email' and r.stopped_reason is null)))
       order by m.record_id, m.step) x order by x.created_at desc nulls last, x.record_id limit 20`) as unknown as Row[];
 
   const approvals = ((await q`select id, kind, requested_by, summary, jsonb_array_length(items) as n, expires_at from approvals

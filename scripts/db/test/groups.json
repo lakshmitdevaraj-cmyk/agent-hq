@@ -11,6 +11,7 @@
     "scripts/db/test/p4-runner-actions.test.mjs",
     "scripts/db/test/p4-runner-core.test.mjs",
     "scripts/db/test/p4-runner-race.test.mjs",
+    "scripts/db/test/p6-uat4-social-order.test.mjs",
     "scripts/db/test/prompt-names.test.mjs",
     "scripts/db/test/removals.test.mjs",
     "scripts/db/test/replies-equiv.test.mjs",
