@@ -1,4 +1,4 @@
-# Writing rules for outreach (Lakshmi, ShiftForge AI) — v3, 9 Dec 2026
+# Writing rules for outreach (Lakshmi, ShiftForge AI) — v3.1, 10 Dec 2026
 
 **Who reads this:** every Claude chat or session (any model), and from P4 the app's backup writer (Gemini). One standard for all writers. Where an older build brief (batch 6–8c) says something different, **this file wins**. No lead names or personal data in this file (it may be copied into the public repo).
 
@@ -35,10 +35,10 @@ Each email gives a **new** reason to reply; the same offer is never repeated.
 
 | Step | When | Content | Offer (the only ask) |
 |---|---|---|---|
-| **Email 1** | day 0 | One true, specific observation about them (from saved evidence) → why it costs them calls/jobs, in their words → one line on what ShiftForge AI sets up for that. About 60–100 words. | The **2-minute recording** of an AI receptionist answering a call like theirs. |
+| **Email 1** | day 0 | One true, specific observation about them (from saved evidence) → why it costs them calls/jobs, in their words → one line on what ShiftForge AI sets up for that. About 60–100 words. | Ends exactly: **"Would you like a 2-minute recording of an AI receptionist answering a call like yours?"** Never "for [Business]" or "as [Business]" (that is email 3). |
 | **Email 2** | ≥3 weekdays after email 1 | Refers back in one clause ("I wrote to you last week about missed calls.") → the same problem from a new angle (e.g. techs up in an attic, calls go to voicemail, callers try the next company). Shorter than email 1. | Ends: **"Would you like a number you can call to hear it answer for yourself?"** |
 | **Email 3** | ≥3 weekdays after email 2 | Short. One honest proof line (§5) → the offer. Shorter than email 2. | **"Would it help if I made a short recording of it answering as [Business]?"** |
-| **Email 4** | ≥3 weekdays after email 3 | Shortest. Says plainly it is the last email; asks if someone else is the right person; easy one-word exits ("A simple no is fine."). No new argument. | **No offer.** |
+| **Email 4** | ≥3 weekdays after email 3 | Shortest. Says plainly it is the last email; asks if someone else is the right person; easy one-word exits ("A simple no is fine."). No new argument. **"This is my last email. Is there someone else at [Business] who handles new customer calls? A simple no is fine."** **No offer.** |
 
 ## 5. Facebook, Instagram, LinkedIn (sent by Lakshmi by hand) — one offer only
 | Step | LinkedIn | Facebook / Instagram | Offer |
@@ -50,6 +50,8 @@ Each email gives a **new** reason to reply; the same offer is never repeated.
 
 - Facebook goes to the business Page inbox: no first name unless the owner is confirmed. LinkedIn: first name only.
 - **Proof line** (use as written, no domain name in the text): "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job."
+- **Proof line for a clinic or med spa** (instead of the one above): "I've built a demo AI receptionist for a local business. It answers the call, takes the caller's details and books the appointment."
+- **A lead mid-way through a social channel finishes that channel first**: no other social channel is started for them until it is done.
 
 The offer of each step (email 1, 2, 3 and the social follow-up) is saved in the app under Settings > Writing, where it can be changed; the texts above are the defaults, and the app checks each draft against the saved text for its step. Old proof wording (a website chatbot) is retired.
 
