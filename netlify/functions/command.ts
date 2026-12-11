@@ -45,7 +45,7 @@ import { debugLog } from "./lib/debuglog";
 import { possibleTypoDomain, domainLeadGenFlag, categoryFitFlag } from "./lib/leadflags";
 import { leadGenDecision, otherRuleDecision, isContacted, autoFitFields } from "./lib/leadgen";
 import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, currentProof, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
-import { DEFAULT_OFFERS } from "./lib/offers";
+import { DEFAULT_OFFERS, resolveOffers } from "./lib/offers";
 import { channelsFor, socialSkipReason, socialTypeFor, precheckSocial, socialContextLines, type EarlierMessage, type EarlierEmail, partsFromAnswer, partsToList, limitsText, type SocialChannel, type SocialPart, type SocialType } from "./lib/social";
 import { deriveTouches, summarizeTouches, touchFromSent, parseSentOn, filterMatches, legacySocialRef, type Touch, type TouchChannel } from "./lib/touches";
 
@@ -467,7 +467,7 @@ async function settingsView(rec: OutreachSettings): Promise<Record<string, unkno
     free_asset_1: rec.free_asset_1 ?? DEFAULT_ASSET_1,
     free_asset_2: rec.free_asset_2 ?? DEFAULT_ASSET_2,
     proof_line: currentProof(rec.proof_line),
-    offer_email1: rec.offer_email1 ?? DEFAULT_OFFERS.email1,
+    offer_email1: resolveOffers(rec).email1,
     offer_email2: rec.offer_email2 ?? DEFAULT_OFFERS.email2,
     offer_email3: rec.offer_email3 ?? DEFAULT_OFFERS.email3,
     offer_social: rec.offer_social ?? DEFAULT_OFFERS.social,

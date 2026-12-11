@@ -8,7 +8,7 @@ const PROOF = "I've built a demo AI receptionist for a home-service business. It
 const V2 = "I built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.";
 const V1 = "I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call.";
 const BIZ = "Made-up Plumbing";
-const E1 = `Hi there,\n\nYour crews cover the whole town. Calls that land while you are on a job often go to the next company. I help plumbers keep those calls.\n\nWant a 2-minute recording of an AI receptionist answering a call for ${BIZ}?`;
+const E1 = `Hi there,\n\nYour crews cover the whole town. Calls that land while you are on a job often go to the next company. I help plumbers keep those calls.\n\nWould you like a 2-minute recording of an AI receptionist answering a call like yours?`;
 const E2 = "Hi there,\n\nI wrote to you last week about missed calls.\n\nWould you like a number you can call to hear it answer for yourself?";
 const E3 = `Hi there,\n\n${PROOF}\n\nWould it help if I made a short recording of it answering as ${BIZ}?`;
 const E4 = "Hi there,\n\nThis is my last email. Is someone else the right person for new calls? A simple no is fine.";
@@ -39,7 +39,7 @@ describe("defaults", () => {
     assert.equal(inp.offers.email3, "Would it help if I made a short recording of it answering as [Business]?");
     assert.equal(inp.offers.social, "Want a short recording of it answering a call for [Business]?");
     assert.equal(inp.offers.email2, "Would you like a number you can call to hear it answer for yourself?");
-    assert.equal(inp.offers.email1, "2-minute recording");
+    assert.equal(inp.offers.email1, "Would you like a 2-minute recording of an AI receptionist answering a call like yours?");
   });
   test("a saved proof line that is only an old default counts as unsaved; her own words are kept", () => {
     assert.equal(F.resolveInputs({ proof_line: V2 }, BIZ).proofLine, PROOF);

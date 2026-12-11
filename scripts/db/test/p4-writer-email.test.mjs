@@ -28,7 +28,7 @@ const need = () => { if (loadError) throw new Error(`modules did not load: ${loa
 
 // Drafts that follow the rules (the offers per step are the agreed ones).
 const GOOD = {
-  1: { subject: "missed calls", body: "Hi there,\n\nMade-up Plumbing runs service trucks around Katy, so calls ring out while the crew is under a house. A caller who gets voicemail tries the next plumber.\n\nShiftForge AI sets up an AI receptionist that answers those calls and takes the details.\n\nWould you like me to send you a 2-minute recording of it answering a call like yours?" },
+  1: { subject: "missed calls", body: "Hi there,\n\nMade-up Plumbing runs service trucks around Katy, so calls ring out while the crew is under a house. A caller who gets voicemail tries the next plumber.\n\nShiftForge AI sets up an AI receptionist that answers those calls and takes the details.\n\nWould you like a 2-minute recording of an AI receptionist answering a call like yours?" },
   2: { subject: "voicemail", body: "Hi there,\n\nI wrote to you last week about missed calls. When your techs are up in an attic, callers hit voicemail and move on.\n\nWould you like a number you can call to hear it answer for yourself?" },
   3: { subject: "quick demo", body: "Hi there,\n\nI've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job.\n\nWould it help if I made a short recording of it answering as Made-up Plumbing?" },
   4: { subject: "last note", body: "Hi there,\n\nThis is my last email. Is someone else the right person for new customer calls? A simple no is fine." },

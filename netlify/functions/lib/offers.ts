@@ -5,7 +5,7 @@ import type { Hit } from "./messagerules";
 export type Offers = { email1: string; email2: string; email3: string; social: string };
 
 export const DEFAULT_OFFERS: Offers = {
-  email1: "2-minute recording",
+  email1: "Would you like a 2-minute recording of an AI receptionist answering a call like yours?",
   email2: "Would you like a number you can call to hear it answer for yourself?",
   email3: "Would it help if I made a short recording of it answering as [Business]?",
   social: "Want a short recording of it answering a call for [Business]?",
@@ -14,11 +14,13 @@ export const DEFAULT_OFFERS: Offers = {
 /** The Settings fields, in the order of the screen. */
 export const OFFER_FIELDS = ["offer_email1", "offer_email2", "offer_email3", "offer_social"] as const;
 
+/** The email 1 default before 11 Dec: saved as it was, it counts as never saved. */
+const OLD_EMAIL1 = "2-minute recording";
 type OfferSettings = { offer_email1?: string; offer_email2?: string; offer_email3?: string; offer_social?: string };
 /** A field never saved gets the default; one the user cleared stays empty. */
 export function resolveOffers(s: OfferSettings): Offers {
   return {
-    email1: (s.offer_email1 ?? DEFAULT_OFFERS.email1).trim(),
+    email1: (s.offer_email1 === undefined || s.offer_email1.trim() === OLD_EMAIL1 ? DEFAULT_OFFERS.email1 : s.offer_email1).trim(),
     email2: (s.offer_email2 ?? DEFAULT_OFFERS.email2).trim(),
     email3: (s.offer_email3 ?? DEFAULT_OFFERS.email3).trim(),
     social: (s.offer_social ?? DEFAULT_OFFERS.social).trim(),
@@ -41,6 +43,9 @@ export function offerIn(text: string, offer: string): boolean {
 const RECORDING = /\brecording\b/i;
 const NUMBER = /\ba number you can call\b/i;
 const ANY_OFFER = /\b(recording|a number you can call|demo|trial|free (?:audit|assessment|trial)|book a|schedule a|call me|hop on)\b/i;
+/** A recording "for / as <a business name>" is email 3's offer: email 1 offers a call like theirs. */
+const NAMED = /\b(?:for|as)\s+(?!(?:[Yy]ou|[Yy]ours|[Yy]our|[Aa]n?|[Tt]he)\b)[A-Z\[]/;
+const namesBusiness = (body: string) => (body.match(/[^.?!\n]*\?/g) ?? []).some((q) => RECORDING.test(q) && NAMED.test(q));
 const STEPS = ["email1", "email2", "email3"] as const;
 const WRONG: Record<number, RegExp> = { 1: NUMBER, 2: RECORDING, 3: NUMBER };
 
@@ -58,7 +63,7 @@ export function emailOfferHits(step: number, body: string, offers: Offers = DEFA
   if (!mine) return [hit(`offer_step${step}`, `No offer text is saved for email ${step} in Settings > Writing.`)];
   if (!offerIn(body, mine)) out.push(hit(`offer_step${step}`, `Email ${step} offers the text saved in Settings > Writing: "${mine}"`));
   const otherSaved = STEPS.some((k, i) => i !== step - 1 && offers[k] !== mine && offerIn(body, offers[k]));
-  if (otherSaved || (WRONG[step].test(body) && !WRONG[step].test(mine))) out.push(hit(`offer_step${step}_wrong`, `Email ${step} carries another step's offer.`));
+  if (otherSaved || (WRONG[step].test(body) && !WRONG[step].test(mine)) || (step === 1 && namesBusiness(body))) out.push(hit(`offer_step${step}_wrong`, `Email ${step} carries another step's offer.`));
   return out;
 }
 
