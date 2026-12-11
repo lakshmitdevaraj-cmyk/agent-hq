@@ -64,6 +64,26 @@ describe("chunk 4: lead finding in SQL", () => {
     });
   });
 
+  test("one campaign never imports the same Google Maps business twice (same run, then a second run)", async () => {
+    await n.callWrite(async (tx) => {
+      await tx`insert into campaigns (id, blob_key, name, niche, country, created_at, updated_at, data) values ('dup-c', 'dup-c', 'made-up dup', 'plumber', 'US', now(), now(), '{}')`;
+      await tx`insert into campaign_jobs (campaign_id, kind, status, total, done, data) values ('dup-c', 'leads', 'searching', 0, 0, ${tx.json({ apify_run_id: "r1", apify_dataset_id: "d1" })})`;
+      const place = { title: "Dup Made-up Plumbing", placeId: "dup-made-up-place" };
+      const deps = {
+        apifyKey: async () => "made-up", runStatus: async () => ({ status: "SUCCEEDED", defaultDatasetId: "d1", statusMessage: null }),
+        datasetItems: async () => [place, place, { ...place, title: "Dup Made-up Plumbing LLC" }],
+        extractLead: (raw) => ({ name: raw.title, email: null, phone: null, website: null, address: null, category: null, rating: null, reviews_count: null, maps_url: null }),
+      };
+      const count = async () => (await tx`select count(*)::int as n from leads where campaign_id = 'dup-c'`)[0].n;
+      const sync = () => leadgen.runLeadgenAction(tx, "outreach.campaign.sync", { id: "dup-c" }, deps, ctx);
+      await sync();
+      assert.equal(await count(), 1);
+      await tx`update campaign_jobs set status = 'searching' where campaign_id = 'dup-c' and kind = 'leads'`;
+      await sync();
+      assert.equal(await count(), 1);
+    });
+  });
+
   test("F2: run, sync and add_test never touch the campaigns row", async () => {
     await n.callWrite(async (tx) => {
       const [c] = await tx`select id from campaigns where data->'structured_query'->>'location' is not null order by id limit 1`;
