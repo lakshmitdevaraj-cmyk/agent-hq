@@ -6,7 +6,7 @@ export type Offers = { email1: string; email2: string; email3: string; social: s
 
 export const DEFAULT_OFFERS: Offers = {
   email1: "Would you like a 2-minute recording of an AI receptionist answering a call like yours?",
-  email2: "Would you like a number you can call to hear it answer for yourself?",
+  email2: "Would you like a number you can call to hear an AI receptionist answer for yourself?",
   email3: "Would it help if I made a short recording of it answering as [Business]?",
   social: "Want a short recording of it answering a call for [Business]?",
 };

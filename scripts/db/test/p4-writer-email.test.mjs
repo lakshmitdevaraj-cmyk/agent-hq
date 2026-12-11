@@ -29,7 +29,7 @@ const need = () => { if (loadError) throw new Error(`modules did not load: ${loa
 // Drafts that follow the rules (the offers per step are the agreed ones).
 const GOOD = {
   1: { subject: "missed calls", body: "Hi there,\n\nMade-up Plumbing runs service trucks around Katy, so calls ring out while the crew is under a house. A caller who gets voicemail tries the next plumber.\n\nShiftForge AI sets up an AI receptionist that answers those calls and takes the details.\n\nWould you like a 2-minute recording of an AI receptionist answering a call like yours?" },
-  2: { subject: "voicemail", body: "Hi there,\n\nI wrote to you last week about missed calls. When your techs are up in an attic, callers hit voicemail and move on.\n\nWould you like a number you can call to hear it answer for yourself?" },
+  2: { subject: "voicemail", body: "Hi there,\n\nI wrote to you last week about missed calls. When your techs are up in an attic, callers hit voicemail and move on.\n\nWould you like a number you can call to hear an AI receptionist answer for yourself?" },
   3: { subject: "quick demo", body: "Hi there,\n\nI've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the job.\n\nWould it help if I made a short recording of it answering as Made-up Plumbing?" },
   4: { subject: "last note", body: "Hi there,\n\nThis is my last email. Is someone else the right person for new customer calls? A simple no is fine." },
 };
@@ -66,7 +66,7 @@ describe("D1: rules, Gemini client, checks", () => {
     const rules = W.rules.loadRules();
     assert.match(rules, /Writing rules for outreach/);
     const p = W.rules.systemPrompt(rules);
-    assert.ok(p.includes("Would you like a number you can call to hear it answer for yourself?"), "email 2 offer comes from the file");
+    assert.ok(p.includes("Would you like a number you can call to hear an AI receptionist answer for yourself?"), "email 2 offer comes from the file");
     const changed = W.rules.systemPrompt(rules.replace("Would you like a number you can call", "Want a number to call"));
     assert.ok(changed.includes("Want a number to call") && !changed.includes("Would you like a number you can call"));
     assert.match(W.rules.stepRow(rules, 3), /Would it help if I made a short recording/);
@@ -264,12 +264,12 @@ describe("D4: a follow-up must refer back (broken follow-up openers)", () => {
     const ch = await import("../../../netlify/functions/lib/writer/checks.ts");
     const sc = await import("../../../netlify/functions/lib/writer/social.ts");
     assert.deepEqual(ch.referBackHits(2, GOOD[2].body), []);
-    assert.ok(ch.referBackHits(2, "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear it answer for yourself?").length, "email 2 with no look back");
+    assert.ok(ch.referBackHits(2, "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear an AI receptionist answer for yourself?").length, "email 2 with no look back");
     assert.deepEqual(ch.referBackHits(1, "anything"), [], "only email 2 needs it");
     assert.deepEqual(sc.referBackHitsSocial("follow_up", `I wrote to you the other day about missed calls. ${"x"}`), []);
     assert.ok(sc.referBackHitsSocial("follow_up", "Callers hit voicemail all the time. Want a 2-minute recording?").length);
     // through the writer: a first answer without the look back is retried once
-    const g = fakeGemini((i) => (i === 1 ? { subject: "voicemail", body: "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear it answer for yourself?" } : GOOD[2]));
+    const g = fakeGemini((i) => (i === 1 ? { subject: "voicemail", body: "Hi there,\n\nCallers hit voicemail when techs are up in an attic.\n\nWould you like a number you can call to hear an AI receptionist answer for yourself?" } : GOOD[2]));
     const w = await W.write.writeEmail({ kind: "draft", campaign: {}, lead: { name: "Made-up Plumbing" }, framework: "four-step", step: 2, total_steps: 4, previous_steps: [{ step: 1, subject: "a", body_text: "x".repeat(400) }], others: [], drafts_so_far: 0, have: [1, 3, 4] }, { gemini: g, rules: W.rules.loadRules() });
     assert.equal(g.calls.length, 2); assert.equal(w.meta.retried, true);
   });

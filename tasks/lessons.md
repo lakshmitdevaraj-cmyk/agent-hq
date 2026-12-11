@@ -143,3 +143,4 @@
 - 11 Dec (UAT4 B3): rows linked to the campaign page; nothing tested where a click lands. Each list row has one tested link target.
 - 11 Dec (UAT4 B4): greys passed 4.5:1 and were still hard to read. Small grey text aims for 7:1.
 - 11 Dec (UAT4): starting a second `alcance-uat` preview deletes the running one's sign-in key (dev-app removes all temporary keys). Check port 8888 first and reuse the running preview.
+- 11 Dec (email 2 offer): readers often see only the newest email, so "hear it answer" did not say what "it" was. Every email names the receptionist before calling it "it". When a saved wording changes, raise RULES_VERSION or old drafts are never checked again.

@@ -597,3 +597,4 @@ Area tests only, all on the box; the only failure left in the files run is email
 - A5: done (2663d56). Hand-written social messages: v3 checks only (no 40-80 words, no 30-minute call), saved as first / follow-up / last from what was sent. No Gemini prompt changed; places still asking for a call are listed in the report. 101/102 on the box; the one failure (today-sql 'no page' refusal) is old.
 - B3: done (3bf3e39). Rows on Today and Follow-ups open the lead panel on the draft (email step read-only, or social channel card).
 - B4: approved by Lakshmi and committed. Grey tokens --fg2 and --muted, at least 7:1 on page, card and inset; screen test uat4-secondary-text.
+- Email 2 offer names the AI receptionist (writing rules v3.2, rules version 14). Go-live: Lakshmi sets Settings > Writing > email 2 offer to the new line BEFORE opening campaigns. Report: p4-reports/email2-offer-report.md.

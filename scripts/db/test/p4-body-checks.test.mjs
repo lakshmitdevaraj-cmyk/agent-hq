@@ -23,7 +23,7 @@ describe("the free body checks flag every item on the list", () => {
     assert.equal(r.status, "check");
   }));
   test("a follow-up that does not refer back is flagged (email 2)", () => n.callWrite(async (tx) => {
-    const r = await checks.codeCheckDraft(tx, row(2, "Hi there, a new angle on missed calls. Would you like a number you can call to hear it answer for yourself?"));
+    const r = await checks.codeCheckDraft(tx, row(2, "Hi there, a new angle on missed calls. Would you like a number you can call to hear an AI receptionist answer for yourself?"));
     assert.ok(r.hits.some((h) => h.id === "no_look_back"));
   }));
   test("a clean email 1 has none of the new flags", () => n.callWrite(async (tx) => {

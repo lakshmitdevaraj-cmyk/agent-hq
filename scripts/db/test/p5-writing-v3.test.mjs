@@ -9,7 +9,7 @@ const V2 = "I built an assistant for my own website that answers home-service ow
 const V1 = "I built an assistant for my agency's website that answers home-service owners' questions about missed calls and books a discussion call.";
 const BIZ = "Made-up Plumbing";
 const E1 = `Hi there,\n\nYour crews cover the whole town. Calls that land while you are on a job often go to the next company. I help plumbers keep those calls.\n\nWould you like a 2-minute recording of an AI receptionist answering a call like yours?`;
-const E2 = "Hi there,\n\nI wrote to you last week about missed calls.\n\nWould you like a number you can call to hear it answer for yourself?";
+const E2 = "Hi there,\n\nI wrote to you last week about missed calls.\n\nWould you like a number you can call to hear an AI receptionist answer for yourself?";
 const E3 = `Hi there,\n\n${PROOF}\n\nWould it help if I made a short recording of it answering as ${BIZ}?`;
 const E4 = "Hi there,\n\nThis is my last email. Is someone else the right person for new calls? A simple no is fine.";
 const SOCIAL_FOLLOW = `Hi there, I messaged you last week about missed calls. ${PROOF} Want a short recording of it answering a call for ${BIZ}?`;
@@ -38,7 +38,7 @@ describe("defaults", () => {
     assert.equal(inp.proofLine, PROOF);
     assert.equal(inp.offers.email3, "Would it help if I made a short recording of it answering as [Business]?");
     assert.equal(inp.offers.social, "Want a short recording of it answering a call for [Business]?");
-    assert.equal(inp.offers.email2, "Would you like a number you can call to hear it answer for yourself?");
+    assert.equal(inp.offers.email2, "Would you like a number you can call to hear an AI receptionist answer for yourself?");
     assert.equal(inp.offers.email1, "Would you like a 2-minute recording of an AI receptionist answering a call like yours?");
   });
   test("a saved proof line that is only an old default counts as unsaved; her own words are kept", () => {
@@ -101,7 +101,8 @@ describe("the writers use Settings", () => {
   });
   test("docs/writing-rules.md is v3 and carries the same texts", () => {
     const rules = readFileSync("docs/writing-rules.md", "utf8");
-    assert.match(rules, /v3\.1, 10 Dec/);
+    assert.match(rules, /v3\.2, 11 Dec/);
+    assert.ok(rules.includes("Would you like a number you can call to hear an AI receptionist answer for yourself?"));
     assert.ok(rules.includes(PROOF));
     assert.ok(rules.includes("Want a short recording of it answering a call for [Business]?"));
     assert.ok(!rules.includes("my own website"));

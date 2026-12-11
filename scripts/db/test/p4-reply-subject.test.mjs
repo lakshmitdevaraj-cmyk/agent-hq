@@ -19,7 +19,7 @@ const need = () => { if (loadError) throw new Error(`modules did not load: ${loa
 
 const BODY = {
   1: "Hi there,\n\nMade-up Plumbing runs service trucks around Katy, so calls ring out while the crew is under a house. A caller who gets voicemail tries the next plumber.\n\nShiftForge AI sets up an AI receptionist that answers every call.\n\nWould you like a 2-minute recording of an AI receptionist answering a call like yours?",
-  2: "Hi there,\n\nI wrote to you last week about missed calls. When your techs are up in an attic, callers hit voicemail and move on.\n\nWould you like a number you can call to hear it answer for yourself?",
+  2: "Hi there,\n\nI wrote to you last week about missed calls. When your techs are up in an attic, callers hit voicemail and move on.\n\nWould you like a number you can call to hear an AI receptionist answer for yourself?",
   3: "Hi there,\n\nI built an assistant for my own website that answers home-service owners' questions about missed calls and books a discussion call.\n\nWould it help if I made a short recording of it answering as Made-up Plumbing?",
   4: "Hi there,\n\nThis is my last email. Is someone else the right person for new customer calls? A simple no is fine.",
 };
