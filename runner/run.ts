@@ -6,6 +6,7 @@
 import { claim, ensureDailyCleanup, fail, finish, pause, progress, touch, type Runner } from "../netlify/functions/lib/sql/runnerjobs.ts";
 import type { Q } from "../netlify/functions/lib/sql/leads.ts";
 import { logEvent, stdout, type Out } from "./log.ts";
+import { loadServiceKeys } from "./keys.ts";
 
 type Row = Record<string, unknown>;
 
@@ -82,8 +83,9 @@ export async function runUntilEmpty(q: Q, o: RunOpts): Promise<{ ran: number }> 
   return drain(q, { ...o, maxJobs: Infinity, maxMs: Infinity });
 }
 
-/** Everything a runner start does: queue the daily screenshot cleanup if due, take the jobs. */
+/** Everything a runner start does: queue the daily screenshot cleanup if due, fill in missing keys, take the jobs. */
 export async function startRun(q: Q, o: DrainOpts & { untilEmpty?: boolean; env?: Record<string, string | undefined> }): Promise<{ ran: number }> {
   await ensureDailyCleanup(q).catch(() => false); // at most once a day, by whichever runner starts (no timer)
+  await loadServiceKeys(q, o.env ?? process.env);
   return o.untilEmpty ? runUntilEmpty(q, o) : drain(q, o);
 }

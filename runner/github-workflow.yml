@@ -26,8 +26,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: take one job
+      - name: take the queued jobs
         run: node runner/main.mjs --by github
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          # part C adds: GEMINI_API_KEY and APIFY_TOKEN (never ALCANCE_MASTER_KEY)
+          # No Apify or Gemini secrets here: the runner reads the keys saved in the app's Settings from the database
+          # (runner/keys.ts). Never ALCANCE_MASTER_KEY. It takes queued jobs for 20 minutes at most, then finishes the one it is on.
