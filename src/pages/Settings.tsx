@@ -3,6 +3,7 @@ import { Check, Loader2, RefreshCw, Trash2, Key, Sparkles, AlertCircle, External
 import GlassCard from "@/components/GlassCard";
 import OnboardingWizard from "@/components/OnboardingWizard";
 import { call } from "@/lib/api";
+import { testPassedText } from "@/lib/connections";
 
 type ServiceKey = "gemini" | "apify" | "agentmail";
 type Role = "draft" | "review" | "helper";
@@ -564,6 +565,7 @@ export function ServiceKeys() {
           const svc = status?.[s];
           const configured = !!svc?.configured;
           const lastTestOk = svc?.last_test?.ok;
+          const passed = configured ? testPassedText(svc?.last_test) : null;
 
           return (
             <GlassCard key={s} className={`bg-gradient-to-br ${meta.accent}`}>
@@ -606,6 +608,7 @@ export function ServiceKeys() {
                       Get a free key from {meta.urlLabel} <ExternalLink size={11} />
                     </a>
                   )}
+                  {passed && <p className="text-xs text-fg2 mt-1">{passed}</p>}
                   {configured && svc?.last_test?.message && lastTestOk === false && (
                     <p className="text-xs text-red-300 mt-1">{svc.last_test.message}</p>
                   )}

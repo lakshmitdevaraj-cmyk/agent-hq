@@ -1,10 +1,12 @@
-// P4 part A: the runner loop. Takes ONE job, runs its handler, writes the result back and stops (`runOnce`), or keeps taking
-// jobs until none are left (`runUntilEmpty`, the Mac command). The same code runs on InstaBox, GitHub Actions and the Mac.
+// P4 part A: the runner loop. `runOnce` takes one job, runs its handler and writes the result back. `drain` keeps taking
+// jobs until none are left or a cap is reached (every runner start); `runUntilEmpty` has no cap (the Mac command).
+// The same code runs on InstaBox, GitHub Actions and the Mac.
 // It prints through `logEvent` only (ids, kinds, counts, timings, codes). Handlers may only throw: an Error's message is
 // NEVER printed or stored, only its short `code` (or "handler_failed").
-import { claim, fail, finish, pause, progress, touch, type Runner } from "../netlify/functions/lib/sql/runnerjobs.ts";
+import { claim, ensureDailyCleanup, fail, finish, pause, progress, touch, type Runner } from "../netlify/functions/lib/sql/runnerjobs.ts";
 import type { Q } from "../netlify/functions/lib/sql/leads.ts";
 import { logEvent, stdout, type Out } from "./log.ts";
+import { loadServiceKeys } from "./keys.ts";
 
 type Row = Record<string, unknown>;
 
@@ -61,9 +63,29 @@ export async function runOnce(q: Q, o: RunOpts): Promise<{ ran: boolean; status?
   }
 }
 
-export async function runUntilEmpty(q: Q, o: RunOpts): Promise<{ ran: number }> {
+/** A runner start takes at most this many jobs, and starts no new one after this long. With the longest single job (a browser
+ *  check waits 60 minutes at most) that stays inside InstaBox's 120 minutes and the GitHub job's 120-minute timeout. */
+export const MAX_JOBS = 25;
+export const MAX_RUN_MS = 20 * 60_000;
+
+export type DrainOpts = RunOpts & { maxJobs?: number; maxMs?: number; /** Tests only. */ now?: () => number };
+
+/** Takes queued jobs one after another (each under the row lock), including ones queued while it runs. */
+export async function drain(q: Q, o: DrainOpts): Promise<{ ran: number }> {
+  const now = o.now ?? Date.now, maxJobs = o.maxJobs ?? MAX_JOBS, maxMs = o.maxMs ?? MAX_RUN_MS, t0 = now();
   let ran = 0;
-  for (;;) { const r = await runOnce(q, o); if (!r.ran) break; ran++; }
+  while (ran < maxJobs && now() - t0 < maxMs) { const r = await runOnce(q, o); if (!r.ran) break; ran++; }
   logEvent(o.out ?? stdout, "finished", { ran });
   return { ran };
+}
+
+export async function runUntilEmpty(q: Q, o: RunOpts): Promise<{ ran: number }> {
+  return drain(q, { ...o, maxJobs: Infinity, maxMs: Infinity });
+}
+
+/** Everything a runner start does: queue the daily screenshot cleanup if due, fill in missing keys, take the jobs. */
+export async function startRun(q: Q, o: DrainOpts & { untilEmpty?: boolean; env?: Record<string, string | undefined> }): Promise<{ ran: number }> {
+  await ensureDailyCleanup(q).catch(() => false); // at most once a day, by whichever runner starts (no timer)
+  await loadServiceKeys(q, o.env ?? process.env);
+  return o.untilEmpty ? runUntilEmpty(q, o) : drain(q, o);
 }

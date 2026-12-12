@@ -36,6 +36,7 @@
       "scripts/db/test/leadgen-equiv.test.mjs",
       "scripts/db/test/links-sql.test.mjs",
       "scripts/db/test/messagechecks.test.mjs",
+      "scripts/db/test/p7-runner-drain.test.mjs",
       "scripts/db/test/replies-sql.test.mjs",
       "scripts/db/test/runj-analytics-sql.test.mjs",
       "scripts/db/test/runj-bounce-sql.test.mjs",
