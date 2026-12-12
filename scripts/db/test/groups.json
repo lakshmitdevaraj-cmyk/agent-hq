@@ -1,0 +1,60 @@
+{
+  "why": "serial = files that COMMIT rows on dev (real-handler tests with their own cleanup): they run one after another, after the parallel group has finished, so nobody counts shared rows while they are in flight. Every other file only uses rolled-back transactions and runs side by side. Run K, 5 Dec 2026. lanes = rolled-back files that write the hot shared rows (settings, follow-ups marker): each lane runs its files one after another, the lanes and the free files run at the same time. tracker-sql and runi-fixes empty the data tables inside their rolled-back transaction (data budget), so they run alone in the last phase: their row locks deadlocked with the other files in run 1.",
+  "serial": [
+    "scripts/db/test/access-sql.test.mjs",
+    "scripts/db/test/backend-switch.test.mjs",
+    "scripts/db/test/clicks-sql.test.mjs",
+    "scripts/db/test/data-sql.test.mjs",
+    "scripts/db/test/forms-sql.test.mjs",
+    "scripts/db/test/p4-change-number.test.mjs",
+    "scripts/db/test/p4-changes-action.test.mjs",
+    "scripts/db/test/p4-runner-actions.test.mjs",
+    "scripts/db/test/p4-runner-core.test.mjs",
+    "scripts/db/test/p4-runner-race.test.mjs",
+    "scripts/db/test/p6-uat4-forms.test.mjs",
+    "scripts/db/test/p6-uat4-row-links.test.mjs",
+    "scripts/db/test/p6-uat4-social-order.test.mjs",
+    "scripts/db/test/p6-uat4-social-write.test.mjs",
+    "scripts/db/test/prompt-names.test.mjs",
+    "scripts/db/test/removals.test.mjs",
+    "scripts/db/test/replies-equiv.test.mjs",
+    "scripts/db/test/runi-fixes.test.mjs",
+    "scripts/db/test/seed-perf.test.mjs",
+    "scripts/db/test/social-sql.test.mjs",
+    "scripts/db/test/tracker-sql.test.mjs"
+  ],
+  "lanes": {
+    "settings": [
+      "scripts/db/test/alcance-client.test.mjs",
+      "scripts/db/test/connector-approvals.test.mjs",
+      "scripts/db/test/connector-oauth.test.mjs",
+      "scripts/db/test/connector-tools.test.mjs",
+      "scripts/db/test/emails-equiv.test.mjs",
+      "scripts/db/test/emails-sql.test.mjs",
+      "scripts/db/test/followups-refresh.test.mjs",
+      "scripts/db/test/followups-sql.test.mjs",
+      "scripts/db/test/leadgen-equiv.test.mjs",
+      "scripts/db/test/links-sql.test.mjs",
+      "scripts/db/test/messagechecks.test.mjs",
+      "scripts/db/test/replies-sql.test.mjs",
+      "scripts/db/test/runj-analytics-sql.test.mjs",
+      "scripts/db/test/runj-bounce-sql.test.mjs",
+      "scripts/db/test/runj-followups-speed.test.mjs",
+      "scripts/db/test/runj-inbox-sql.test.mjs",
+      "scripts/db/test/runk-followups-refresh.test.mjs",
+      "scripts/db/test/runk-lostkey.test.mjs",
+      "scripts/db/test/runk-settings-sql.test.mjs",
+      "scripts/db/test/send-sql.test.mjs",
+      "scripts/db/test/settings-sql.test.mjs",
+      "scripts/db/test/webhooks-sql.test.mjs"
+    ],
+    "followups": [
+      "scripts/db/test/campaigns-equiv.test.mjs",
+      "scripts/db/test/social-equiv.test.mjs"
+    ]
+  },
+  "laneConcurrency": {
+    "settings": 4,
+    "followups": 1
+  }
+}

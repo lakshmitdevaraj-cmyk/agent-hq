@@ -2,7 +2,7 @@
  * Social messages (batch 8): Facebook, Instagram and LinkedIn first messages that the user copies and sends by hand.
  * Pure helpers only (channels, limits, checks). The app never opens or posts on these sites.
  */
-import { checkSocialBody, wordCount } from "./angle";
+import { checkSocialBody } from "./angle";
 import { leadGenDecision } from "./leadgen";
 import { leadSkipReason, isGovEduEmail } from "./outreach";
 
@@ -115,26 +115,28 @@ export type SocialCheckCtx = { type?: SocialType; phoneOnlyOk?: boolean; callsOn
 const EMAIL_MENTION = /\b(?:my|our|the|an?|your) (?:short |quick |earlier |recent )?e-?mail\b|\be-?mail(?:ed)? (?:you|me|last|earlier|yesterday)|\bsent (?:you )?(?:an? |a short |a quick )?e-?mail\b|\bemailed (?:you|your|the)\b/i;
 const FOLLOW_UP_WORDS = /\b(?:following up|follow(?:ing)?[- ]up|just checking in|checking in|circling back|touching base|bumping this|bump)\b/i;
 
-/** Free code checks for one channel's texts. Empty list = passed. */
+/**
+ * Free code checks for one channel's texts. Empty list = passed. Lengths and what may be asked are the writing rules' (messagerules
+ * checkStep and offers socialOfferHits, run beside this one): there is no word range and no call to ask for here (UAT 4).
+ */
 export function precheckSocial(channel: SocialChannel, parts: Record<string, string>, ctx: SocialCheckCtx): string[] {
   const fails: string[] = [];
   const type: SocialType = ctx.type ?? "first";
-  for (const spec of partsFor(channel, type)) {
+  // A follow-up or last message written by hand is one part with that step's key, whatever the record's type.
+  const later = SEQUENCE_SPECS[channel].filter((s) => (s.key === "follow_up" || s.key === "last") && s.key in parts);
+  for (const spec of later.length && type !== "sequence" ? later : partsFor(channel, type)) {
+    const hello = spec.key === "note"; // the connection note: hello only
     const text = (parts[spec.key] ?? "").trim();
     const tag = `${SOCIAL_SPECS[channel].label} ${spec.label.toLowerCase()}`;
     if (!text) { fails.push(`${tag} is empty`); continue; }
     if (spec.maxChars && text.length > spec.maxChars) fails.push(`${tag} has ${text.length} characters (the limit is ${spec.maxChars}; never cut it off, write it shorter)`);
-    const w = wordCount(text);
-    if (spec.minWords && w < spec.minWords) fails.push(`${tag} has ${w} words (must be ${spec.minWords}-${spec.maxWords})`);
-    if (spec.maxWords && w > spec.maxWords) fails.push(`${tag} has ${w} words (must be ${spec.minWords}-${spec.maxWords})`);
-    if (spec.needsCall && !/30-minute free call/i.test(text)) fails.push(`${tag} does not ask for a "30-minute free call"`);
     // The connection note goes out BEFORE they accept, so it cannot thank them for accepting or talk as if they are connected.
     if (spec.key === "note" && /\b(?:thanks?|thank you)\b[^.!?]{0,20}\b(?:accept\w*|connect\w*|adding|add(?:ed)? me)\b|\bglad (?:we['’]re|we are|to be) connected\b|\bnow that we['’]re connected\b|\bgreat to (?:be )?connect(?:ed)?\b/i.test(text)) fails.push(`${tag} thanks them for accepting or talks as if they are already connected, but it is sent before they accept: only say hello and why you are connecting`);
-    if (!spec.needsCall && /30[- ]minute|free call|\bcall\b/i.test(text)) fails.push(`${tag} must only say hello, with no pitch or call to action`);
+    if (hello && /30[- ]minute|free call|\bcall\b/i.test(text)) fails.push(`${tag} must only say hello, with no pitch or call to action`);
     // The last line must not be a signature ("Best," / "Thanks," / "Lakshmi").
     const last = text.split(/\n/).map((l) => l.trim()).filter(Boolean).pop() ?? "";
     if (/^(?:best|regards|kind regards|thanks|thank you|cheers|sincerely|warmly)\b[,!.]?\s*(?:lakshmi.*)?$/i.test(last) || /^[-–—~]?\s*lakshmi(?: devaraj)?[,.]?$/i.test(last)) fails.push(`${tag} ends with a signature`);
-    if (spec.needsCall) {
+    if (!hello) {
       // A standalone first message must not mention an email (the owner may never have seen it); "Follow-up (mention my email)" must.
       if (type === "first" && EMAIL_MENTION.test(text)) fails.push(`${tag} mentions an email, but this is a standalone first message and the owner may never have seen it: leave the email out`);
       if (type === "follow_up_email" && !/e-?mail/i.test(text)) fails.push(`${tag} must refer to the email you sent, naturally (for example "I sent a short email to your office last week")`);

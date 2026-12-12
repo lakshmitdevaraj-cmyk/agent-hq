@@ -25,13 +25,45 @@
   status = 200
 
 [[redirects]]
-  from = "/p/*"
-  to = "/.netlify/functions/page-serve/:splat"
+  from = "/t/*"
+  to = "/.netlify/functions/track-click/:splat"
+  status = 200
+
+# P2b (C3): the hosted connector. Each goes to its function with the original path kept after the function's name
+# (lib/connector/http.ts reads either form). They must stay above the /* catch-all.
+[[redirects]]
+  from = "/mcp"
+  to = "/.netlify/functions/mcp"
   status = 200
 
 [[redirects]]
-  from = "/t/*"
-  to = "/.netlify/functions/track-click/:splat"
+  from = "/.well-known/oauth-protected-resource"
+  to = "/.netlify/functions/oauth/.well-known/oauth-protected-resource"
+  status = 200
+
+[[redirects]]
+  from = "/.well-known/oauth-protected-resource/*"
+  to = "/.netlify/functions/oauth/.well-known/oauth-protected-resource/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server"
+  to = "/.netlify/functions/oauth/.well-known/oauth-authorization-server"
+  status = 200
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server/*"
+  to = "/.netlify/functions/oauth/.well-known/oauth-authorization-server/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/oauth/*"
+  to = "/.netlify/functions/oauth/oauth/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/approve/*"
+  to = "/.netlify/functions/approve/approve/:splat"
   status = 200
 
 [[redirects]]

@@ -6,3 +6,5 @@ dist
 .DS_Store
 *.log
 *.tsbuildinfo
+.claude/settings.local.json
+.env.live

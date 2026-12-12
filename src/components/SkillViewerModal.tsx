@@ -30,7 +30,7 @@ export default function SkillViewerModal({ open, onClose, title, description, sk
         <div className="flex items-center gap-3">
           <button
             onClick={() => void copy()}
-            className={`flex items-center gap-2 px-5 py-3 rounded-xl font-display font-black tracking-widest text-sm uppercase transition ${
+            className={`flex items-center gap-2 px-5 py-3 rounded-xl font-display font-black text-sm transition ${
               copied
                 ? "bg-success text-on-solid"
                 : "bg-primary text-on-solid hover:bg-primary/90"
@@ -53,7 +53,7 @@ export default function SkillViewerModal({ open, onClose, title, description, sk
 
         <div className="flex items-center gap-2 text-xs text-muted font-medium">
           <Sparkles size={13} className="text-accent" strokeWidth={2.3} />
-          Works with OpenClaw, Claude Code, Hermes, Minimax, Gemini, ChatGPT, or any agent runtime.
+          Works with Claude and most other assistants.
         </div>
       </div>
     </Modal>

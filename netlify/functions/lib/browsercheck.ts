@@ -29,12 +29,18 @@ export const BROWSER_PAGE_FUNCTION = `async function pageFunction(context) {
   await page.waitForTimeout(6000);
   const html = await page.content();
   if (ud.home) {
-    // Homepage only: one 1280x800 JPEG, quality stepped down until it is about 150 KB.
+    // Homepage only: one JPEG of at most 60 KB. Shrunk in steps: 1280 wide at falling quality first, then smaller sizes (1024, 800, 640 wide),
+    // each at falling quality, until it fits. Only if even the smallest step is over 60 KB does the picture stay over the limit (the runner records "too big").
     try {
-      for (const q of [72, 55, 40, 30]) {
-        const buf = await page.screenshot({ type: "jpeg", quality: q });
-        shot = buf.toString("base64");
-        if (buf.length <= 150000) break;
+      let done = false;
+      for (const [w, h] of [[1280, 800], [1024, 640], [800, 500], [640, 400]]) {
+        if (w !== 1280) { try { await page.setViewportSize({ width: w, height: h }); } catch (e) {} }
+        for (const q of [60, 45, 32, 22, 14]) {
+          const buf = await page.screenshot({ type: "jpeg", quality: q });
+          shot = buf.toString("base64");
+          if (buf.length <= 61440) { done = true; break; }
+        }
+        if (done) break;
       }
     } catch (e) { shot = null; shotError = String((e && e.message) || e).slice(0, 160); }
   }

@@ -1,0 +1,33 @@
+# The GitHub Actions backup runner. P4 proof: this file lives in the test repo lakshmitdevaraj-cmyk/runner-check as
+# .github/workflows/runner.yml (GitHub can only dispatch a workflow that is on the default branch). At the switch (P5) the same file
+# becomes agent-hq/.github/workflows/runner.yml with a new token for agent-hq. Logs of a public repository are public: the runner
+# prints only job ids, kinds, counts, timings and error codes (runner/log.ts, tested).
+name: runner
+on:
+  workflow_dispatch:
+    inputs:
+      by:
+        description: who asked (always github)
+        required: false
+        default: github
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lakshmitdevaraj-cmyk/agent-hq
+          ref: rebuild/p3-screens          # P5: remove this line (the default branch is then the right one)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: take one job
+        run: node runner/main.mjs --by github
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # part C adds: GEMINI_API_KEY and APIFY_TOKEN (never ALCANCE_MASTER_KEY)

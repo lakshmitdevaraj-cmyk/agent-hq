@@ -1,38 +1,33 @@
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Copy, ExternalLink, Inbox, RefreshCw } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import { call } from "@/lib/api";
+import { SearchBox, Button } from "@/components/ui";
 import { copyToClipboard, timeAgo } from "@/lib/utils";
 import type { FormConfig, FormSubmission } from "@/lib/types";
 
+const PAGE = 25;
+
 export default function FormSubmissions() {
   const { slug } = useParams();
-  const [form, setForm] = useState<FormConfig | null>(null);
-  const [submissions, setSubmissions] = useState<FormSubmission[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  usePolling(() => { if (slug) void refresh(); }, 30000, [slug]);
-
-  async function refresh() {
-    if (!slug) return;
-    try {
-      const [forms, subs] = await Promise.all([
-        call<FormConfig[]>("form.list"),
-        call<FormSubmission[]>("form.submissions", { slug }),
-      ]);
-      const found = forms.find((f) => f.slug === slug);
-      setForm(found ?? null);
-      setSubmissions(subs);
-      setLoaded(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
-      setLoaded(true);
-    }
-  }
+  const [q, setQ] = useState(""); // run K: search what people wrote, and page the list
+  const [page, setPage] = useState(0);
+  type Answer = { form: FormConfig | null; rows: FormSubmission[]; total: number };
+  const live = useLive<Answer>(`form:${slug}:${q.trim()}:${page}`, async () => {
+    const [forms, subs] = await Promise.all([
+      call<FormConfig[]>("form.list"),
+      call<{ rows: FormSubmission[]; total: number }>("form.submissions", { slug, search: q.trim() || undefined, limit: PAGE, offset: page * PAGE, with_total: true }),
+    ]);
+    return { form: forms.find((f) => f.slug === slug) ?? null, rows: subs.rows, total: subs.total };
+  });
+  const form = live.data?.form ?? null;
+  const submissions = live.data?.rows ?? [];
+  const total = live.data?.total ?? 0;
+  const loaded = !live.loading;
+  const error = live.error;
 
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
   const publicUrl = slug ? `${baseUrl}/form/${slug}` : "";
@@ -71,7 +66,7 @@ export default function FormSubmissions() {
             href={publicUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold tracking-wide"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
           >
             <ExternalLink size={15} /> Open Form
           </a>
@@ -93,12 +88,19 @@ export default function FormSubmissions() {
           </button>
         </div>
         <div className="shrink-0 flex flex-col items-end">
-          <div className="stat-num text-3xl">{submissions.length}</div>
+          <div className="stat-num text-3xl">{total}</div>
           <div className="text-label text-fg2 font-medium">
-            submission{submissions.length === 1 ? "" : "s"}
+            submission{total === 1 ? "" : "s"}
           </div>
         </div>
       </GlassCard>
+
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <SearchBox value={q} onSearch={(v) => { setQ(v); setPage(0); }} placeholder="Search what people wrote" aria-label="Search submissions" />
+        <span className="text-xs text-muted">{total === 0 ? "" : `${page * PAGE + 1}–${Math.min(total, page * PAGE + PAGE)} of ${total}`}</span>
+        <Button variant="quiet" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+        <Button variant="quiet" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>Next</Button>
+      </div>
 
       {/* Submissions table */}
       {error && (
@@ -107,7 +109,9 @@ export default function FormSubmissions() {
         </GlassCard>
       )}
 
-      {loaded && submissions.length === 0 ? (
+      {loaded && submissions.length === 0 && (q.trim() || page > 0) ? (
+        <GlassCard className="py-10 text-center text-sm text-fg2">Nothing matches that search.</GlassCard>
+      ) : loaded && submissions.length === 0 ? (
         <GlassCard className="text-center py-16">
           <Inbox size={48} className="text-muted mx-auto mb-4" strokeWidth={1.5} />
           <div className="font-display text-xl text-fg font-bold mb-2">No submissions yet</div>
@@ -129,7 +133,7 @@ export default function FormSubmissions() {
 function BackLink() {
   return (
     <Link
-      to="/forms"
+      to="/settings/forms"
       className="inline-flex items-center gap-1.5 text-xs text-fg2 hover:text-primary mb-6 font-display font-medium transition"
     >
       <ArrowLeft size={14} strokeWidth={2.5} /> All Forms

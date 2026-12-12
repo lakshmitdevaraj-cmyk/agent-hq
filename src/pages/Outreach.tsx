@@ -1,5 +1,5 @@
 import { mergeRecent, noteDeleted } from "@/lib/recent";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Plus,
@@ -8,22 +8,21 @@ import {
   MapPin,
   Trash2,
   AlertCircle,
-  Mail,
-  MousePointerClick,
-  MessageSquare,
-  Users,
   Sparkles,
+  Archive,
+  ArchiveRestore,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import OutreachWizard from "@/components/OutreachWizard";
 import OnboardingWizard from "@/components/OnboardingWizard";
 import WebhookSetupCard from "@/components/WebhookSetupCard";
-import SkillViewerModal from "@/components/SkillViewerModal";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { call, resumeDueJobs } from "@/lib/api";
+import { Button, SearchBox, Select, StatusChip, makeLatest } from "@/components/ui";
+import { OUTREACH_FILTERS, OUTREACH_SORTS, outreachParams, outreachTiles, missingKeyText, type OutreachStatsIn } from "@/lib/today";
 import { timeAgo } from "@/lib/utils";
-import outreachSkillMd from "../../skills/mission-control-outreach.md?raw";
+import { useLive } from "@/lib/useLive";
 
 type Campaign = {
   id: string;
@@ -42,6 +41,7 @@ type Campaign = {
   emails_replied: number;
   created_at: string;
   updated_at: string;
+  archived_at?: string;
 };
 
 type ConfigStatus = Record<string, { configured: boolean }>;
@@ -55,21 +55,54 @@ const STATUS_COLORS: Record<Campaign["status"], string> = {
   failed: "tag-bad",
 };
 
+let lastResumeCheck = 0;
+
 export default function Outreach() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [skillOpen, setSkillOpen] = useState(false);
+  const [stats, setStats] = useState<OutreachStatsIn | null>(null);
   const [config, setConfig] = useState<ConfigStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [note, setNote] = useState<string | null>(null);
+  const latest = useRef(makeLatest()).current;
+  const view = useRef({ q, filter, sort });
+  view.current = { q, filter, sort };
 
-  // Jobs paused on Gemini's daily limit continue by themselves once the reset time has passed (checked when the dashboard opens).
-  useEffect(() => { void resumeDueJobs().catch(() => undefined); }, []);
-
+  // Jobs paused on Gemini's daily limit continue by themselves once the reset time has passed (checked when the dashboard opens,
+  // at most once every 5 minutes, so moving between pages does not make a call each time).
   useEffect(() => {
-    void refresh();
+    if (Date.now() - lastResumeCheck < 300_000) return;
+    lastResumeCheck = Date.now();
+    void resumeDueJobs().catch(() => undefined);
   }, []);
+
+  // One load for the whole page (campaign list, the eight tiles, the key banner), kept in memory for the next visit.
+  // A search or filter is a different key, so it loads its own list.
+  type Bundle = { list: Campaign[]; stats: OutreachStatsIn | null; config: ConfigStatus | null; configErr: string | null; plain: boolean };
+  const live = useLive<Bundle>(`outreach:${JSON.stringify({ q, filter, sort })}`, async () => {
+    const v = view.current;
+    const [list, stats, config] = await Promise.all([
+      call<Campaign[]>("outreach.campaign.list", outreachParams(v)),
+      call<OutreachStatsIn>("outreach.stats").catch(() => null), // a failure just leaves the tiles out
+      call<ConfigStatus>("config.status").then((c) => ({ c, e: null as string | null })).catch((e) => ({ c: null, e: e instanceof Error ? e.message : "Failed to load" })),
+    ]);
+    return { list, stats, config: config.c, configErr: config.e, plain: !v.q.trim() && !v.filter && v.sort === "newest" };
+  });
+  useEffect(() => {
+    const d = live.data;
+    if (!d) return;
+    setCampaigns(d.plain ? mergeRecent("campaign", d.list) : d.list);
+    setStats(d.stats);
+    setConfig(d.config);
+    setErr(d.configErr);
+    setLoaded(true);
+  }, [live.data]);
+  useEffect(() => { if (live.error) { setErr(live.error); setLoaded(true); } }, [live.error]);
 
   // Auto-pop onboarding once per browser if any outreach-relevant key is missing.
   // Mirrors the pattern Voice page uses: the feature that needs the key
@@ -84,22 +117,30 @@ export default function Outreach() {
   function closeOnboarding() {
     localStorage.setItem("agent_hq_outreach_onboarding_dismissed", "1");
     setOnboardingOpen(false);
-    void refresh();
+    void loadConfig();
+    void loadList();
   }
 
-  async function refresh() {
+  // After her own action the page reloads its one bundle (the list, the tiles and the key banner come together).
+  const loadList = live.reload;
+  const loadStats = async () => undefined;
+  const loadConfig = async () => undefined;
+
+  async function setArchived(c: Campaign, archive: boolean) {
     try {
-      const [list, cfg] = await Promise.all([
-        call<Campaign[]>("outreach.campaign.list"),
-        call<ConfigStatus>("config.status"),
-      ]);
-      setCampaigns(mergeRecent("campaign", list));
-      setConfig(cfg);
+      await call(archive ? "outreach.campaign.archive" : "outreach.campaign.unarchive", { id: c.id });
+      setNote(archive ? "Archived. Find it under the Archived filter" : "Unarchived.");
+      await loadList();
+      void loadStats();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setLoaded(true);
+      setNote(e instanceof Error ? e.message : archive ? "Archive failed" : "Unarchive failed");
     }
+  }
+
+  function clearView() {
+    setQ("");
+    setFilter("");
+    setSort("newest");
   }
 
   async function removeCampaign(id: string, name: string) {
@@ -108,6 +149,7 @@ export default function Outreach() {
       await call("outreach.campaign.delete", { id });
       noteDeleted("campaign", id);
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
+      void loadStats();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Delete failed");
     }
@@ -118,36 +160,21 @@ export default function Outreach() {
   if (config && !config.apify?.configured) missingKeys.push("Apify");
   if (config && !config.agentmail?.configured) missingKeys.push("AgentMail");
 
-  const empty = loaded && campaigns.length === 0;
+  const narrowed = q.trim() !== "" || filter !== "";
+  const empty = loaded && campaigns.length === 0 && !narrowed;
+  const noMatch = loaded && campaigns.length === 0 && narrowed;
 
-  // Aggregate "flywheel" counters across all campaigns.
-  const totals = campaigns.reduce(
-    (acc, c) => {
-      acc.leads += c.leads_imported ?? 0;
-      acc.emails += c.emails_sent ?? 0;
-      acc.clicks += c.emails_clicked ?? 0;
-      acc.replies += c.emails_replied ?? 0;
-      return acc;
-    },
-    { leads: 0, emails: 0, clicks: 0, replies: 0 },
-  );
+  const keyText = missingKeyText(missingKeys);
 
   return (
     <>
       <PageHeader
         title="Outreach"
-        subtitle="Describe your ICP in one sentence. Your agent finds real businesses, drafts personalised emails, sends from its own inbox, and routes replies back to your kanban."
         right={
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setSkillOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-accent/25 to-primary/25 border border-accent/50 text-fg hover:border-accent/80 transition font-bold tracking-wide"
-            >
-              <Sparkles size={16} strokeWidth={2.5} /> Teach Your Agent
-            </button>
-            <button
               onClick={() => setWizardOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold tracking-wide"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary hover:bg-primary/30 transition font-bold "
             >
               <Plus size={16} /> New campaign
             </button>
@@ -155,24 +182,15 @@ export default function Outreach() {
         }
       />
 
-      {/* Missing-keys nudge */}
-      {loaded && missingKeys.length > 0 && (
-        <GlassCard className="mb-5 bg-gradient-to-br from-accent/[0.08] to-primary/[0.08] border-accent/30">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-accent/20 border border-accent/40 flex items-center justify-center shrink-0">
-              <AlertCircle size={18} className="text-accent" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-fg font-semibold mb-0.5">
-                Connect {missingKeys.join(" + ")} to unlock the full flywheel
-              </p>
-              <p className="text-xs text-fg2">
-                Gemini powers the preview. Apify scrapes leads. AgentMail sends &amp; tracks. All free tier.
-              </p>
-            </div>
+      {/* Missing-keys banner: only when a key is really missing, and it says which one */}
+      {config && keyText && (
+        <GlassCard className="mb-5 border-amber-500/40">
+          <div className="flex flex-wrap items-center gap-4">
+            <AlertCircle size={18} className="shrink-0 text-amber-300" />
+            <p className="min-w-0 flex-1 text-sm font-semibold text-fg">{keyText}</p>
             <Link
               to="/settings"
-              className="shrink-0 px-4 py-2 rounded-lg bg-primary/25 hover:bg-primary/35 border border-primary/50 text-primary text-xs font-bold tracking-wide transition"
+              className="shrink-0 px-4 py-2 rounded-lg bg-primary/25 hover:bg-primary/35 border border-primary/50 text-primary text-xs font-bold transition"
             >
               Open Settings →
             </Link>
@@ -192,14 +210,59 @@ export default function Outreach() {
       {/* Webhook setup — shows only if keys are all set and webhook isn't live yet */}
       {loaded && missingKeys.length === 0 && <WebhookSetupCard />}
 
-      {/* Flywheel stats */}
-      {loaded && campaigns.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-          <StatCard icon={<Users size={18} />} label="Leads" value={totals.leads} tint="primary" />
-          <StatCard icon={<Mail size={18} />} label="Emails sent" value={totals.emails} tint="purple" />
-          <StatCard icon={<MousePointerClick size={18} />} label="Clicks" value={totals.clicks} tint="accent" />
-          <StatCard icon={<MessageSquare size={18} />} label="Replies" value={totals.replies} tint="green" />
+      {/* Eight tiles, two rows of four. Counts come from one read-only call (outreach.stats). */}
+      {stats && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+          {outreachTiles(stats).map((t) => (
+            <StatCard key={t.name} label={t.name} value={t.value} small={t.small} />
+          ))}
         </div>
+      )}
+
+      {/* Search, quick filters, sort */}
+      {(loaded && (campaigns.length > 0 || narrowed)) && (
+        <div className="mb-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] gap-3">
+            <SearchBox
+              value={q}
+              onSearch={setQ}
+              placeholder="Search by name, niche or area"
+              aria-label="Search campaigns"
+            />
+            <Select
+              aria-label="Sort campaigns"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              options={OUTREACH_SORTS.map((o) => ({ value: o.id, label: o.label }))}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick filters">
+            {OUTREACH_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                aria-pressed={filter === f.id}
+                className={`h-8 px-3 rounded-full border text-label transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+                  filter === f.id ? "border-primary/50 bg-primary/15 text-primary font-semibold" : "border-line text-fg2 hover:bg-inset"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-label text-muted" aria-live="polite">
+            Showing {campaigns.length} {campaigns.length === 1 ? "campaign" : "campaigns"}
+            {note && <span className="ml-3 text-fg2">{note}</span>}
+          </p>
+        </div>
+      )}
+
+      {noMatch && (
+        <GlassCard className="text-center py-10">
+          <p className="text-sm text-fg2 mb-4">No campaigns match</p>
+          <Button onClick={clearView}>Clear</Button>
+        </GlassCard>
       )}
 
       {/* Campaigns list */}
@@ -215,14 +278,14 @@ export default function Outreach() {
           </p>
           <button
             onClick={() => setWizardOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary text-on-solid font-display font-black tracking-widest text-sm uppercase hover:bg-primary/90 transition"
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-primary text-on-solid font-display font-black text-sm hover:bg-primary/90 transition"
           >
             <Sparkles size={14} /> Describe your ICP
           </button>
         </GlassCard>
       )}
 
-      {!empty && (
+      {!empty && !noMatch && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {campaigns.map((c) => (
             <GlassCard key={c.id} hover className="bg-gradient-to-br from-fg/[0.02] to-fg/[0.005] !p-0">
@@ -239,6 +302,7 @@ export default function Outreach() {
                     >
                       {c.status}
                     </span>
+                    {c.archived_at && <StatusChip status="neutral">Archived</StatusChip>}
                   </div>
 
                   {c.description && (
@@ -282,10 +346,18 @@ export default function Outreach() {
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     to={`/outreach/${c.id}`}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition"
                   >
                     Open →
                   </Link>
+                  <Button
+                    variant="quiet"
+                    onClick={() => void setArchived(c, !c.archived_at)}
+                    className="!h-9 !px-3 text-xs"
+                  >
+                    {c.archived_at ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+                    {c.archived_at ? "Unarchive" : "Archive"}
+                  </Button>
                   <button
                     onClick={() => removeCampaign(c.id, c.name)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold transition"
@@ -302,51 +374,27 @@ export default function Outreach() {
       <OutreachWizard
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onCreated={() => void refresh()}
+        onCreated={() => { void loadList(); void loadStats(); }}
       />
 
       <OnboardingWizard
         open={onboardingOpen}
         onClose={closeOnboarding}
         onlyMissing
-        onComplete={() => void refresh()}
-      />
-
-      <SkillViewerModal
-        open={skillOpen}
-        onClose={() => setSkillOpen(false)}
-        title="Outreach Skill — ICP to leads to sends to tracked replies"
-        description="Paste this into your OpenClaw, Claude Code, Hermes, or any agent runtime. It teaches your agent to drive the whole machine: NL preview → Apify scrape → email enrichment → Gemini drafts → AgentMail send → reply loop. Two hard approval gates baked in."
-        skillMarkdown={outreachSkillMd}
+        onComplete={() => { void loadConfig(); void loadList(); }}
       />
     </>
   );
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
-  tint,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  tint: "primary" | "purple" | "accent" | "green";
-}) {
-  const tints: Record<typeof tint, string> = {
-    primary: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    purple: "from-primary/15 to-primary/5 border-primary/25 text-primary",
-    accent: "from-accent/15 to-accent/5 border-accent/25 text-accent",
-    green: "from-green-500/15 to-green-500/5 border-green-500/25 text-green-300",
-  };
+function StatCard({ label, value, small }: { label: string; value: number; small: string | null }) {
   return (
-    <div className={`rounded-xl p-4 bg-gradient-to-br ${tints[tint]} border`}>
-      <div className="flex items-center gap-2 mb-2 opacity-90">{icon}</div>
-      <div className="font-display text-2xl font-black text-fg tracking-tight">
+    <div className="glass min-w-0 p-4">
+      <div className="text-sm text-fg2">{label}</div>
+      <div className="mt-1 text-[32px] font-bold leading-tight text-fg">
         <AnimatedNumber value={value} />
       </div>
-      <div className="text-label text-muted font-medium mt-0.5">{label}</div>
+      {small && <div className="mt-1 text-label text-muted">{small}</div>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { SafeItem } from "@/components/ErrorBoundary";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Beaker,
@@ -33,16 +33,29 @@ import {
 } from "lucide-react";
 import { OwnerField, SiteDetails } from "@/components/SiteDetails";
 import { SocialMessages } from "@/components/SocialMessages";
-import { GapBadge, LinkIcons, foundSocialText, leadLinks, ownerText, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
+import { EmailIcon, GapBadge, LinkIcons, foundSocialText, leadLinks, ownerText, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import Modal, { FormField, PrimaryButton, TextInput, TextArea } from "@/components/Modal";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { sendTodayText } from "@/lib/sendToday";
 import { call, callBackground, resumeJob } from "@/lib/api";
-import { usePolling } from "@/lib/usePolling";
+import { useLive } from "@/lib/useLive";
+import { useJob } from "@/lib/useJob";
+import { queueJob } from "@/lib/runnerJobs";
+import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
+import { SearchBox } from "@/components/ui";
+import { searchRows } from "@/lib/today";
+import TabBar from "@/components/campaign/TabBar";
+import FilterNote from "@/components/campaign/FilterNote";
+import SocialTab from "@/components/campaign/SocialTab";
+import ActivityTab from "@/components/campaign/ActivityTab";
+import WriteEmailModal from "@/components/campaign/WriteEmailModal";
+
+type TabId = "leads" | "emails" | "social" | "activity";
+const TAB_IDS: TabId[] = ["leads", "emails", "social", "activity"];
 
 type Campaign = {
   id: string;
@@ -194,7 +207,14 @@ export default function CampaignDetail() {
   const [stepFilter, setStepFilter] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [openLeads, setOpenLeads] = useState<Set<string>>(new Set());
   const [emailGaps, setEmailGaps] = useState<number[]>([3, 8, 15]);
-  useEffect(() => { call<{ follow_up_gaps_email?: number[] }>("outreach.settings.get").then((r) => { if (Array.isArray(r.follow_up_gaps_email) && r.follow_up_gaps_email.length) setEmailGaps(r.follow_up_gaps_email); }).catch(() => undefined); }, []);
+  // Settings are read once for the whole page (and kept for the next visit): the follow-up gaps and "is a postal address set".
+  const settingsLive = useLive<{ follow_up_gaps_email?: number[]; postal_address?: string }>("settings", () => call("outreach.settings.get"));
+  useEffect(() => {
+    const r = settingsLive.data;
+    if (!r) return;
+    if (Array.isArray(r.follow_up_gaps_email) && r.follow_up_gaps_email.length) setEmailGaps(r.follow_up_gaps_email);
+    setNoPostal(!String(r.postal_address ?? "").trim());
+  }, [settingsLive.data]);
   const [localDone, setLocalDone] = useState<number | null>(null);
   const [leadMenu, setLeadMenu] = useState<string | null>(null);
   useEffect(() => {
@@ -210,11 +230,39 @@ export default function CampaignDetail() {
   // Drafts ticked for "Send selected" (overrides the batch size).
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  // Polling costs Netlify function calls, so it is slow, pauses while the tab is
-  // hidden (see usePolling), and there is a Refresh button for "now". It speeds
-  // up a little only while a drafting/finding job is running in another tab.
+  // No idle refreshing (F5, F6, F28): the page loads once, shows from memory when she comes back, and looks again only when the tab
+  // is shown again (one tiny change-number check) or she presses Refresh. A timer runs ONLY while a job is running, and stops with it.
   const jobRunning = campaign?.job?.status === "running";
-  usePolling(() => { if (id) void refresh(); }, jobRunning ? 10_000 : 30_000, [id, jobRunning]);
+  const searching = campaign?.status === "searching";
+  const live = useLive<{ c: Campaign; ls: Lead[]; es: EmailRow[]; rs: Reply[] }>(`campaign:${id}`, async () => {
+    const [c, ls, es, rs] = await Promise.all([
+      // A campaign created seconds ago may not be readable yet: fall back to what create returned.
+      call<Campaign>("outreach.campaign.get", { id }).catch((e) => {
+        const fresh = recentlyCreated<Campaign>("campaign", id as string);
+        if (fresh) return fresh;
+        throw e;
+      }),
+      call<Lead[]>("outreach.leads.list", { campaign_id: id }),
+      call<EmailRow[]>("outreach.emails.list", { campaign_id: id }),
+      call<Reply[]>("outreach.replies.list", { campaign_id: id, limit: 20 }),
+    ]);
+    return { c, ls, es, rs };
+  }, jobRunning || searching ? (searching ? 8_000 : 10_000) : null);
+  useEffect(() => {
+    const d = live.data;
+    if (!d || !id) return;
+    setCampaign(withPending(d.c));
+    setLeads(applyExcluded(mergeRecent("lead", d.ls, (l) => l.campaign_id === id)));
+    // A stray entry (a plain string, a row without an id) is dropped here so it can never crash the page.
+    setEmails(mergeRecent("email", d.es.filter((x) => x && typeof x === "object" && typeof (x as EmailRow).id === "string"), (e) => e.campaign_id === id));
+    setReplies(d.rs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live.data]);
+  useEffect(() => { if (live.error) setErr(live.error); }, [live.error]);
+  const refresh = live.reload;
+  // Jobs started from this page. Each is watched only while it runs and stops by itself.
+  const bcJob = useJob(() => void refresh());
+  const socialJob = useJob(() => void refresh());
 
   // Paused on Gemini's daily limit: once the reset time has passed, carry on by ourselves (once per pause).
   const resumedFor = useRef<string | null>(null);
@@ -233,47 +281,27 @@ export default function CampaignDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, campaign?.job?.status, campaign?.job?.resume_at]);
 
-  // Sync: while a scrape runs it imports the leads when Apify finishes (every
-  // 8s); otherwise, once a minute, it refreshes sent-email statuses from
-  // AgentMail so a missed webhook cannot leave "sent" showing for days.
-  const searching = campaign?.status === "searching";
-  usePolling(
-    async () => {
-      if (!id) return;
-      try {
-        const result = await call<{ changed: boolean; status_refresh?: { updated: number } | null }>("outreach.campaign.sync", { id });
-        if (result.changed || (result.status_refresh?.updated ?? 0) > 0) await refresh();
-      } catch {
-        // Quiet — the regular refresh surfaces persistent errors.
-      }
-    },
-    searching ? 8000 : 60_000,
-    [id, searching],
-  );
+  // While a scrape runs (only then) the page asks the server to import the leads when Apify finishes, every 8 s, and stops when it ends.
+  // The once-a-minute AgentMail status sync is gone: webhooks do that; Refresh now and "Check AgentMail for missed replies" stay.
+  useEffect(() => {
+    if (!id || !searching) return;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      void call<{ changed: boolean }>("outreach.campaign.sync", { id }).then((r) => { if (r.changed) void refresh(); }).catch(() => undefined);
+    }, 8000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, searching]);
 
-  async function refresh() {
+  // After a rules change this page re-checks its stale drafts by itself (one recheck_drafts job, never twice), shows the count while it runs, then reloads.
+  const [recheck, setRecheck] = useState<RecheckState>({ phase: "idle", total: 0, done: 0 });
+  useEffect(() => {
     if (!id) return;
-    try {
-      const [c, ls, es, rs] = await Promise.all([
-        // A campaign created seconds ago may not be readable yet: fall back to what create returned.
-        call<Campaign>("outreach.campaign.get", { id }).catch((e) => {
-          const fresh = recentlyCreated<Campaign>("campaign", id);
-          if (fresh) return fresh;
-          throw e;
-        }),
-        call<Lead[]>("outreach.leads.list", { campaign_id: id }),
-        call<EmailRow[]>("outreach.emails.list", { campaign_id: id }),
-        call<Reply[]>("outreach.replies.list", { campaign_id: id, limit: 20 }),
-      ]);
-      setCampaign(withPending(c));
-      setLeads(applyExcluded(mergeRecent("lead", ls, (l) => l.campaign_id === id)));
-      // A stray entry (a plain string, a row without an id) is dropped here so it can never crash the page.
-      setEmails(mergeRecent("email", es.filter((x) => x && typeof x === "object" && typeof (x as EmailRow).id === "string"), (e) => e.campaign_id === id));
-      setReplies(rs);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load");
-    }
-  }
+    let stop = false;
+    void autoRecheck({ campaignId: id, call: (a, p) => call(a, p), onState: (s) => { if (!stop) setRecheck(s); }, onDone: () => { if (!stop) void refresh(); }, wait: (ms) => new Promise((r) => setTimeout(r, ms)), cancelled: () => stop }).catch(() => undefined);
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   // "Refresh now": reload everything and ask AgentMail for fresh email statuses.
   const [refreshing, setRefreshing] = useState(false);
@@ -376,7 +404,6 @@ export default function CampaignDetail() {
 
   // Sending stays possible without a postal address, but every confirm box says so.
   const [noPostal, setNoPostal] = useState(false);
-  useEffect(() => { call<{ postal_address: string }>("outreach.settings.get").then((r) => setNoPostal(!r.postal_address.trim())).catch(() => undefined); }, []);
   const postalWarn = noPostal ? "\n\nNo postal address in the footer. US law (CAN-SPAM) requires one for commercial email." : "";
 
   async function runSend(params: Record<string, unknown>, limit: number) {
@@ -513,9 +540,18 @@ export default function CampaignDetail() {
     if (!id) return;
     setErr(null);
     try {
-      const r = await call<{ total: number; params: Record<string, unknown> }>("outreach.social.write", { campaign_id: id, ...(leadIds ? { lead_ids: leadIds } : {}), ...(regenerate ? { regenerate: true } : {}) });
-      await callBackground("social", r.params);
-      await refresh();
+      // One runner job per lead and channel page (at most 10 at a time); the job leaves an existing message alone.
+      const targets = (leadIds ? leads.filter((l) => leadIds.includes(l.id)) : leads.filter((l) => !l.do_not_contact && !l.email)).slice(0, 10);
+      const jobs: Array<{ lead_id: string; channel: string }> = [];
+      for (const l of targets) {
+        const so = l.social ?? {};
+        if (so.facebook) jobs.push({ lead_id: l.id, channel: "facebook" });
+        if (so.instagram) jobs.push({ lead_id: l.id, channel: "instagram" });
+        if (so.linkedin_person || so.linkedin_company) jobs.push({ lead_id: l.id, channel: "linkedin" });
+      }
+      if (!jobs.length) { setErr("No lead here has a Facebook, Instagram or LinkedIn page to write to."); return; }
+      for (const j of jobs.slice(0, -1)) await queueJob((a, p) => call(a, p), "write_social", { campaign_id: id, ...j, type: "first" });
+      void socialJob.start("write_social", { campaign_id: id, ...jobs[jobs.length - 1], type: "first" });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start writing social messages");
     }
@@ -527,7 +563,11 @@ export default function CampaignDetail() {
       await call("outreach.emails.update", { campaign_id: id, email_id: email.id, review_status: "ready" });
       await refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not mark it ready");
+      const msg = e instanceof Error ? e.message : "Could not mark it ready";
+      // The free body checks found something that is not a hard stop: ask, then mark ready only on a yes.
+      if (msg.startsWith("Check this before marking ready:") && confirm(`${msg.replace("Check this before marking ready:", "The checks found:").replace(/ \| /g, "\n- ")}\n\nMark it ready anyway?`)) {
+        try { await call("outreach.emails.update", { campaign_id: id, email_id: email.id, review_status: "ready", acknowledge: true }); } catch (e2) { alert(e2 instanceof Error ? e2.message : "Could not mark it ready"); }
+      } else if (!msg.startsWith("Check this before marking ready:")) alert(msg);
       await refresh();
     }
   }
@@ -545,9 +585,8 @@ export default function CampaignDetail() {
       }
       const names = plan.names.slice(0, 6).join(", ") + (plan.names.length > 6 ? `, and ${plan.names.length - 6} more` : "");
       if (!confirm(`Check ${plan.leads} website${plan.leads === 1 ? "" : "s"} in a real browser?\n\n${names}\n\nThis uses your Apify account: about ${plan.pages} pages, estimated cost about $${plan.est_usd.toFixed(2)}. It takes a few minutes and runs in the background. (Limit for this campaign: ${plan.cap} leads, ${plan.used} used.)`)) return;
-      await call("outreach.browsercheck.start", { campaign_id: id, ...(leadId ? { lead_id: leadId } : {}) });
-      await callBackground("browsercheck", { campaign_id: id, lead_ids: plan.lead_ids });
-      await refresh();
+      // A runner job (InstaBox / Mac) takes the pictures; this page watches it only while it runs.
+      void bcJob.start("browser_check", { campaign_id: id, ...(leadId ? { lead_id: leadId } : {}) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the browser check");
     }
@@ -639,6 +678,8 @@ export default function CampaignDetail() {
   // Delivered/clicked/replied are cumulative — once an email is "clicked"
   // it was also "delivered", etc.
   // When each lead was last emailed (from the emails themselves).
+  // Leads whose email bounced (or was marked as spam): the email icon on their row is red.
+  const bouncedLeads = useMemo(() => new Set(emails.filter((e) => e.status === "bounced" || e.status === "complained").map((e) => e.lead_id)), [emails]);
   const emailedAt = useMemo(() => {
     const m = new Map<string, string>();
     for (const e of emails) {
@@ -702,6 +743,30 @@ export default function CampaignDetail() {
     return { isSequence, maxStep, stats, framework: fw };
   }, [emails]);
 
+  // Tabs: the chosen one lives in the address (?tab=emails). Social and Activity load when first opened.
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get("tab");
+  const tab: TabId = TAB_IDS.includes(rawTab as TabId) ? (rawTab as TabId) : "leads";
+  function chooseTab(next: TabId) {
+    const p = new URLSearchParams(params);
+    if (next === "leads") p.delete("tab"); else p.set("tab", next);
+    setParams(p, { replace: true });
+  }
+  const [visited, setVisited] = useState<Set<TabId>>(new Set());
+  useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
+  const [leadQuery, setLeadQuery] = useState("");
+  const [emailQuery, setEmailQuery] = useState("");
+  const [socialCount, setSocialCount] = useState<number | null>(null);
+  const [socialReload, setSocialReload] = useState(0);
+  const [writeEmailFor, setWriteEmailFor] = useState<Lead | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const leadById = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
+
   if (!campaign) {
     return (
       <div className="flex items-center gap-3 text-muted">
@@ -711,6 +776,18 @@ export default function CampaignDetail() {
   }
 
   const structured = campaign.structured_query;
+
+  // Search inside the tabs (what is already loaded) together with the existing filters.
+  const shownLeads = searchRows(leads, leadQuery, (l) => [l.name, l.owner_name, l.email, l.phone, l.address, l.website]);
+  const matchReview = (e: EmailRow) => reviewFilter === "all" || (e.status === "drafted" && (e.review_status ?? "check") === reviewFilter);
+  const matchStep = (e: EmailRow) => stepFilter === 0 || (e.sequence_position ?? 1) === stepFilter;
+  const searchedEmails = searchRows(emails, emailQuery, (e) => [leadById.get(e.lead_id)?.name, e.to_name, e.to_email, e.subject, e.body_text]);
+  const emailsFiltering = !!emailQuery || reviewFilter !== "all" || stepFilter !== 0;
+  const shownEmailCount = searchedEmails.filter((e) => matchReview(e) && matchStep(e)).length;
+  const clearEmailFilters = () => { setEmailQuery(""); setReviewFilter("all"); setStepFilter(0); };
+  // Why a lead cannot get a hand-written email (null = it can).
+  const writeEmailBlock = (l: Lead): string | null => (l.do_not_contact ? "This lead asked not to be contacted." : !l.email ? "This lead has no email address." : null);
+  const existingStepOne = (leadId: string) => emails.find((e) => e.lead_id === leadId && (e.sequence_position ?? 1) === 1 && e.status === "drafted") ?? emails.find((e) => e.lead_id === leadId && (e.sequence_position ?? 1) === 1) ?? null;
 
   return (
     <>
@@ -972,7 +1049,7 @@ export default function CampaignDetail() {
           <button
             onClick={() => void sendSelected()}
             disabled={busyAction !== null || selectedDrafts === 0}
-            className="px-3 py-1.5 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent text-xs font-bold tracking-wide transition disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Send selected ({selectedDrafts})
           </button>
@@ -1038,7 +1115,7 @@ export default function CampaignDetail() {
                   <button
                     onClick={() => sendStep(step.step)}
                     disabled={disabled}
-                    className={`mt-1 px-3 py-2 rounded-lg text-xs font-bold tracking-wide transition ${
+                    className={`mt-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
                       disabled
                         ? "bg-fg/5 border border-line text-muted cursor-not-allowed"
                         : "bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent"
@@ -1063,7 +1140,18 @@ export default function CampaignDetail() {
       )}
 
       {/* Counters */}
-      <div className="flex justify-end mb-2">
+      <div className="flex justify-end items-center gap-3 mb-2">
+        {[bcJob, socialJob].map((j, i) => j.text && (
+          <span key={i} className="text-label text-fg2 flex items-center gap-1.5" role="status" data-testid="job-line">
+            {j.running && <Loader2 size={11} className="animate-spin" />} {j.text}
+            {j.paused && <button type="button" onClick={() => void j.resume()} className="text-primary hover:underline">Resume</button>}
+          </span>
+        ))}
+        {recheck.phase === "running" && (
+          <span className="text-label text-fg2 flex items-center gap-1.5" data-testid="recheck-line" role="status">
+            <Loader2 size={11} className="animate-spin" /> Re-checking {recheck.total} draft{recheck.total === 1 ? "" : "s"}…
+          </span>
+        )}
         <button
           onClick={() => void refreshNow()}
           disabled={refreshing}
@@ -1116,7 +1204,32 @@ export default function CampaignDetail() {
         </GlassCard>
       )}
 
+      {notice && <p className="mb-3 text-sm text-success" role="status">{notice}</p>}
+      <TabBar
+        tabs={[
+          { id: "leads", label: "Leads", count: leads.length },
+          { id: "emails", label: "Emails", count: emails.length },
+          { id: "social", label: "Social", count: socialCount },
+          { id: "activity", label: "Activity" },
+        ]}
+        value={tab}
+        onChange={chooseTab}
+      />
+
+      {tab === "social" || visited.has("social") ? (
+        <div role="tabpanel" id="campaign-panel-social" aria-labelledby="campaign-tab-social" hidden={tab !== "social"} className="mb-6">
+          <SocialTab campaignId={campaign.id} leads={leads} reloadKey={socialReload} onCount={setSocialCount} onOpenLead={(leadId) => { const l = leadById.get(leadId); if (l) setLeadDetail(l); }} />
+        </div>
+      ) : null}
+      {tab === "activity" && (
+        <div role="tabpanel" id="campaign-panel-activity" aria-labelledby="campaign-tab-activity" className="mb-6">
+          <ActivityTab campaignId={campaign.id} />
+        </div>
+      )}
+
       {/* Leads table */}
+      {tab === "leads" && (
+      <div role="tabpanel" id="campaign-panel-leads" aria-labelledby="campaign-tab-leads">
       <GlassCard className="mb-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -1133,7 +1246,7 @@ export default function CampaignDetail() {
                   onClick={recheckSites}
                   disabled={checking || localJob !== null}
                   title="Looks at every lead's website for chat, online booking, social links and the owner's name. Information only: nothing is drafted or sent."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {checking ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {checking ? `Checking ${jobView?.done ?? 0} of ${jobView?.job.total ?? ""}` : stopped ? "Continue website check" : "Check websites"}
@@ -1150,7 +1263,7 @@ export default function CampaignDetail() {
                   onClick={() => void startBrowserCheck()}
                   disabled={running}
                   title="Some websites load their chat and booking tools with JavaScript, so a plain look can miss them. This opens them in a real browser (Apify) before you write to them. You see the estimated cost first."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {running ? "Browser check running…" : `Check in browser (${needing})`}
@@ -1166,7 +1279,7 @@ export default function CampaignDetail() {
                   onClick={() => void startSocial()}
                   disabled={running}
                   title="Writes a short message for each lead with a Facebook, Instagram or LinkedIn page, whether or not you have emailed them (leads that replied are left out). You copy and send them yourself; the app never posts anything."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold tracking-wide transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <MessageSquare size={13} />}
                   {running ? "Writing social messages…" : `Write social messages (${reach})`}
@@ -1175,7 +1288,7 @@ export default function CampaignDetail() {
             })()}
             <button
               onClick={() => setTestModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-bold tracking-wide transition"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/40 text-accent text-xs font-bold transition"
             >
               <FlaskConical size={13} /> Add test lead
             </button>
@@ -1197,8 +1310,12 @@ export default function CampaignDetail() {
                 {campaign.total_leads_found} found, {campaign.leads_skipped_duplicate} skipped as already contacted
               </p>
             )}
+            <div className="mb-3">
+              <SearchBox value={leadQuery} onSearch={setLeadQuery} placeholder="Search name, owner, email, phone, city or website" aria-label="Search leads" />
+              <FilterNote shown={shownLeads.length} total={leads.length} active={!!leadQuery} noun="leads" onClear={() => setLeadQuery("")} />
+            </div>
             <div className="space-y-1">
-              {leads.map((l) => (
+              {shownLeads.map((l) => (
                 <div key={l.id} className="group flex items-center gap-3 rounded-lg bg-fg/[0.02] hover:bg-fg/[0.05] border border-line hover:border-line px-3 py-2 transition cursor-pointer"
                      onClick={() => setLeadDetail(l)}>
                   <div className="flex-1 min-w-0">
@@ -1270,6 +1387,7 @@ export default function CampaignDetail() {
                     })()}
                   </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <EmailIcon email={l.email} bounced={bouncedLeads.has(l.id)} />
                     <LinkIcons items={leadLinks(l)} />
                     {l.phone && (
                       <a
@@ -1280,6 +1398,19 @@ export default function CampaignDetail() {
                         <Phone size={12} />
                       </a>
                     )}
+                    {(() => {
+                      const why = writeEmailBlock(l);
+                      return (
+                        <button
+                          onClick={() => setWriteEmailFor(l)}
+                          disabled={!!why}
+                          title={why ?? "Write an email to this lead by hand. It is saved as a draft."}
+                          className="h-8 px-2 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-label font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Write email
+                        </button>
+                      );
+                    })()}
                     <button
                       onClick={() => removeLead(l.id)}
                       className="w-8 h-8 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 flex items-center justify-center transition"
@@ -1331,8 +1462,12 @@ export default function CampaignDetail() {
           </>
         )}
       </GlassCard>
+      </div>
+      )}
 
       {/* Email drafts */}
+      {tab === "emails" && (
+      <div role="tabpanel" id="campaign-panel-emails" aria-labelledby="campaign-tab-emails">
       <GlassCard className="mb-6">
         <div className="flex items-center gap-2 mb-4">
           <Mail size={16} className="text-primary" />
@@ -1381,10 +1516,12 @@ export default function CampaignDetail() {
           </div>
         ) : (
           <>
+            <div className="mb-3">
+              <SearchBox value={emailQuery} onSearch={setEmailQuery} placeholder="Search business, address, subject or text" aria-label="Search emails" />
+              <FilterNote shown={shownEmailCount} total={emails.length} active={emailsFiltering} noun="emails" onClear={clearEmailFilters} />
+            </div>
             <div className="space-y-2">
               {(() => {
-                const matchReview = (e: EmailRow) => reviewFilter === "all" || (e.status === "drafted" && (e.review_status ?? "check") === reviewFilter);
-                const matchStep = (e: EmailRow) => stepFilter === 0 || (e.sequence_position ?? 1) === stepFilter;
                 const dayOfStep = (n: number) => (n <= 1 ? 0 : emailGaps[Math.min(n - 2, emailGaps.length - 1)] ?? 3);
                 const card = (e: EmailRow, grouped: boolean) => {
                 const pos = e.sequence_position ?? 1;
@@ -1500,7 +1637,7 @@ export default function CampaignDetail() {
                   </div>
                 );
                 };
-                if (!isFour) return emails.filter((e) => matchReview(e) && matchStep(e)).map((e) => <SafeItem key={e.id} id={e.id} label="This email" render={() => card(e, false)} />);
+                if (!isFour) return searchedEmails.filter((e) => matchReview(e) && matchStep(e)).map((e) => <SafeItem key={e.id} id={e.id} label="This email" render={() => card(e, false)} />);
                 // Alcance 4-step: one collapsed row per business.
                 const stateOf = (e: EmailRow | undefined): { text: string; cls: string } => {
                   if (!e) return { text: "-", cls: "text-muted" };
@@ -1511,8 +1648,8 @@ export default function CampaignDetail() {
                   return r === "ready" ? { text: "Ready", cls: "text-green-300" } : r === "blocked" ? { text: "Blocked", cls: "text-red-300" } : { text: "Check", cls: "text-amber-300" };
                 };
                 const byLead = new Map<string, EmailRow[]>();
-                for (const e of emails) (byLead.get(e.lead_id) ?? byLead.set(e.lead_id, []).get(e.lead_id)!).push(e);
-                const filtering = reviewFilter !== "all" || stepFilter !== 0;
+                for (const e of searchedEmails) (byLead.get(e.lead_id) ?? byLead.set(e.lead_id, []).get(e.lead_id)!).push(e);
+                const filtering = emailsFiltering;
                 const groups = [...byLead.entries()]
                   .map(([leadId, rows]) => ({ leadId, rows: rows.sort((x, y) => (x.sequence_position ?? 1) - (y.sequence_position ?? 1)) }))
                   .filter((g) => !filtering || g.rows.some((e) => matchReview(e) && matchStep(e)));
@@ -1555,6 +1692,8 @@ export default function CampaignDetail() {
           </>
         )}
       </GlassCard>
+      </div>
+      )}
 
       {/* Add test lead modal */}
       <AddTestLeadModal
@@ -1589,10 +1728,28 @@ export default function CampaignDetail() {
           socialBusy={campaign?.job?.kind === "social" && campaign.job.status === "running"}
           socialJobSeq={campaign?.job?.kind === "social" ? `${campaign.job.status}-${campaign.job.progress_at ?? ""}` : ""}
           onWriteSocial={(regen) => void startSocial([leadDetail.id], regen)}
+          writeEmailBlock={writeEmailBlock(leadDetail)}
+          onWriteEmail={() => setWriteEmailFor(leadDetail)}
+          onSocialChanged={() => setSocialReload((n) => n + 1)}
+          onWritten={() => void refresh()}
           onClose={() => setLeadDetail(null)}
           onChanged={(patch) => {
             setLeadDetail((cur) => (cur ? ({ ...cur, ...patch } as Lead) : cur));
             setLeads((prev) => prev.map((l) => (l.id === leadDetail.id ? ({ ...l, ...patch } as Lead) : l)));
+          }}
+        />
+      )}
+
+      {/* Write email by hand */}
+      {writeEmailFor && (
+        <WriteEmailModal
+          campaignId={campaign.id}
+          lead={writeEmailFor}
+          onClose={() => setWriteEmailFor(null)}
+          onSaved={() => { setWriteEmailFor(null); setNotice("Draft saved."); void refresh(); }}
+          onEditExisting={() => {
+            const ex = existingStepOne(writeEmailFor.id);
+            if (ex) { setWriteEmailFor(null); setEditDraft(ex); }
           }}
         />
       )}
@@ -1680,7 +1837,7 @@ function ActionButton({
     >
       <div className="flex items-center gap-2 mb-1.5">
         {busy ? <Loader2 size={16} className="animate-spin" /> : icon}
-        <span className="font-display text-sm font-bold tracking-wide text-fg">{label}</span>
+        <span className="font-display text-sm font-bold text-fg">{label}</span>
       </div>
       <p className="text-xs text-muted">{sublabel}</p>
     </button>
@@ -2096,7 +2253,9 @@ function GenerateEmailsModal({
   );
 }
 
-function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onWritten, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onWritten: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+  // The backup writer: Gemini writes the 4 emails as a runner job (they land as "Check this", never Ready).
+  const emailJob = useJob(onWritten);
   return (
     <Modal
       open={true}
@@ -2115,13 +2274,38 @@ function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSoc
         </div>
 
         {/* Website check + owner */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={onWriteEmail}
+            disabled={!!writeEmailBlock}
+            title={writeEmailBlock ?? "Write an email to this lead by hand. It is saved as a draft."}
+            className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Write email
+          </button>
+          {writeEmailBlock && <span className="text-label text-muted">{writeEmailBlock}</span>}
+          <button
+            onClick={() => void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" })}
+            disabled={!!writeEmailBlock || emailJob.running || !lead.campaign_id}
+            data-testid="write-gemini"
+            title={writeEmailBlock ?? "Gemini writes the four emails for this lead. They need your check before they can be sent."}
+            className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Write with Gemini
+          </button>
+          {emailJob.text && (
+            <span className="text-label text-muted" role="status">
+              {emailJob.text}{emailJob.paused && <button type="button" onClick={() => void emailJob.resume()} className="ml-2 text-primary hover:underline">Resume</button>}
+            </span>
+          )}
+        </div>
         <OwnerField lead={lead} onSaved={onChanged} />
         <div className="rounded-lg bg-fg/[0.03] border border-line p-3">
           <p className="text-label text-muted font-medium mb-2">Website check</p>
           <SiteDetails lead={lead} />
         </div>
 
-        <SocialMessages lead={lead} emailedOn={emailedOn} busy={socialBusy} jobSeq={socialJobSeq} onWrite={onWriteSocial} order="newest" />
+        <SocialMessages lead={lead} emailedOn={emailedOn} busy={socialBusy} jobSeq={socialJobSeq} onWrite={onWriteSocial} onChanged={() => onSocialChanged()} order="newest" />
 
         {/* Metadata block */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

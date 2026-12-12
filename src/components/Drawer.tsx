@@ -22,7 +22,7 @@ export default function Drawer({ open, onClose, title, subtitle, children, width
       <aside className={`absolute inset-y-0 right-0 w-full ${width} max-w-full bg-card border-l border-line shadow-2xl flex flex-col min-w-0 animate-fade-in`}>
         <header className="flex items-start gap-3 px-5 py-4 border-b border-line shrink-0">
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl font-bold break-words">{title}</h2>
+            <h2 className="text-lg font-semibold break-words">{title}</h2>
             {subtitle && <p className="text-xs text-muted mt-0.5 break-words">{subtitle}</p>}
           </div>
           <button onClick={onClose} className="shrink-0 text-muted hover:text-fg p-1" aria-label="Close"><X size={20} /></button>

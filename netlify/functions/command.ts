@@ -1,7 +1,7 @@
 import { scanBanned, checkStep, checkSubject, statusOf, mentionsRating, dedupeReasons, RULES_VERSION, type Hit } from "./lib/messagerules";
 import { countSentToday, limitOrDefault, DEFAULT_COUNT_TZ, type SentRow } from "./lib/sendcount";
 import { nextFollowUp, countDue, gapsOrDefault, type FollowRow, type FollowState, type FollowStepIn, type StoppedReason } from "./lib/followups";
-import { SOCIAL_SEQ_SYSTEM_PROMPT, SOCIAL_SEQ_REVIEW_PROMPT, socialSeqUserPrompt, parseSocialSeq, checkSocialSeq, socialFailureLines, parseSocialReview, mergeSocial, type SeqLeadInfo, type SocialStepCheck } from "./lib/socialseq";
+import { socialSeqSystemPrompt, SOCIAL_SEQ_REVIEW_PROMPT, socialSeqUserPrompt, parseSocialSeq, checkSocialSeq, socialFailureLines, parseSocialReview, mergeSocial, type SeqLeadInfo, type SocialStepCheck } from "./lib/socialseq";
 import type { Handler } from "@netlify/functions";
 import { STATE_TZ, stateFromAddress, validTimeZone, proposeSlots, REPLY_SYSTEM_PROMPT, replyUserPrompt, assembleReply, sentenceCount, firstSentences, firstNameFromSender } from "./lib/replydraft";
 import { connectLambda } from "@netlify/blobs";
@@ -32,17 +32,21 @@ import {
   websiteFacts, type SiteFact, type Page, type Owner,
 } from "./lib/sitecheck";
 import { pickAngle, pickOpeningStyle, leadDetails, detailPhrase, cityOf, checkModelDraft, normalizeFactUsed, subjectRetryHint, callsOnly, copiedFrom, type AngleCode, type ModelDraft, type Fact } from "./lib/angle";
+import { removedAction } from "./lib/removed"; // P2 chunk 12: X1, X2, X3
 import { DRAFT_SYSTEM_PROMPT, OPENING_STYLE_HELP, REVIEW_SYSTEM_PROMPT, EXAMPLE_BODIES, SOCIAL_SYSTEM_PROMPT, SOCIAL_REVIEW_SYSTEM_PROMPT } from "./lib/prompts";
 import { nextPacificMidnight, resumeAtFor, fakeQuotaHit, istText, newStats, type CallStats } from "./lib/gemini-pause";
 import { evidenceFor, codeReview, unbackedFactClaims, factsForReviewer, parseVerdict, type ReviewLead, type ReviewStatus } from "./lib/review";
+import { analyzeSite as runAnalyzeSite, checkLeadSite as runCheckLeadSite, noWebsiteFields, pickBestEmail, siteBase, type SiteCheckResult } from "./lib/sitecheckrun";
 import { BROWSER_ACTOR, BROWSER_DEFAULT_CAP, browserInput, estimateBrowserCost, pagesByLead, screenshotsByLead, screenshotErrorsByLead, logTail } from "./lib/browsercheck";
 import { loadContacts, contactBlock, noteSent, noteBounced, type Contacts } from "./lib/contacts";
-import { isListedInbound, listedToMessage, isHealthCheckMessage, isBounceReport, isOwnAddress, isSystemReply, isTestReply, flagFor, ownReplyEmailIds, dryRunWebhookPatch, listMessagesQuery, replyBodyText, type ListedMessage } from "./lib/replies";
+import { isListedInbound, listedToMessage, isHealthCheckMessage, HEALTH_CHECK_SUBJECT, isBounceReport, isOwnAddress, isSystemReply, isTestReply, flagFor, ownReplyEmailIds, dryRunWebhookPatch, listMessagesQuery, replyBodyText, type ListedMessage } from "./lib/replies";
 import { ingestInboundReply, ownAddressList } from "./lib/inbound";
 import { debugLog } from "./lib/debuglog";
 import { possibleTypoDomain, domainLeadGenFlag, categoryFitFlag } from "./lib/leadflags";
 import { leadGenDecision, otherRuleDecision, isContacted, autoFitFields } from "./lib/leadgen";
-import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
+import { DEFAULT_ASSET_1, DEFAULT_ASSET_2, DEFAULT_PROOF, currentProof, parseGaps, resolveInputs, SEQUENCE_SYSTEM_PROMPT, FOUR_STEP_REVIEW_PROMPT, sequenceUserPrompt, parseSequence, checkSequence, failureLines, parseReview, mergeStatus } from "./lib/fourstep";
+import { DEFAULT_OFFERS, resolveOffers } from "./lib/offers";
+import { loadRules } from "./lib/writer/rules";
 import { channelsFor, socialSkipReason, socialTypeFor, precheckSocial, socialContextLines, type EarlierMessage, type EarlierEmail, partsFromAnswer, partsToList, limitsText, type SocialChannel, type SocialPart, type SocialType } from "./lib/social";
 import { deriveTouches, summarizeTouches, touchFromSent, parseSentOn, filterMatches, legacySocialRef, type Touch, type TouchChannel } from "./lib/touches";
 
@@ -99,7 +103,7 @@ const OUTREACH_EMAILS = "agent-hq-outreach-emails"; // key: `<campaign_id>/<emai
 const OUTREACH_REPLIES = "agent-hq-outreach-replies"; // inbound replies from AgentMail
 const OUTREACH_SETTINGS = "agent-hq-outreach-settings"; // key: "settings" → { postal_address }
 
-// Service keys we onboard. `gemini` doubles as the voice key — reads through VOICE_CONFIG for back-compat.
+// Service keys we onboard. A Gemini key left in the old Voice store moves to Settings on first read (X2, chunk 12).
 type ServiceKey = "gemini" | "apify" | "agentmail" | "ai2"; // ai2 = the optional second (OpenAI-compatible) AI provider
 const SERVICE_KEYS: ServiceKey[] = ["gemini", "apify", "agentmail", "ai2"];
 
@@ -114,22 +118,26 @@ function maskKey(raw: string): string {
 }
 
 async function readServiceKey(name: ServiceKey): Promise<string | null> {
-  if (name === "gemini") {
-    // Back-compat: voice wrote the Gemini key to VOICE_CONFIG first.
-    const voice = await readJson<{ gemini_key?: string }>(store(VOICE_CONFIG), "config");
-    if (voice?.gemini_key) return voice.gemini_key;
-  }
+  if (sqlBackend()) return sqlStore((tx, st) => st.readServiceKey(tx, name)); // P2 chunk 9 (R3): one place, never the Voice copy
   const rec = await readJson<ServiceConfigRecord>(store(SERVICE_CONFIG), name);
-  return rec?.key ?? null;
+  if (rec?.key) return rec.key;
+  if (name === "gemini") return moveVoiceGeminiKey(); // P2 chunk 12 (X2): Voice is gone; its copy of the key moves to Settings once
+  return null;
+}
+
+/** X2: a Gemini key kept only in the old Voice store is moved to Settings (service config), then the Voice copy is deleted. */
+async function moveVoiceGeminiKey(): Promise<string | null> {
+  const voice = await readJson<{ gemini_key?: string; updated_at?: string }>(store(VOICE_CONFIG), "config");
+  if (!voice?.gemini_key) return null;
+  await writeJson<ServiceConfigRecord>(store(SERVICE_CONFIG), "gemini", { key: voice.gemini_key, updated_at: voice.updated_at ?? new Date().toISOString() });
+  await store(VOICE_CONFIG).delete("config");
+  return voice.gemini_key;
 }
 
 async function writeServiceKey(name: ServiceKey, key: string, test?: ServiceConfigRecord["last_test"]): Promise<void> {
+  if (sqlBackend()) return sqlStore((tx, st) => st.writeServiceKey(tx, name, key, test)); // P2 chunk 9 (R3): no Voice copy
   const rec: ServiceConfigRecord = { key, updated_at: new Date().toISOString(), last_test: test };
   await writeJson<ServiceConfigRecord>(store(SERVICE_CONFIG), name, rec);
-  // Keep voice store in sync when the gemini key is set, so voice.config.get still works.
-  if (name === "gemini") {
-    await writeJson(store(VOICE_CONFIG), "config", { gemini_key: key, updated_at: rec.updated_at });
-  }
 }
 
 // ── Gemini access: model setting, retries, error classes ───────────────
@@ -158,6 +166,10 @@ type OutreachSettings = {
   // Batch 8c drafting inputs (a field never saved uses the default; one saved empty stays empty and the writer refuses).
   free_asset_1?: string;
   free_asset_2?: string;
+  offer_email1?: string; // writing rules v3: what each step offers (Settings > Writing)
+  offer_email2?: string;
+  offer_email3?: string;
+  offer_social?: string;
   proof_line?: string;
   named_sources?: string; // a named source for the demo / statistic figures, if any
   booking_link?: string;
@@ -169,6 +181,7 @@ type OutreachSettings = {
 };
 
 async function readOutreachSettings(): Promise<OutreachSettings> {
+  if (sqlBackend()) return sqlStore((tx, st) => st.readSettings(tx)) as Promise<OutreachSettings>; // P2 chunk 9
   return (await readJson<OutreachSettings>(store(OUTREACH_SETTINGS), "settings")) ?? {};
 }
 
@@ -329,8 +342,12 @@ function secondAiError(status: number, text: string, model: string): GeminiError
 /** One OpenAI-style chat completion that must answer with JSON. */
 async function secondAiGenerate(cfg: { key: string; base_url: string; model: string }, req: { system: string; user: string; temperature: number; maxTokens?: number }, opts: GeminiAiOpts): Promise<string> {
   const ms = Math.max(5000, Math.min(opts.timeoutMs ?? 40_000, opts.budgetMs ?? 40_000));
-  const call = async (json: boolean) =>
-    fetch(`${cfg.base_url}/chat/completions`, {
+  // F4: each request to the second AI counts once, on its own pooled connection (never inside a request's transaction); only on the SQL backend.
+  const count = async () => {
+    if (!sqlBackend()) return;
+    try { const [{ db }, { countUsage }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/usage.ts")]); await countUsage(db() as never, "deepseek"); } catch { /* a count never fails a draft */ }
+  };
+  const call = async (json: boolean) => (await count(), fetch(`${cfg.base_url}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
       body: JSON.stringify({
@@ -341,7 +358,7 @@ async function secondAiGenerate(cfg: { key: string; base_url: string; model: str
         ...(json ? { response_format: { type: "json_object" } } : {}),
       }),
       signal: AbortSignal.timeout(ms),
-    });
+    }));
   try {
     let r = await call(true);
     if (r.status === 400) {
@@ -450,7 +467,12 @@ async function settingsView(rec: OutreachSettings): Promise<Record<string, unkno
     browser_check_cap: rec.browser_check_cap ?? BROWSER_DEFAULT_CAP,
     free_asset_1: rec.free_asset_1 ?? DEFAULT_ASSET_1,
     free_asset_2: rec.free_asset_2 ?? DEFAULT_ASSET_2,
-    proof_line: rec.proof_line ?? DEFAULT_PROOF,
+    proof_line: currentProof(rec.proof_line),
+    offer_email1: resolveOffers(rec).email1,
+    offer_email2: rec.offer_email2 ?? DEFAULT_OFFERS.email2,
+    offer_email3: rec.offer_email3 ?? DEFAULT_OFFERS.email3,
+    offer_social: rec.offer_social ?? DEFAULT_OFFERS.social,
+    default_offers: DEFAULT_OFFERS,
     named_sources: rec.named_sources ?? "",
     booking_link: rec.booking_link ?? "",
     time_zone: rec.time_zone ?? "",
@@ -610,7 +632,7 @@ async function ensureInboxDisplayName(key: string, inboxId: string, desired: str
 }
 
 // Rewrite every <a href="..."> in the HTML body to route through the
-// ShiftForge HQ click tracker. The tracker function lives at /t/<token> and
+// Alcance click tracker. The tracker function lives at /t/<token> and
 // 302s to the original URL after logging the click.
 function rewriteLinksForTracking(html: string, baseUrl: string, campaignId: string, leadId: string, emailId: string): string {
   return html.replace(/href="([^"]+)"/gi, (full, rawUrl) => {
@@ -804,7 +826,7 @@ async function generateFirstEmail(
     `CITY: ${cityOf(lead.address) || "(unknown)"}`,
     `TRADE: ${trade}`,
     plan.facts.length ? `FACTS YOU MAY USE:\n${plan.facts.map((f) => `${f.n}. ${f.text}`).join("\n")}` : "FACTS YOU MAY USE:\n(none: write without any claim about their business)",
-    detailLine ? `TRUE DETAILS ABOUT THEM (the opening MUST use one of these, and different emails use different ones; this campaign has ${ctx.draftsSoFar} so far, so use this one in the opening, in your own words, for example "${detailPhrase(mustOpen, shortName)}"):\n${detailLine}\nSUBJECT: 2-6 words, written like a person (for example "Weekend calls at Tri City" or "Website enquiries at Absolute Value AC"); name the business or one detail; never the "<name>: <detail>" shape; make it different from the subjects already used` : null,
+    detailLine ? `TRUE DETAILS ABOUT THEM (the opening MUST use one of these, and different emails use different ones; this campaign has ${ctx.draftsSoFar} so far, so use this one in the opening, in your own words, for example "${detailPhrase(mustOpen, shortName)}"):\n${detailLine}\nSUBJECT: 2-6 words, written like a person (for example "Weekend calls at Bramblecrest" or "Website enquiries at Quillfield Comfort AC"); name the business or one detail; never the "<name>: <detail>" shape; make it different from the subjects already used` : null,
     `ANGLE: ${plan.angle.line}`,
     `OPENING STYLE: ${style} - ${OPENING_STYLE_HELP[style]}`,
     `OFFER (background only, rewrite in your own words, tied to the angle, never paste it): "${offer}"`,
@@ -1453,33 +1475,6 @@ async function getApifyDatasetItems(
 // then read automation signals, social/contact LINKS (we never fetch LinkedIn
 // or Facebook), the owner's name and any email address from the HTML.
 
-async function fetchPage(url: string, ms = 6000): Promise<Page | null> {
-  try {
-    const r = await fetch(url, {
-      signal: AbortSignal.timeout(ms),
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; ShiftForgeHQ/1.0)", Accept: "text/html,application/xhtml+xml" },
-      redirect: "follow",
-    });
-    if (!r.ok) return null;
-    const type = r.headers.get("content-type") ?? "";
-    if (type && !/html|xml|text/i.test(type)) return null;
-    return { url: r.url || url, html: (await r.text()).slice(0, 700_000) };
-  } catch {
-    return null;
-  }
-}
-
-function siteBase(website: string): URL | null {
-  const w = website.trim();
-  for (const candidate of [w, `https://${w}`]) {
-    try {
-      const u = new URL(candidate);
-      if (/^https?:$/.test(u.protocol) && u.hostname.includes(".")) return u;
-    } catch { /* try next */ }
-  }
-  return null;
-}
-
 /** Gemini fallback: a name only when the About text clearly names the owner/founder; the answer must appear in the text. */
 async function geminiOwnerFallback(text: string, businessName: string, ai: GeminiAiOpts): Promise<string | null> {
   if (!(await aiAvailable()) || text.length < 80) return null;
@@ -1502,149 +1497,10 @@ async function geminiOwnerFallback(text: string, businessName: string, ai: Gemin
   }
 }
 
-type SiteCheckResult = { fields: Record<string, unknown>; emails: string[]; fetched: number; tried: string[] };
-
-/**
- * Turns fetched pages (plain download OR browser-rendered) into the lead fields:
- * signals with evidence, social links, owner with evidence, hours wording, fit
- * flags, gap score. Pure apart from the optional Gemini owner fallback.
- */
-async function analyzeSite(lead: Record<string, unknown>, pages: Page[], viaIn: "raw" | "browser", started = Date.now()): Promise<SiteCheckResult> {
-  let via = viaIn;
-  const checkedAt = new Date().toISOString();
-  const { signals, sources, evidence } = detectSignals(pages);
-  // A plain re-check never throws away what a real browser already saw on this lead.
-  if (via === "raw" && (lead.site_check as { via?: string } | null | undefined)?.via === "browser") via = "browser";
-  if (via === "browser") {
-    // The browser only looks at a few pages: anything the earlier plain check found on other pages is kept.
-    const prior = (lead.site_check ?? {}) as Record<string, unknown>;
-    const priorEv = (prior.evidence ?? {}) as Record<string, string>;
-    for (const k of ["chat_widget", "booking_tool", "whatsapp_url", "contact_form_url"] as const) {
-      if (!signals[k] && typeof prior[k] === "string") { (signals as Record<string, unknown>)[k] = prior[k]; if (priorEv[k]) evidence[k] = priorEv[k]; }
-    }
-    if (!signals.has_contact_form && prior.has_contact_form === true) signals.has_contact_form = true;
-    if (signals.booking_tool) signals.request_form = false;
-  }
-  const { social, sources: socialSources } = extractSocial(pages);
-  const emails: string[] = [];
-  for (const p of pages) for (const e of extractEmailsFromHtml(p.html)) if (!emails.includes(e) && !isGovEduEmail(e)) emails.push(e);
-
-  const name = typeof lead.name === "string" ? lead.name : null;
-  let owner: Owner | null = findOwner(pages, name);
-  if (!owner && Date.now() - started < 14_000) {
-    const about = pages.find((p) => /about|story|team|owner/i.test(p.url));
-    if (about) {
-      const n = await geminiOwnerFallback(pageText(about.html), name ?? "this business", { budgetMs: 8000, timeoutMs: 8000 });
-      // The model's answer is never trusted as much as a pattern match: low confidence, shown for review only.
-      if (n) owner = { name: n, source_url: about.url, confidence: "low", how: "AI reading of the About page", evidence: "Found by an AI reading of the About page; not confirmed by a clear sentence." };
-    }
-  }
-
-  const wording = siteHoursWording(pages);
-  const homeTitle = (pages[0]?.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
-  const fit = fitFlags(pages, typeof lead.website === "string" ? lead.website : null, { name, category: typeof lead.category === "string" ? lead.category : null, city: cityOf(typeof lead.address === "string" ? lead.address : ""), reviews_count: typeof lead.reviews_count === "number" ? lead.reviews_count : null, phone: typeof lead.phone === "string" ? lead.phone : null, tls_problem: (lead.site_check as { tls_problem?: boolean } | undefined)?.tls_problem === true });
-  const tradeNow = realTrade(typeof lead.category === "string" ? lead.category : null, name, homeTitle);
-  const nb: { needs: boolean; reason: string | null } = via === "browser" ? { needs: false, reason: null } : needsBrowserCheck(pages, signals);
-  // Plain-code website facts. A plain re-check keeps the facts an earlier browser check produced.
-  const priorChecked = (lead.site_check ?? {}) as { via?: string; facts?: SiteFact[] };
-  const priorChecked2 = (lead.site_check ?? {}) as { screenshot?: { saved_at: string; bytes: number } | null };
-  const facts: SiteFact[] = viaIn === "raw" && priorChecked.via === "browser" && Array.isArray(priorChecked.facts) && priorChecked.facts.length > 0
-    ? priorChecked.facts
-    : websiteFacts(pages, { via: viaIn, jsBuilt: needsBrowserCheck(pages, { chat_widget: null, booking_tool: null }).needs });
-  const gap = gapScore(lead as { rating?: number | null; reviews_count?: number | null; raw?: unknown }, signals, { hoursUsable: wording.hours_usable });
-  const fields: Record<string, unknown> = {
-    site_check: {
-      checked_at: checkedAt,
-      via,
-      ...signals,
-      // null = looked and found no form plugin; a name = a JavaScript form plugin is on the site (a plain download cannot see its form).
-      form_plugin: detectFormPlugin(pages),
-      pages_checked: pages.length,
-      sources: { ...sources, ...socialSources },
-      evidence,
-      hours_usable: wording.hours_usable,
-      advertises_emergency: wording.advertises_emergency,
-      mentions_24_7: wording.mentions_24_7,
-      real_trade: tradeNow,
-      details: businessDetails(pages),
-      site_hours: siteHours(pages),
-      hours_evidence: wording.evidence,
-      needs_browser: nb.needs,
-      needs_browser_reason: nb.reason,
-      not_home_service: fit.not_home_service,
-      lead_gen_listing: fit.lead_gen_listing,
-      facts,
-      screenshot: priorChecked2.screenshot ?? null,
-    },
-    social,
-    gap_score: gap.score,
-    gap_reasons: gap.reasons,
-  };
-  // An owner the user typed in is never overwritten by a re-check.
-  if (lead.owner_source !== "manual") {
-    if (owner) {
-      Object.assign(fields, { owner_name: owner.name, owner_source_url: owner.source_url, owner_confidence: owner.confidence, owner_source: owner.how, owner_evidence: owner.evidence });
-      // Only a high-confidence owner is used to greet the lead ("Hi Dana").
-      fields.contact_name = owner.confidence === "high" ? owner.name : null;
-    } else if (via === "raw" && lead.owner_name && lead.owner_confidence !== "high") {
-      // An older guess that this check can no longer confirm (could be a retired founder): drop it.
-      Object.assign(fields, { owner_name: null, owner_confidence: null, owner_source: null, owner_source_url: null, owner_evidence: null, contact_name: null });
-    }
-  }
-  return { fields, emails, fetched: pages.length, tried: [] };
-}
-
-/** A lead with no website: "No website" is the biggest gap; a trade-keyword-stuffed name with few reviews is flagged as a possible lead-gen listing. */
-function noWebsiteFields(lead: Record<string, unknown>, checkedAt: string): Record<string, unknown> {
-  const g = gapScore(lead as { rating?: number | null; reviews_count?: number | null; raw?: unknown }, null);
-  return {
-    site_check: { checked_at: checkedAt, error: "no website", real_trade: realTrade(typeof lead.category === "string" ? lead.category : null, typeof lead.name === "string" ? lead.name : null), lead_gen_listing: looksLikeLeadGenListing(lead as { name?: string; website?: string; reviews_count?: number }) },
-    gap_score: g.score,
-    gap_reasons: g.reasons,
-  };
-}
-
-/** True when the site answers only if its certificate is ignored (expired, wrong name, self-signed). */
-function tlsProblem(base: URL): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (base.protocol !== "https:") return resolve(false);
-    const req = https.request({ host: base.hostname, port: base.port || 443, path: "/", method: "HEAD", rejectUnauthorized: false, timeout: 5000 }, (res) => { res.resume(); resolve(true); });
-    req.on("timeout", () => { req.destroy(); resolve(false); });
-    req.on("error", () => resolve(false));
-    req.end();
-  });
-}
-
-async function checkLeadSite(lead: Record<string, unknown>): Promise<SiteCheckResult> {
-  const started = Date.now();
-  const checkedAt = new Date().toISOString();
-  const base = typeof lead.website === "string" ? siteBase(lead.website) : null;
-  const tried: string[] = [];
-  if (!base) return { fields: noWebsiteFields(lead, checkedAt), emails: [], fetched: 0, tried };
-  const urls = SITE_CHECK_PATHS.map((p) => new URL(p, base).toString());
-  tried.push(...urls);
-  const got = await Promise.all(urls.map((u) => fetchPage(u)));
-  // A homepage that did not load gets one more, slower try (many sites are just slow).
-  if (!got[0]) got[0] = await fetchPage(urls[0], 12000);
-  // Several paths can redirect to the same page: keep each page once.
-  const seen = new Set<string>();
-  const pages = got.filter((p): p is Page => !!p).filter((p) => { const k = p.url.replace(/\/$/, ""); if (seen.has(k)) return false; seen.add(k); return true; });
-  if (pages.length === 0) {
-    // Nothing loaded. The address itself can still tell us something (an unrelated throwaway domain), and a bad certificate is worth knowing.
-    const tls = await tlsProblem(base);
-    const name = typeof lead.name === "string" ? lead.name : null;
-    const fit = fitFlags([], typeof lead.website === "string" ? lead.website : null, { name, category: typeof lead.category === "string" ? lead.category : null, city: cityOf(typeof lead.address === "string" ? lead.address : ""), reviews_count: typeof lead.reviews_count === "number" ? lead.reviews_count : null, phone: typeof lead.phone === "string" ? lead.phone : null, tls_problem: tls });
-    return { fields: { site_check: { facts: tls ? [{ key: "no_https", value: true, evidence: { url: base.toString(), text: "The site's security certificate is not valid." } }] : [], checked_at: checkedAt, error: tls ? "website has an invalid security certificate, so it did not load" : "website did not load (it may block automated visits)", needs_browser: !tls, needs_browser_reason: tls ? null : "The site did not load for a plain download; a browser may open it", tls_problem: tls || undefined, lead_gen_listing: fit.lead_gen_listing, real_trade: realTrade(typeof lead.category === "string" ? lead.category : null, name) } }, emails: [], fetched: 0, tried };
-  }
-  const res = await analyzeSite(lead, pages, "raw", started);
-  return { ...res, tried };
-}
-
-/** Best address from a list: role-based business addresses first. */
-function pickBestEmail(emails: string[]): string | null {
-  const preferred = emails.find((e) => /^(info|contact|hello|hi|admin|sales|office|reception|enquiries|inquiries|support)@/i.test(e));
-  return preferred ?? emails[0] ?? null;
-}
+// The website check itself lives in lib/sitecheckrun.ts (P4: one copy, shared with the runners). Here only the Gemini owner fallback is wired in.
+const siteDeps = { ownerFallback: (text: string, businessName: string) => geminiOwnerFallback(text, businessName, { budgetMs: 8000, timeoutMs: 8000 }) };
+const analyzeSite = (lead: Record<string, unknown>, pages: Page[], via: "raw" | "browser", started = Date.now()): Promise<SiteCheckResult> => runAnalyzeSite(lead, pages, via, started, siteDeps);
+const checkLeadSite = (lead: Record<string, unknown>): Promise<SiteCheckResult> => runCheckLeadSite(lead, siteDeps);
 
 function extractLeadFromApify(raw: Record<string, unknown>): {
   name: string;
@@ -1815,6 +1671,227 @@ async function campaignEmails(id: string): Promise<Array<{ status?: string; clic
   ]);
   const ownOnly = ownReplyEmailIds(replies);
   return emails.map((e) => (e.id && ownOnly.has(e.id) ? { ...e, own_reply_only: true } : e));
+}
+
+// ── P2: the campaign actions on Postgres ───────────────────────────────
+// Only when DATA_BACKEND=sql (P2 tests; the switch at P5). Unset or any other value keeps the Blobs code below each
+// case, unchanged. The SQL modules load only on this path, so the Blobs path never opens a database connection.
+const sqlBackend = (): boolean => process.env.DATA_BACKEND === "sql";
+
+async function sqlCampaignCase(action: import("./lib/sql/campaigns.ts").CampaignAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
+  const [{ withTx }, campaigns] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts")]);
+  const ctx = { newId: () => nanoid(12), createdBy: identity?.kind === "agent" ? identity.agent_id : null };
+  try {
+    return ok(await withTx((tx) => campaigns.runCampaignAction(tx, action, (params ?? {}) as Record<string, unknown>, ctx)));
+  } catch (e) {
+    if (e instanceof campaigns.CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P3 run H: the Today screen's actions (SQL only; they only look). The plan inside uses the same function as planSend.
+async function sqlTodayCase(action: import("./lib/sql/today.ts").TodayAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, today, { OWN_ADDRESSES }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/today.ts"), import("./lib/replies.ts")]);
+  try {
+    return ok(await withTx((tx) => today.runTodayAction(tx, action, (params ?? {}) as Record<string, unknown>, { ownAddresses: [...OWN_ADDRESSES] })));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P3 run I: the Lead tracker's actions (SQL only): the list (read only), one lead for the side panel (read only) and the reply status.
+async function sqlTrackerCase(action: import("./lib/sql/tracker.ts").TrackerAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, tracker] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/tracker.ts")]);
+  try {
+    return ok(await withTx((tx) => tracker.runTrackerAction(tx, action, (params ?? {}) as Record<string, unknown>, { cache: true })));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 3: the lead and Prospects actions on Postgres, the same way (only when DATA_BACKEND=sql).
+async function sqlLeadCase(action: import("./lib/sql/leads.ts").LeadAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, leads] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leads.ts")]);
+  try {
+    return ok(await withTx((tx) => leads.runLeadAction(tx, action, (params ?? {}) as Record<string, unknown>)));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 4: lead finding and adding leads on Postgres (only when DATA_BACKEND=sql). The Apify calls, the website
+// check and the lead helpers below stay as they are; the SQL versions get them passed in. A refusal marked `keep`
+// (a failed run saved as failed, as today) keeps what was written before it; any other refusal rolls back.
+async function sqlLeadgenCase(action: import("./lib/sql/leadgen.ts").LeadgenAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
+  const [{ withTx }, { CampaignError }, leadgen] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leadgen.ts")]);
+  const deps = { apifyKey: () => readServiceKey("apify"), startRun: startApifyGoogleMapsRun, runStatus: getApifyRunStatus, datasetItems: getApifyDatasetItems, extractLead: extractLeadFromApify, checkSite: checkLeadSite, noWebsiteFields, pickBestEmail, browserEligible } as unknown as import("./lib/sql/leadgen.ts").LeadgenDeps;
+  const ctx = { newId: () => nanoid(10), createdBy: identity?.kind === "agent" ? identity.agent_id : null };
+  type Out = { data: unknown } | { error: InstanceType<typeof CampaignError> };
+  let out: Out;
+  try {
+    out = await withTx(async (tx): Promise<Out> => {
+      try { return { data: await leadgen.runLeadgenAction(tx, action, (params ?? {}) as Record<string, unknown>, deps, ctx) }; } catch (e) { if (e instanceof CampaignError && e.keep) return { error: e }; throw e; }
+    });
+  } catch (e) {
+    if (e instanceof CampaignError) out = { error: e }; else throw e;
+  }
+  if ("error" in out) return out.error.code ? failCode(out.error.status, out.error.message, out.error.code) : fail(out.error.status, out.error.message);
+  return ok(out.data);
+}
+
+// P2 chunk 5: drafts on Postgres (only when DATA_BACKEND=sql). Writing by hand never gets an AI dependency. The AI
+// writer for generate_one / generate is wired with the P4 runners (F43); until then those two answer 501 on this path.
+async function sqlEmailCase(action: import("./lib/sql/emails.ts").EmailAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
+  if (action === "outreach.emails.generate_one" || action === "outreach.emails.generate") return fail(501, "Gemini drafting is a runner job now: call outreach.runner.enqueue with kind write_email and {campaign_id, lead_id, framework}.");
+  const [{ withTx }, { CampaignError }, emails] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/emails.ts")]);
+  const ctx = { newId: () => nanoid(12), isAgent: identity?.kind === "agent", createdBy: identity?.kind === "agent" ? identity.agent_id : null };
+  type Out = { data: unknown } | { error: InstanceType<typeof CampaignError> };
+  let out: Out;
+  try {
+    out = await withTx(async (tx): Promise<Out> => {
+      try { return { data: await emails.runEmailAction(tx, action, (params ?? {}) as Record<string, unknown>, { aiAvailable }, ctx) }; } catch (e) { if (e instanceof CampaignError && e.keep) return { error: e }; throw e; }
+    });
+  } catch (e) {
+    if (e instanceof CampaignError) out = { error: e }; else throw e;
+  }
+  if ("error" in out) { const x = out.error as InstanceType<typeof CampaignError> & { extra?: Record<string, unknown>; email_id?: string }; return x.code ? failCode(x.status, x.message, x.code, { ...(x.extra ?? {}), ...(x.email_id ? { email_id: x.email_id } : {}) }) : fail(x.status, x.message); }
+  return ok(out.data);
+}
+
+// P2 chunk 6: sending and the send plan on Postgres (only when DATA_BACKEND=sql). Each step is its own short
+// transaction (the drafts are claimed and committed before AgentMail is called). AgentMail goes through the same
+// helpers as the Blobs path; nothing else here calls it.
+async function sqlSendCase(action: import("./lib/sql/send.ts").SendAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>, baseUrl: string) {
+  const [{ withTx }, { CampaignError }, send, { OWN_ADDRESSES }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/send.ts"), import("./lib/replies.ts")]);
+  const key = action === "outreach.emails.send" ? await readServiceKey("agentmail") : null;
+  const agentmail: import("./lib/sql/send.ts").AgentMail | null = key ? {
+    inbox: async (name) => getOrCreateCampaignInbox(key, name, (await readOutreachSettings()).sending_inbox_id || undefined),
+    setDisplayName: async (id, name, current) => { await ensureInboxDisplayName(key, id, name, current); },
+    post: async (path, body) => { const r = await agentmailFetch(key, path, { method: "POST", body: JSON.stringify(body) }); return r.ok ? { ok: true, ...((await r.json()) as { message_id?: string; thread_id?: string }) } : { ok: false, status: r.status, text: await r.text() }; },
+  } : null;
+  const deps = { agentmail, baseUrl, ownAddresses: [...OWN_ADDRESSES], newId: () => nanoid(12), createdBy: identity?.kind === "agent" ? identity.agent_id : null };
+  try {
+    return ok(await send.runSendAction((fn) => withTx(fn), action, (params ?? {}) as Record<string, unknown>, deps));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 7: replies and webhooks on Postgres (only when DATA_BACKEND=sql). AgentMail goes through the same helpers as the
+// Blobs path; the key is read only by the actions that call AgentMail. Alerts are outbox rows, sent after the commit.
+async function sqlReplyCase(action: string, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>, baseUrl: string) {
+  const [{ withTx }, { CampaignError }, replies, webhooks, { OWN_ADDRESSES }] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/replies.ts"), import("./lib/sql/webhooks.ts"), import("./lib/replies.ts")]);
+  const p = (params ?? {}) as Record<string, unknown>;
+  const callsAgentMail = (action === "outreach.reply.send" && !p.preview) || action === "outreach.replies.sync" || (action === "outreach.webhook.test" && !p.check_only);
+  const key = callsAgentMail ? await readServiceKey("agentmail") : null;
+  const agentmail: import("./lib/sql/replies.ts").AgentMailApi | null = key ? {
+    inbox: async (name) => getOrCreateCampaignInbox(key, name, (await readOutreachSettings()).sending_inbox_id || undefined),
+    post: async (path, body) => { const r = await agentmailFetch(key, path, { method: "POST", body: JSON.stringify(body) }); return r.ok ? { ok: true, ...((await r.json()) as { message_id?: string; thread_id?: string }) } : { ok: false, status: r.status, text: await r.text() }; },
+    get: async (path) => { const r = await agentmailFetch(key, path); return r.ok ? { ok: true, body: (await r.json()) as Record<string, unknown> } : { ok: false, status: r.status, text: await r.text() }; },
+  } : null;
+  const deps = { newId: () => nanoid(12), ownAddresses: [...OWN_ADDRESSES], agentmail, baseUrl, agentId: identity?.kind === "agent" ? identity.agent_id : null };
+  try {
+    if ((webhooks.WEBHOOK_ACTIONS as string[]).includes(action)) return ok(await withTx((tx) => webhooks.runWebhookAction(tx, action as import("./lib/sql/webhooks.ts").WebhookAction, p, deps)));
+    return ok(await replies.runReplyAction((fn) => withTx(fn), action as import("./lib/sql/replies.ts").ReplyAction, p, deps));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 8: follow-ups, social messages and touches on Postgres (only when DATA_BACKEND=sql). The AI writer stays in
+// ai-background on Blobs until P4, so the actions that start or follow it answer 501 before any connection is opened.
+async function sqlSocialCase(action: string, params: unknown) {
+  const [{ withTx }, { CampaignError }, social, follow] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/social.ts"), import("./lib/sql/followups.ts")]);
+  const p = (params ?? {}) as Record<string, unknown>;
+  if ((social.AI_ACTIONS as string[]).includes(action)) return failCode(501, social.AI_501, "moves_to_p4");
+  try {
+    if ((follow.FOLLOWUP_ACTIONS as string[]).includes(action)) return ok(await withTx((tx) => follow.runFollowupAction(tx, action as import("./lib/sql/followups.ts").FollowupAction, p, {})));
+    return ok(await withTx((tx) => social.runSocialAction(tx, action as import("./lib/sql/social.ts").SocialAction, p, { newId: () => nanoid(10) })));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 9: keys, Settings and service keys on Postgres (only when DATA_BACKEND=sql). Keys are kept only as hashes; the
+// key tests (real calls to each service) come in from testServiceKey here.
+async function sqlAccessCase(action: string, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
+  const [{ withTx }, { CampaignError }, access] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/access.ts")]);
+  try {
+    return ok(await withTx((tx) => access.runAccessAction(tx, action as import("./lib/sql/access.ts").AccessAction, (params ?? {}) as Record<string, unknown>, identity as import("./lib/sql/access.ts").Identity, { newId: () => nanoid(10) })));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+async function sqlConfigCase(action: string, params: unknown) {
+  const [{ withTx }, { CampaignError }, st] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/settings.ts")]);
+  try {
+    return ok(await withTx((tx) => st.runConfigAction(tx, action as import("./lib/sql/settings.ts").ConfigAction, (params ?? {}) as Record<string, unknown>, { services: SERVICE_KEYS, test: (name, key, model) => testServiceKey(name as ServiceKey, key, model) }), { timeoutMs: 30_000 }));
+  } catch (e) {
+    if (e instanceof CampaignError) return fail(e.status, e.message);
+    throw e;
+  }
+}
+async function sqlStore<T>(fn: (tx: import("./lib/db/client.ts").Tx, st: typeof import("./lib/sql/settings.ts")) => Promise<T>): Promise<T> {
+  const [{ withTx }, st] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/settings.ts")]);
+  return withTx((tx) => fn(tx, st));
+}
+
+// P2 chunk 10: forms (A2) and the links library (A3) on Postgres (only when DATA_BACKEND=sql). The public form and click
+// endpoints (form-submit.ts, track-click.ts) have their own guarded lines; nothing here calls the network.
+async function sqlFormCase(action: string, params: unknown) {
+  const [{ withTx }, { CampaignError }, forms, links] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/forms.ts"), import("./lib/sql/links.ts")]);
+  const p = (params ?? {}) as Record<string, unknown>;
+  try {
+    if ((links.LINK_ACTIONS as string[]).includes(action)) return ok(await withTx((tx) => links.runLinkAction(tx, action as import("./lib/sql/links.ts").LinkAction, p, { newId: () => nanoid(12) })));
+    return ok(await withTx((tx) => forms.runFormAction(tx, action as import("./lib/sql/forms.ts").FormAction, p, { newId: () => nanoid(12), baseUrl: (process.env.URL ?? "").replace(/\/+$/, "") })));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P4 part B: the runner job actions (enqueue, jobs, resume), SQL only. The handler's key check and scope check have already run.
+async function sqlRunnerCase(action: import("./lib/sql/runneractions.ts").RunnerAction, params: unknown) {
+  const [{ withTx }, { CampaignError }, ra] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/runneractions.ts")]);
+  try {
+    return ok(await withTx((tx) => ra.runRunnerAction(tx, action, (params ?? {}) as Record<string, unknown>)));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
+}
+
+// P2 chunk 11: activity, paused jobs, analytics, data moves and Lakshmi's approvals on Postgres (only when DATA_BACKEND=sql).
+// approval.create is master only (lib/sql/access.ts): the Alcance client's send and markReady need one.
+async function sqlRestCase(action: string, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
+  const [{ withTx }, { CampaignError }, activity, jobs, analytics, data, approvals] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"),
+    import("./lib/sql/activity.ts"), import("./lib/sql/jobs.ts"), import("./lib/sql/analytics.ts"), import("./lib/sql/data.ts"), import("./lib/alcance/approvals.ts")]);
+  const p = (params ?? {}) as Record<string, unknown>;
+  const agentId = identity?.kind === "agent" ? identity.agent_id : null;
+  try {
+    return ok(await withTx(async (tx) => {
+      if ((activity.ACTIVITY_ACTIONS as string[]).includes(action)) return activity.runActivityAction(tx, action as import("./lib/sql/activity.ts").ActivityAction, p, { newId: () => nanoid(12), agentId });
+      if ((jobs.JOB_ACTIONS as string[]).includes(action)) return jobs.runJobAction(tx, action as import("./lib/sql/jobs.ts").JobAction, p, {});
+      if ((analytics.ANALYTICS_ACTIONS as string[]).includes(action)) return analytics.runAnalyticsAction(tx, action as never, p);
+      if ((data.DATA_ACTIONS as string[]).includes(action)) return data.runDataAction(tx, action as import("./lib/sql/data.ts").DataAction, p);
+      if (action === "approval.create") return approvals.createApproval(tx, p, { newId: () => nanoid(12), approvedBy: identity?.kind === "master" ? "lakshmi" : String(agentId) });
+      if (action.startsWith("outreach.country.")) return (await import("./lib/sql/country.ts")).runCountryAction(tx, action as import("./lib/sql/country.ts").CountryAction, p); // P3 run K (V1, V3)
+      if (action === "outreach.cleanup.last") return (await import("./lib/sql/cleanup.ts")).runCleanupAction(tx, "outreach.cleanup.last"); // P3 run K (V9)
+      if (action === "connector.sessions.list") return { sessions: await (await import("./lib/connector/oauth.ts")).listSessions(tx) };
+      if (action === "connector.sessions.revoke") return (await import("./lib/connector/oauth.ts")).revokeSessions(tx, p);
+      throw new CampaignError(400, `Unknown action: ${action}`);
+    }));
+  } catch (e) {
+    if (e instanceof CampaignError) return e.code ? failCode(e.status, e.message, e.code) : fail(e.status, e.message);
+    throw e;
+  }
 }
 
 /** Find one lead of a campaign by id (leads are keyed by creation time, so this scans the campaign's prefix). */
@@ -2612,7 +2689,7 @@ async function writeSocialSequence(campaign_id: string, item: SocialPlanItem, ct
   const ratingElsewhere = await leadRatingUsed(String(lead.campaign_id ?? ""), String(lead.id ?? ""), { channel: item.channel }); // an email or another channel already states it
   for (let attempt = 0; attempt < 2; attempt++) {
     calls++;
-    const ans = await aiJson("draft", { system: SOCIAL_SEQ_SYSTEM_PROMPT, user: socialSeqUserPrompt(item.channel, li, inp, ctx.offer, hint || undefined, ratingElsewhere), temperature: 0.5 }, ai);
+    const ans = await aiJson("draft", { system: socialSeqSystemPrompt(loadRules()), user: socialSeqUserPrompt(item.channel, li, inp, ctx.offer, hint || undefined, ratingElsewhere), temperature: 0.5 }, ai);
     model = ans.model;
     const parsed = parseSocialSeq(item.channel, ans.json);
     if (!parsed) { hint = "the answer did not contain every message in the JSON shape"; debugLog("social", { lead: lead.name, channel: item.channel, attempt: attempt + 1, code_failures: [hint] }); continue; }
@@ -3048,10 +3125,14 @@ export const handler: Handler = async (event) => {
     if (!PUBLIC_ACTIONS.has(action) && !identity) {
       return fail(401, "Invalid or missing X-API-Key");
     }
+    { const gone = removedAction(action); if (gone) return failCode(gone.status, gone.error, gone.code, { feature: gone.feature, scope_id: gone.scope_id }); } // P2 chunk 12: removed on both backends
+    // P2 chunk 9 (R6): on DATA_BACKEND=sql a key may only run what its scope covers (read only / drafts / can send; master: all).
+    if (sqlBackend()) { const no = (await import("./lib/sql/access.ts")).scopeRefusal(identity as import("./lib/sql/access.ts").Identity, action, (params ?? {}) as Record<string, unknown>); if (no) return failCode(no.status, no.message, no.code); }
 
     switch (action) {
       // ── AUTH ──────────────────────────────────────────────
       case "auth.bootstrap": {
+        if (sqlBackend()) return sqlAccessCase("auth.bootstrap", params, identity);
         // First-run only. It hands out the master key ONLY while none exists
         // (the very first visit claims it). After that it is closed: it used to
         // return the master key to anyone who asked. Existing browsers keep
@@ -3063,6 +3144,7 @@ export const handler: Handler = async (event) => {
         return ok({ api_key: apiKey });
       }
       case "auth.rotate": {
+        if (sqlBackend()) return sqlAccessCase("auth.rotate", params, identity);
         // Issues a brand-new master key; the old one stops working immediately.
         // Master key only, and the caller must pass confirm: true.
         if (identity?.kind !== "master") return fail(403, "Only the master key can rotate the key");
@@ -3077,6 +3159,7 @@ export const handler: Handler = async (event) => {
       // Secrets (service keys, master key, agent keys) and webhook event logs are not in
       // MOVABLE_STORES on purpose; they are never exported.
       case "data.counts": {
+        if (sqlBackend()) return sqlRestCase("data.counts", params, identity); // P2 chunk 11
         if (identity?.kind !== "master") return fail(403, "Only the master key can use data move");
         const counts: Record<string, number> = {};
         for (const name of MOVABLE_STORES) {
@@ -3086,6 +3169,7 @@ export const handler: Handler = async (event) => {
         return ok({ counts });
       }
       case "data.export": {
+        if (sqlBackend()) return sqlRestCase("data.export", params, identity); // P2 chunk 11
         if (identity?.kind !== "master") return fail(403, "Only the master key can use data move");
         const { store: name, cursor } = params as { store?: string; cursor?: string | null };
         if (!name || !MOVABLE_STORES.includes(name)) return fail(400, "unknown store");
@@ -3108,6 +3192,7 @@ export const handler: Handler = async (event) => {
         return ok({ store: name, records, next_cursor: done ? null : last, total: keys.length });
       }
       case "data.import": {
+        if (sqlBackend()) return sqlRestCase("data.import", params, identity); // P2 chunk 11
         if (identity?.kind !== "master") return fail(403, "Only the master key can use data move");
         const { store: name, records, overwrite } = params as {
           store?: string;
@@ -3135,6 +3220,7 @@ export const handler: Handler = async (event) => {
 
       // ── AGENTS ──────────────────────────────────────────────
       case "agent.register": {
+        if (sqlBackend()) return sqlAccessCase("agent.register", params, identity);
         const { name, role, emoji = "🤖", color = "#00BFFF", sign_in_name: requested } =
           params as Record<string, string>;
         if (!name) return fail(400, "name required");
@@ -3159,10 +3245,12 @@ export const handler: Handler = async (event) => {
         return ok(agent);
       }
       case "agent.list": {
+        if (sqlBackend()) return sqlAccessCase("agent.list", params, identity);
         const agents = await listJson(store(AGENTS));
         return ok(agents);
       }
       case "agent.heartbeat": {
+        if (sqlBackend()) return sqlAccessCase("agent.heartbeat", params, identity);
         const { agent_id } = params as Record<string, string>;
         if (!agent_id) return fail(400, "agent_id required");
         const s = store(AGENTS);
@@ -3173,6 +3261,7 @@ export const handler: Handler = async (event) => {
         return ok(updated);
       }
       case "agent.delete": {
+        if (sqlBackend()) return sqlAccessCase("agent.delete", params, identity);
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         await store(AGENTS).delete(id);
@@ -3180,54 +3269,9 @@ export const handler: Handler = async (event) => {
         return ok({ id, deleted: true });
       }
 
-      // ── TASKS ──────────────────────────────────────────────
-      case "task.create": {
-        const { title, description, assignee_id, priority = "medium" } = params as Record<string, string>;
-        if (!title) return fail(400, "title required");
-        const id = nanoid(10);
-        const now = new Date().toISOString();
-        const task = {
-          id,
-          title,
-          description: description ?? null,
-          status: "todo",
-          assignee_id: assignee_id ?? null,
-          priority,
-          created_at: now,
-          updated_at: now,
-        };
-        await writeJson(store(TASKS), id, task);
-        await logActivity({ agent_id: assignee_id ?? null, category: "task", summary: `Task created: "${title}"` });
-        return ok(task);
-      }
-      case "task.list": {
-        const tasks = await listJson(store(TASKS));
-        return ok(tasks);
-      }
-      case "task.move": {
-        const { id, status } = params as Record<string, string>;
-        if (!id || !status) return fail(400, "id and status required");
-        const s = store(TASKS);
-        const existing = await readJson<Record<string, unknown>>(s, id);
-        if (!existing) return fail(404, "task not found");
-        const updated = { ...existing, status, updated_at: new Date().toISOString() };
-        await writeJson(s, id, updated);
-        await logActivity({
-          agent_id: (existing.assignee_id as string) ?? null,
-          category: "task",
-          summary: `Task "${existing.title}" → ${status}`,
-        });
-        return ok(updated);
-      }
-      case "task.delete": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        await store(TASKS).delete(id);
-        return ok({ id, deleted: true });
-      }
-
       // ── ACTIVITY ──────────────────────────────────────────────
       case "activity.log": {
+        if (sqlBackend()) return sqlRestCase("activity.log", params, identity); // P2 chunk 11
         const { agent_id, category, summary, details } = params as Record<string, unknown>;
         if (!summary || !category) return fail(400, "category and summary required");
         await logActivity({
@@ -3239,6 +3283,7 @@ export const handler: Handler = async (event) => {
         return ok({ logged: true });
       }
       case "activity.list": {
+        if (sqlBackend()) return sqlRestCase("activity.list", params, identity); // P2 chunk 11
         const { limit = 100 } = params as Record<string, number>;
         const rows = await listJson<{ created_at: string }>(store(ACTIVITY));
         rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -3247,6 +3292,7 @@ export const handler: Handler = async (event) => {
 
       // ── FORMS ──────────────────────────────────────────────
       case "form.create": {
+        if (sqlBackend()) return sqlFormCase("form.create", params); // P2 chunk 10 (A2)
         const { slug, title, description = "", fields } = params as Record<string, unknown>;
         if (!slug || !title || !Array.isArray(fields)) return fail(400, "slug, title, fields required");
         const ALLOWED_TYPES = ["text", "email", "textarea", "tel", "url", "number", "date"];
@@ -3278,9 +3324,11 @@ export const handler: Handler = async (event) => {
         return ok(config);
       }
       case "form.list": {
+        if (sqlBackend()) return sqlFormCase("form.list", params); // P2 chunk 10 (A2)
         return ok(await listJson(store(FORMS)));
       }
       case "form.submissions": {
+        if (sqlBackend()) return sqlFormCase("form.submissions", params); // P2 chunk 10 (A2)
         const { slug } = params as Record<string, string>;
         if (!slug) return fail(400, "slug required");
         return ok(await listJson(store(SUBMISSIONS), `${slug}/`));
@@ -3288,6 +3336,7 @@ export const handler: Handler = async (event) => {
 
       // ── WEBHOOKS ──────────────────────────────────────────────
       case "webhook.create": {
+        if (sqlBackend()) return sqlReplyCase("webhook.create", params, identity, "");
         const { name, description = "" } = params as Record<string, string>;
         if (!name) return fail(400, "name required");
         const id = nanoid(12);
@@ -3296,42 +3345,14 @@ export const handler: Handler = async (event) => {
         return ok(w);
       }
       case "webhook.list": {
+        if (sqlBackend()) return sqlReplyCase("webhook.list", params, identity, "");
         return ok(await listJson(store(WEBHOOKS)));
       }
       case "webhook.events": {
+        if (sqlBackend()) return sqlReplyCase("webhook.events", params, identity, "");
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         return ok(await listJson(store(WEBHOOK_EVENTS), `${id}/`));
-      }
-
-      // ── VOICE CONFIG ──────────────────────────────────────────────
-      case "voice.config.check": {
-        const cfg = await readJson<{ gemini_key?: string }>(store(VOICE_CONFIG), "config");
-        return ok({ configured: !!cfg?.gemini_key });
-      }
-      case "voice.config.get": {
-        // Requires master-key auth so the Gemini key can reach the browser
-        // WebRTC client that needs it to speak directly to Gemini Live.
-        if (identity?.kind !== "master") {
-          return fail(403, "voice.config.get requires the master API key");
-        }
-        const cfg = await readJson<{ gemini_key?: string }>(store(VOICE_CONFIG), "config");
-        if (!cfg?.gemini_key) return fail(404, "No Gemini key stored yet");
-        return ok({ gemini_key: cfg.gemini_key });
-      }
-      case "voice.config.set": {
-        const { gemini_key } = params as Record<string, string>;
-        if (!gemini_key || !gemini_key.trim()) return fail(400, "gemini_key required");
-        await writeJson(store(VOICE_CONFIG), "config", {
-          gemini_key: gemini_key.trim(),
-          updated_at: new Date().toISOString(),
-        });
-        await logActivity({ agent_id: null, category: "system", summary: "Voice: Gemini key configured" });
-        return ok({ configured: true });
-      }
-      case "voice.config.clear": {
-        await store(VOICE_CONFIG).delete("config");
-        return ok({ cleared: true });
       }
 
       // ── SERVICE CONFIG (gemini / apify / agentmail) ───────────────
@@ -3339,6 +3360,7 @@ export const handler: Handler = async (event) => {
       // is tested against its own auth endpoint before we save, so by
       // the time the wizard dismisses all three keys are known-good.
       case "config.status": {
+        if (sqlBackend()) return sqlConfigCase("config.status", params);
         // Returns which keys are set + a masked preview. Never returns raw keys.
         const out: Record<string, { configured: boolean; masked: string | null; updated_at?: string; last_test?: ServiceConfigRecord["last_test"] }> = {};
         for (const name of SERVICE_KEYS) {
@@ -3354,6 +3376,7 @@ export const handler: Handler = async (event) => {
         return ok(out);
       }
       case "config.set": {
+        if (sqlBackend()) return sqlConfigCase("config.set", params);
         const { service, key, skip_test = false, model } = params as Record<string, unknown>;
         if (!service || !SERVICE_KEYS.includes(service as ServiceKey)) {
           return fail(400, `service must be one of: ${SERVICE_KEYS.join(", ")}`);
@@ -3381,6 +3404,7 @@ export const handler: Handler = async (event) => {
         return ok({ configured: true, test });
       }
       case "config.test": {
+        if (sqlBackend()) return sqlConfigCase("config.test", params);
         // Re-run the validity test for an already-stored key.
         const { service, model } = params as Record<string, unknown>;
         if (!service || !SERVICE_KEYS.includes(service as ServiceKey)) {
@@ -3398,6 +3422,7 @@ export const handler: Handler = async (event) => {
         return ok(rec.last_test);
       }
       case "config.clear": {
+        if (sqlBackend()) return sqlConfigCase("config.clear", params);
         const { service } = params as Record<string, unknown>;
         if (!service || !SERVICE_KEYS.includes(service as ServiceKey)) {
           return fail(400, `service must be one of: ${SERVICE_KEYS.join(", ")}`);
@@ -3405,180 +3430,6 @@ export const handler: Handler = async (event) => {
         await store(SERVICE_CONFIG).delete(service as string);
         if (service === "gemini") await store(VOICE_CONFIG).delete("config");
         return ok({ cleared: true });
-      }
-
-      // ── VOICE SESSIONS (past conversation transcripts) ────────────
-      case "voice.session.save": {
-        const { started_at, ended_at, transcripts, tools, invitation_id } = params as Record<string, unknown>;
-        if (!started_at || !ended_at || !Array.isArray(transcripts)) {
-          return fail(400, "started_at, ended_at, transcripts required");
-        }
-        const id = nanoid(12);
-        const session = {
-          id,
-          started_at,
-          ended_at,
-          transcripts,
-          tools: Array.isArray(tools) ? tools : [],
-          invitation_id: invitation_id ?? null,
-          duration_seconds: Math.round(
-            (new Date(ended_at as string).getTime() - new Date(started_at as string).getTime()) / 1000,
-          ),
-        };
-        await writeJson(store(VOICE_SESSIONS), `${started_at}-${id}`, session);
-        const firstUser = (transcripts as Array<{ role: string; text: string }>).find(
-          (t) => t.role === "user",
-        );
-        await logActivity({
-          agent_id: null,
-          category: "system",
-          summary: `Voice session (${session.duration_seconds}s): ${firstUser?.text?.slice(0, 80) ?? "no user input"}`,
-          details: { session_id: id },
-        });
-        return ok(session);
-      }
-      case "voice.session.list": {
-        const { limit = 50 } = params as Record<string, number>;
-        const all = await listJson<{ started_at: string }>(store(VOICE_SESSIONS));
-        all.sort((a, b) => (a.started_at < b.started_at ? 1 : -1));
-        return ok(all.slice(0, limit));
-      }
-      case "voice.session.get": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const all = await listJson<{ id: string }>(store(VOICE_SESSIONS));
-        const found = all.find((s) => s.id === id);
-        if (!found) return fail(404, "session not found");
-        return ok(found);
-      }
-      case "voice.session.delete": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const s = store(VOICE_SESSIONS);
-        const { blobs } = await s.list();
-        for (const b of blobs) {
-          const record = await readJson<{ id: string }>(s, b.key);
-          if (record?.id === id) {
-            await s.delete(b.key);
-            return ok({ id, deleted: true });
-          }
-        }
-        return fail(404, "session not found");
-      }
-
-      // ── VOICE INVITATIONS (agent → user "ring" requests) ────────────
-      case "voice.invitation.create": {
-        const { agent_name, reason, context } = params as Record<string, string>;
-        if (!reason) return fail(400, "reason required");
-        const id = nanoid(12);
-        const invitation = {
-          id,
-          agent_name: agent_name ?? (identity?.kind === "agent" ? identity.sign_in_name : "Unknown Agent"),
-          agent_id: identity?.kind === "agent" ? identity.agent_id : null,
-          reason,
-          context: context ?? "",
-          status: "pending",
-          created_at: new Date().toISOString(),
-        };
-        await writeJson(store(VOICE_INVITATIONS), id, invitation);
-        await logActivity({
-          agent_id: invitation.agent_id,
-          category: "decision",
-          summary: `${invitation.agent_name} wants to talk: ${reason.slice(0, 80)}`,
-          details: { invitation_id: id },
-        });
-        return ok(invitation);
-      }
-      case "voice.invitation.list": {
-        const all = await listJson<{ created_at: string; status: string }>(store(VOICE_INVITATIONS));
-        const pending = all.filter((i) => i.status === "pending");
-        pending.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-        return ok(pending);
-      }
-      case "voice.invitation.get": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const record = await readJson(store(VOICE_INVITATIONS), id);
-        if (!record) return fail(404, "invitation not found");
-        return ok(record);
-      }
-      case "voice.invitation.dismiss": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const s = store(VOICE_INVITATIONS);
-        const record = await readJson<Record<string, unknown>>(s, id);
-        if (!record) return fail(404, "invitation not found");
-        await writeJson(s, id, { ...record, status: "dismissed" });
-        return ok({ id, status: "dismissed" });
-      }
-      case "voice.invitation.accept": {
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const s = store(VOICE_INVITATIONS);
-        const record = await readJson<Record<string, unknown>>(s, id);
-        if (!record) return fail(404, "invitation not found");
-        await writeJson(s, id, { ...record, status: "accepted", accepted_at: new Date().toISOString() });
-        return ok(record);
-      }
-
-      // ── PAGES (agent-generated landing pages served at /p/:slug) ──────
-      case "page.create": {
-        const { slug, title, html_body, theme = "dark-futuristic", linked_form_slug, accent } =
-          params as Record<string, string>;
-        if (!slug || !title || !html_body) return fail(400, "slug, title, html_body required");
-        const normSlug = slug.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-        if (!normSlug) return fail(400, "slug resolved to empty after normalization");
-        const page = {
-          slug: normSlug,
-          title,
-          html_body,
-          theme,
-          linked_form_slug: linked_form_slug ?? null,
-          accent: accent ?? null,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-        await writeJson(store(PAGES), normSlug, page);
-        await logActivity({
-          agent_id: identity?.kind === "agent" ? identity.agent_id : null,
-          category: "content",
-          summary: `Landing page "${title}" published at /p/${normSlug}`,
-          details: { slug: normSlug, linked_form_slug: linked_form_slug ?? null },
-        });
-        return ok(page);
-      }
-      case "page.list": {
-        return ok(await listJson(store(PAGES)));
-      }
-      case "page.get": {
-        const { slug } = params as Record<string, string>;
-        if (!slug) return fail(400, "slug required");
-        const record = await readJson(store(PAGES), slug);
-        if (!record) return fail(404, "page not found");
-        return ok(record);
-      }
-      case "page.update": {
-        const { slug, ...patch } = params as Record<string, string>;
-        if (!slug) return fail(400, "slug required");
-        const s = store(PAGES);
-        const existing = await readJson<Record<string, unknown>>(s, slug);
-        if (!existing) return fail(404, "page not found");
-        const updated = { ...existing, ...patch, slug, updated_at: new Date().toISOString() };
-        await writeJson(s, slug, updated);
-        const changedKeys = Object.keys(patch).filter((k) => k !== "slug");
-        await logActivity({
-          agent_id: identity?.kind === "agent" ? identity.agent_id : null,
-          category: "content",
-          summary: `Landing page "${existing.title ?? slug}" updated (${changedKeys.join(", ") || "no fields"})`,
-          details: { slug, changed: changedKeys },
-        });
-        return ok(updated);
-      }
-      case "page.delete": {
-        const { slug } = params as Record<string, string>;
-        if (!slug) return fail(400, "slug required");
-        await store(PAGES).delete(slug);
-        return ok({ slug, deleted: true });
       }
 
       // ── OUTREACH (ICP → leads → emails → replies) ─────────────────
@@ -3623,6 +3474,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.write": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.write", params);
         // Records a "social" job for the given leads (or every lead with no usable email but a Facebook, Instagram or LinkedIn page);
         // the page then POSTs { task: "social", params } to the ai-background function. Same skip rules as emails.
         const { campaign_id, lead_ids, lead_id, channels, regenerate, type, manual_start } = params as Record<string, unknown>;
@@ -3648,6 +3500,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.list": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.list", params);
         const { campaign_id, lead_id } = params as Record<string, string>;
         if (!campaign_id) return fail(400, "campaign_id required");
         const rows = (await listJson<SocialRecord>(store(OUTREACH_SOCIAL), lead_id ? `${campaign_id}/${lead_id}/` : `${campaign_id}/`));
@@ -3656,7 +3509,13 @@ export const handler: Handler = async (event) => {
         return ok(fresh);
       }
 
+      // P3 run H (A4): SQL only. On Blobs it answers exactly as the default case does today.
+      case "outreach.social.create":
+        if (sqlBackend()) return sqlSocialCase("outreach.social.create", params);
+        return fail(400, `Unknown action: ${action}`);
+
       case "outreach.social.update": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.update", params);
         // The user edited a message: saved as written, code-checked, never re-reviewed by the AI automatically.
         const { campaign_id, lead_id, channel, parts } = params as { campaign_id?: string; lead_id?: string; channel?: string; parts?: Record<string, string> };
         if (!campaign_id || !lead_id || !channel || !parts) return fail(400, "campaign_id, lead_id, channel and parts required");
@@ -3693,6 +3552,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.verify": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.verify", params);
         // Runs the free code checks again on one saved message right before it is copied or marked as sent. Blocked = do not copy.
         const { campaign_id, lead_id, channel, part } = params as { campaign_id?: string; lead_id?: string; channel?: string; part?: string };
         if (!campaign_id || !lead_id || !channel) return fail(400, "campaign_id, lead_id and channel required");
@@ -3704,6 +3564,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.mark_sent": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.mark_sent", params);
         // "I sent this by hand" (sent_on = the day it was sent, earlier days allowed) or Undo (sent:false). The message becomes a touch of its
         // own and the draft slot is cleared, so the next message on that channel can be written as a follow-up. The app never sends anything.
         const { campaign_id, lead_id, channel, sent, sent_on, touch_id, part } = params as { campaign_id?: string; lead_id?: string; channel?: string; sent?: boolean; sent_on?: string; touch_id?: string; part?: string };
@@ -3771,6 +3632,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.record_hand": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.record_hand", params);
         // A message sent by hand that HQ never wrote (or an old one): recorded as a touch with its date and text.
         const { campaign_id, lead_id, channel, text, sent_on, kind } = params as { campaign_id?: string; lead_id?: string; channel?: string; text?: string; sent_on?: string; kind?: string };
         if (!campaign_id || !lead_id || !channel) return fail(400, "campaign_id, lead_id and channel required");
@@ -3790,6 +3652,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.touch.delete": {
+        if (sqlBackend()) return sqlSocialCase("outreach.touch.delete", params);
         // Removes a touch that was recorded by hand (HQ's own emails and derived touches are history and stay).
         const { lead_id, touch_id } = params as { lead_id?: string; touch_id?: string };
         if (!lead_id || !touch_id) return fail(400, "lead_id and touch_id required");
@@ -3800,12 +3663,14 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.lead.touches": {
+        if (sqlBackend()) return sqlSocialCase("outreach.lead.touches", params);
         const { campaign_id, lead_id } = params as { campaign_id?: string; lead_id?: string };
         if (!campaign_id || !lead_id) return fail(400, "campaign_id and lead_id required");
         return ok(await leadTouchState(campaign_id, lead_id));
       }
 
       case "outreach.lead.fb_checked": {
+        if (sqlBackend()) return sqlLeadCase("outreach.lead.fb_checked", params);
         // "I looked at this Facebook page": date, what I found and a note. Only this field changes. result null clears it.
         const { campaign_id, lead_id, result, note } = params as { campaign_id?: string; lead_id?: string; result?: string | null; note?: string };
         if (!campaign_id || !lead_id) return fail(400, "campaign_id and lead_id required");
@@ -3818,6 +3683,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.plan": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.plan", params);
         // What a bulk "Write social messages" run would do, for the confirm box. Writes nothing and calls no AI.
         const { leads, channels, regenerate, type } = params as { leads?: Array<{ campaign_id?: string; lead_id?: string }>; channels?: string[]; regenerate?: boolean; type?: string };
         const groups = groupByCampaign(leads);
@@ -3832,6 +3698,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.batch.start": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.batch.start", params);
         const { leads, channels, regenerate, type } = params as { leads?: Array<{ campaign_id?: string; lead_id?: string }>; channels?: string[]; regenerate?: boolean; type?: string };
         if (!(await aiAvailable())) return fail(400, "No AI provider is set up. Add the Gemini key in Settings.");
         const groups = groupByCampaign(leads);
@@ -3855,6 +3722,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.batch.status": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.batch.status", params);
         const rec = await readJson<Record<string, unknown>>(store(OUTREACH_STATE), SOCIAL_BATCH_KEY);
         if (!rec) return ok({ status: "none" });
         const last = Date.parse(String(rec.progress_at ?? rec.started_at ?? ""));
@@ -3863,6 +3731,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.batch.resume": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.batch.resume", params);
         const rec = await readJson<Record<string, unknown> & { groups?: Array<{ campaign_id: string; lead_ids: string[] }>; params?: Record<string, unknown> }>(store(OUTREACH_STATE), SOCIAL_BATCH_KEY);
         if (!rec || !["paused", "stopped"].includes(String(rec.status))) return failCode(409, "There is no paused run to continue.", "not_paused");
         const now = new Date().toISOString();
@@ -3871,13 +3740,26 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.social.delete": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.delete", params);
         const { campaign_id, lead_id, channel } = params as { campaign_id?: string; lead_id?: string; channel?: string };
         if (!campaign_id || !lead_id || !channel) return fail(400, "campaign_id, lead_id and channel required");
         await store(OUTREACH_SOCIAL).delete(socialKey(campaign_id, lead_id, channel));
         return ok({ deleted: true });
       }
 
+      case "outreach.runner.enqueue":
+      case "outreach.runner.jobs":
+      case "outreach.runner.resume":
+      case "outreach.emails.recheck_status":
+      case "outreach.usage.read":
+      case "outreach.usage.set_limit":
+      case "outreach.changes": {
+        if (!sqlBackend()) return fail(501, "Runner jobs need the database backend.");
+        return sqlRunnerCase(action as import("./lib/sql/runneractions.ts").RunnerAction, params); // P4 part B
+      }
+
       case "outreach.job.resume": {
+        if (sqlBackend()) return sqlRestCase("outreach.job.resume", params, identity); // P2 chunk 11
         // Continues a job that paused on Gemini's daily limit. Returns what the page must send to the background
         // function. Drafts already made are never made twice (planning skips leads that have a draft).
         const { campaign_id, force } = params as Record<string, unknown>;
@@ -3898,6 +3780,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.job.resume_due": {
+        if (sqlBackend()) return sqlRestCase("outreach.job.resume_due", params, identity); // P2 chunk 11
         // Paused jobs whose reset time has passed (the dashboard calls this when it is opened and resumes them).
         const ss = store(OUTREACH_STATE);
         const { blobs } = await ss.list();
@@ -3911,6 +3794,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.review.start": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.review.start", params, identity);
         // Records a review job (all unreviewed/"check"/blocked drafts, or the given email_ids); the page then
         // POSTs { task: "review", params: { campaign_id, email_ids } } to the ai-background function.
         const { campaign_id, email_ids } = params as Record<string, unknown>;
@@ -3931,6 +3815,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.browsercheck.plan": {
+        if (sqlBackend()) return sqlLeadgenCase("outreach.browsercheck.plan", params, identity);
         // How many leads a browser check would open and what it would cost (an estimate), shown before anything starts.
         const { campaign_id, lead_id } = params as Record<string, unknown>;
         if (typeof campaign_id !== "string" || !campaign_id) return fail(400, "campaign_id required");
@@ -3942,6 +3827,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.browsercheck.start": {
+        if (sqlBackend()) return sqlLeadgenCase("outreach.browsercheck.start", params, identity);
         // Records the job; the page then POSTs { task: "browsercheck", params: { campaign_id, lead_ids } } to ai-background.
         const { campaign_id, lead_id } = params as Record<string, unknown>;
         if (typeof campaign_id !== "string" || !campaign_id) return fail(400, "campaign_id required");
@@ -3960,6 +3846,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.draft.start": {
+        if (sqlBackend()) return sqlEmailCase("outreach.draft.start", params, identity);
         // Validates and records a drafting job; the page then POSTs the same parameters to the
         // ai-background function, which does the slow work and writes progress to campaign.job.
         const { campaign_id, framework, leads } = params as Record<string, unknown>;
@@ -3979,6 +3866,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.create": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.campaign.create", params, identity);
         const { name, query, structured_query, description } = params as Record<string, unknown>;
         if (typeof name !== "string" || !name.trim()) return fail(400, "name required");
         if (typeof query !== "string" || !query.trim()) return fail(400, "query required");
@@ -4015,12 +3903,14 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.list": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.campaign.list", params, identity);
         const all = await listJsonFast<{ id: string; created_at: string }>(store(OUTREACH_CAMPAIGNS));
         all.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
         return ok(await Promise.all(all.map(async (c) => deriveCampaign(await withLeadCount(withState(c as Record<string, unknown>, await readState(c.id))), await campaignEmails(c.id)))));
       }
 
       case "outreach.campaign.get": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.campaign.get", params, identity);
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         const record = await readCampaign<Record<string, unknown>>(id);
@@ -4029,6 +3919,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.update": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.campaign.update", params, identity);
         // Settings (name, any_trade, ...) go to the campaign record; the running job and sender defaults go to the
         // campaign's state record, so a job and a settings change can never overwrite each other (batch 7).
         const { id, ...patch } = params as Record<string, unknown>;
@@ -4064,6 +3955,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.delete": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.campaign.delete", params, identity);
         // Removes the campaign, all its leads and its unsent drafts. Emails that were already sent stay as history.
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
@@ -4087,6 +3979,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.run": {
+        if (sqlBackend()) return sqlLeadgenCase("outreach.campaign.run", params, identity);
         // Starts the Apify actor asynchronously and returns immediately.
         // Netlify's ~26s function cap means we can't block on a scrape
         // that typically runs 30s–3min. The client polls
@@ -4139,6 +4032,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.campaign.sync": {
+        if (sqlBackend()) return sqlLeadgenCase("outreach.campaign.sync", params, identity);
         // Called by the UI on its poll loop while a campaign is "searching".
         // Queries Apify for run status, imports leads when SUCCEEDED, marks
         // failed when ABORTED/FAILED/TIMED-OUT. Safe no-op if the campaign
@@ -4287,6 +4181,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.leads.list": {
+        if (sqlBackend()) return sqlLeadCase("outreach.leads.list", params);
         const { campaign_id, limit = 500 } = params as Record<string, unknown>;
         if (typeof campaign_id !== "string" || !campaign_id) return fail(400, "campaign_id required");
         const rows = await listJsonFast<{ created_at?: string; name?: string; email?: string | null; website?: string | null; address?: string | null; category?: string | null; excluded?: boolean; is_test?: boolean; raw?: unknown }>(
@@ -4309,6 +4204,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.lead.set_email": {
+        if (sqlBackend()) return sqlLeadCase("outreach.lead.set_email", params);
         // Edit email (Prospects detail panel): the address you type is saved on the lead itself (source "manual" + date), so the
         // campaign page, CSV and drafting use it. Only the email fields change. A website re-check never replaces it. Unsent drafts
         // for the lead get the new To address. The already-contacted / bounced checks still run on the new address (a warning is returned).
@@ -4357,6 +4253,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.leads.update": {
+        if (sqlBackend()) return sqlLeadCase("outreach.leads.update", params);
         // Per-lead things you control (send only the ones you want to change):
         //   excluded (true = never draft this lead), trade_override (true = include although
         //   it looks like a different trade), owner_name (your own entry; "" clears it).
@@ -4404,6 +4301,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.prospects.list": {
+        if (sqlBackend()) return sqlLeadCase("outreach.prospects.list", params);
         // Every lead across all campaigns in one slim list (no raw Apify blob), for the Prospects page.
         const [leads, emails, campaigns, socials, replyRows, storedTouches] = await Promise.all([
           listJsonFast<Record<string, unknown>>(store(OUTREACH_LEADS)),
@@ -4482,6 +4380,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.lead.screenshot.get": {
+        if (sqlBackend()) return sqlLeadCase("outreach.lead.screenshot.get", params);
         const { campaign_id, lead_id } = params as Record<string, string>;
         if (!campaign_id || !lead_id) return fail(400, "campaign_id and lead_id required");
         const rec = await readJson<{ jpeg_base64: string; saved_at: string; bytes: number }>(store(LEAD_SCREENSHOTS), `${campaign_id}/${lead_id}`);
@@ -4490,6 +4389,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.leads.count": {
+        if (sqlBackend()) return sqlCampaignCase("outreach.leads.count", params, identity);
         const { campaign_id } = params as Record<string, string>;
         if (!campaign_id) return fail(400, "campaign_id required");
         const { blobs } = await store(OUTREACH_LEADS).list({ prefix: `${campaign_id}/` });
@@ -4497,6 +4397,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.leads.add_test": {
+        if (sqlBackend()) return sqlLeadgenCase("outreach.leads.add_test", params, identity);
         // Self-seed a test lead so the attendee can demo the full send-→-reply
         // loop using their own email. Shows as 🧪 TEST in the UI.
         const { campaign_id, name, email, notes } = params as Record<string, string>;
@@ -4542,6 +4443,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.leads.delete": {
+        if (sqlBackend()) return sqlLeadCase("outreach.leads.delete", params);
         const { campaign_id, lead_id } = params as Record<string, string>;
         if (!campaign_id || !lead_id) return fail(400, "campaign_id and lead_id required");
         const leadsStore = store(OUTREACH_LEADS);
@@ -4584,6 +4486,7 @@ export const handler: Handler = async (event) => {
 
       case "outreach.leads.enrich_one":
       case "outreach.leads.check_site": {
+        if (sqlBackend()) return sqlLeadgenCase(action === "outreach.leads.check_site" ? "outreach.leads.check_site" : "outreach.leads.enrich_one", params, identity);
         // enrich_one: the "Find emails" pass. One website check per lead (homepage, contact and
         // About pages): finds an email when the lead has none, and records chat/booking signals,
         // social links, the owner's name and the gap score. Runs one lead at a time so the UI can
@@ -4639,6 +4542,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.generate_one": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.generate_one", params, identity);
         // Drafts exactly one email for one lead at one sequence step (see draftOne).
         // Kept for agents that loop with their own pacing. The app itself drafts in
         // the background (outreach.draft.start + the ai-background function).
@@ -4651,6 +4555,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.create": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.create", params, identity);
         // Agent-authored draft — skips Gemini entirely. The calling agent
         // (Claude Code, OpenClaw, Hermes, whatever) writes its own subject
         // and body, we just persist it as a drafted email. Same downstream
@@ -4744,6 +4649,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.generate": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.generate", params, identity);
         // Gemini drafts a per-lead email. We write one email record per
         // lead under OUTREACH_EMAILS and bump the campaign's emails_generated.
         const { campaign_id, sender_name, sender_company, sender_offer } = params as Record<string, string>;
@@ -4841,6 +4747,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.list": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.list", params, identity);
         const { campaign_id, limit = 500 } = params as Record<string, unknown>;
         if (typeof campaign_id !== "string") return fail(400, "campaign_id required");
         // Speed (8c): the drafts and the leads store are read in parallel, many blobs at a time, and the campaign's leads come out of the one
@@ -4876,6 +4783,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.update": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.update", params, identity);
         // Lets the UI tweak a drafted email (subject/body) before send. Only
         // drafts are editable — a sent email is a record of what went out.
         const { campaign_id, email_id, subject, body_text, body_html, to_email, review_status } = params as Record<string, string>;
@@ -4930,6 +4838,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.emails.delete": {
+        if (sqlBackend()) return sqlEmailCase("outreach.emails.delete", params, identity);
         // Deletes one drafted email. Sent emails are kept as history.
         const { campaign_id, email_id } = params as Record<string, string>;
         if (!campaign_id || !email_id) return fail(400, "campaign_id and email_id required");
@@ -4956,6 +4865,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.footer.preview": {
+        if (sqlBackend()) return sqlEmailCase("outreach.footer.preview", params, identity);
         // Exactly what send will append to a draft (sign-off + opt-out line),
         // computed by the same function the sender uses — so the UI preview
         // can't drift from the real email.
@@ -5021,7 +4931,7 @@ export const handler: Handler = async (event) => {
           if (typeof p[k] !== "string") return null;
           return (p[k] as string).trim().slice(0, max);
         };
-        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["named_sources", 400]] as const) {
+        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["named_sources", 400], ["offer_email1", 300], ["offer_email2", 300], ["offer_email3", 300], ["offer_social", 300]] as const) {
           const v = text(k, max);
           if (v === null) return fail(400, `${k} must be a string`);
           if (v !== undefined) next[k] = v;
@@ -5122,11 +5032,13 @@ export const handler: Handler = async (event) => {
           if (t.field === "draft_model") next.gemini_model = t.v; // keep the legacy field in step
         });
         next.updated_at = new Date().toISOString();
+        if (sqlBackend()) { await sqlStore((tx, st) => st.writeSettings(tx, current as Record<string, unknown>, next as Record<string, unknown>)); return ok({ ...(await settingsView(next)), model_errors: modelErrors }); } // P2 chunk 9: only the changed fields
         await writeJson(store(OUTREACH_SETTINGS), "settings", next);
         return ok({ ...(await settingsView(next)), model_errors: modelErrors });
       }
 
       case "outreach.emails.send": {
+        if (sqlBackend()) return sqlSendCase("outreach.emails.send", params, identity, event.headers["x-forwarded-proto"] && event.headers["x-forwarded-host"] ? `${event.headers["x-forwarded-proto"]}://${event.headers["x-forwarded-host"]}` : (process.env.URL ?? ""));
         // Sends drafted emails via AgentMail. Rewrites outbound links
         // through the /t/:token tracker first, records AgentMail's
         // message_id + thread_id for later webhook correlation.
@@ -5358,6 +5270,7 @@ export const handler: Handler = async (event) => {
 
       // ── INBOX (AgentMail inbound replies) ─────────────────────────
       case "outreach.replies.list": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.list", params, identity, "");
         const { campaign_id, limit = 200 } = params as Record<string, unknown>;
         const s = store(OUTREACH_REPLIES);
         const prefix = typeof campaign_id === "string" && campaign_id ? `${campaign_id}/` : undefined;
@@ -5370,6 +5283,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.replies.delete": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.delete", params, identity, "");
         // Removes one inbound reply from the Inbox. Does not touch the lead,
         // so a do-not-contact flag set by this reply stays in force.
         const { id } = params as Record<string, string>;
@@ -5387,6 +5301,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.replies.get": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.get", params, identity, "");
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         const s = store(OUTREACH_REPLIES);
@@ -5399,7 +5314,36 @@ export const handler: Handler = async (event) => {
       }
 
       // ── Follow-up reminders (batch 8c). Read-time: due dates come from what was sent and the Settings gaps; nothing here sends. ──
+      // P3 run H: SQL only. On Blobs they answer exactly as the default case does today.
+      case "outreach.today":
+      case "outreach.menu.counts":
+      case "outreach.stats":
+        if (sqlBackend()) return sqlTodayCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.tracker.list":
+      case "outreach.tracker.lead":
+      case "outreach.lead.reply_status":
+        // P3 run I: new actions, SQL only. On Blobs they answer exactly as the default case does today.
+        if (sqlBackend()) return sqlTrackerCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.inbox.list":
+        // P3 run J: the Inbox list with the reply-status filters (lib/sql/replies.ts), SQL only. On Blobs it answers as the default case does today.
+        if (sqlBackend()) return sqlReplyCase("outreach.inbox.list", params, identity, "");
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.analytics.overview":
+        // P3 run J: the Analytics screen (lib/sql/analytics.ts), SQL only.
+        if (sqlBackend()) return sqlRestCase("outreach.analytics.overview", params, identity);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.campaign.archive":
+      case "outreach.campaign.unarchive":
+        if (sqlBackend()) return sqlCampaignCase(action, params, identity);
+        return fail(400, `Unknown action: ${action}`);
+      case "outreach.send.plan":
+        // P2 chunk 6: new action (C1 planSend), SQL only. On Blobs it answers exactly as the default case does today.
+        if (sqlBackend()) return sqlSendCase("outreach.send.plan", params, identity, "");
+        return fail(400, `Unknown action: ${action}`);
       case "outreach.send.today": {
+        if (sqlBackend()) return sqlSendCase("outreach.send.today", params, identity, "");
         // Real emails sent today (all campaigns; the day is in the Settings time zone, India when blank; mock, test-lead and own-address sends excluded) and the daily limit. Read-only; used by the send confirm boxes.
         const st = await readOutreachSettings();
         const tzs = (st.time_zone ?? "").trim();
@@ -5409,6 +5353,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "followups.list": {
+        if (sqlBackend()) return sqlSocialCase("followups.list", params);
         const t0 = Date.now();
         const settings = await readOutreachSettings();
         const tzName = (settings.time_zone ?? "").trim();
@@ -5463,6 +5408,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "followups.update": {
+        if (sqlBackend()) return sqlSocialCase("followups.update", params);
         // One small note per lead, channel and step: skip, move the date, note. Only this store changes.
         const { lead_id, channel, step_key, op, value } = params as { lead_id?: string; channel?: string; step_key?: string; op?: string; value?: unknown };
         if (!lead_id || !channel || !step_key || !op) return fail(400, "lead_id, channel, step_key and op required");
@@ -5486,6 +5432,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "followups.replied": {
+        if (sqlBackend()) return sqlSocialCase("followups.replied", params);
         // "They replied" by hand (a reply that came on Facebook, LinkedIn and so on): stops every channel for this lead. undo:true clears it.
         const { lead_id, undo } = params as { lead_id?: string; undo?: boolean };
         if (!lead_id) return fail(400, "lead_id required");
@@ -5496,6 +5443,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "followups.linkedin": {
+        if (sqlBackend()) return sqlSocialCase("followups.linkedin", params);
         const { lead_id, op } = params as { lead_id?: string; op?: string };
         if (!lead_id || !op) return fail(400, "lead_id and op required");
         const fs2 = store(OUTREACH_FOLLOWUPS);
@@ -5510,6 +5458,7 @@ export const handler: Handler = async (event) => {
 
       // Draft a reply to an inbound answer: the AI writes two short parts, code adds three call times and the booking link. Never sent.
       case "outreach.reply.draft": {
+        if (sqlBackend()) return sqlReplyCase("outreach.reply.draft", params, identity, "");
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         const settings = await readOutreachSettings();
@@ -5555,6 +5504,7 @@ export const handler: Handler = async (event) => {
       }
 
       case "outreach.reply.send": {
+        if (sqlBackend()) return sqlReplyCase("outreach.reply.send", params, identity, "");
         // Sends the edited reply draft through AgentMail as a reply in the SAME thread, from the inbox the original email went out from.
         // Never automatic: the Inbox asks first (recipient, subject and the full text). `preview: true` returns exactly what would go out and sends nothing.
         const { id, text: rawText, preview, resend } = params as { id?: string; text?: string; preview?: boolean; resend?: boolean };
@@ -5601,50 +5551,9 @@ export const handler: Handler = async (event) => {
         return ok({ sent: true, message_id: resp.message_id ?? null, ...view, thread_id: resp.thread_id ?? view.thread_id });
       }
 
-      case "outreach.replies.convert_to_task": {
-        // Sugar action: read a reply, create a kanban task card with the
-        // quoted body. Ties the outreach loop back to the Tasks board.
-        const { id } = params as Record<string, string>;
-        if (!id) return fail(400, "id required");
-        const s = store(OUTREACH_REPLIES);
-        const { blobs } = await s.list();
-        let reply: Record<string, unknown> | null = null;
-        for (const b of blobs) {
-          const rec = await readJson<Record<string, unknown>>(s, b.key);
-          if ((rec as { id?: string } | null)?.id === id) {
-            reply = rec;
-            break;
-          }
-        }
-        if (!reply) return fail(404, "reply not found");
-        const taskId = nanoid(10);
-        const now = new Date().toISOString();
-        const from = (reply.from as string) ?? "unknown";
-        const preview = ((reply.text as string) ?? "").slice(0, 200);
-        const task = {
-          id: taskId,
-          title: `Reply from ${from}`,
-          description: `${(reply.subject as string) ?? "(no subject)"}\n\n${preview}\n\nCampaign: ${reply.campaign_id ?? "—"}`,
-          status: "needs_input",
-          assignee_id: null,
-          priority: "medium",
-          source: "outreach_reply",
-          reply_id: id,
-          created_at: now,
-          updated_at: now,
-        };
-        await writeJson(store(TASKS), taskId, task);
-        await logActivity({
-          agent_id: identity?.kind === "agent" ? identity.agent_id : null,
-          category: "decision",
-          summary: `Reply from ${from} converted to task`,
-          details: { task_id: taskId, reply_id: id },
-        });
-        return ok(task);
-      }
-
       // ── ANALYTICS ─────────────────────────────────────────────────
       case "outreach.analytics.summary": {
+        if (sqlBackend()) return sqlRestCase("outreach.analytics.summary", params, identity); // P2 chunk 11
         // Derives counters from the emails store instead of the campaign's
         // cached counters — the cache is race-prone when AgentMail fires
         // sent+delivered webhooks within the same millisecond. Reading
@@ -5703,6 +5612,7 @@ export const handler: Handler = async (event) => {
 
       // ── MISSED REPLIES (read-only toward AgentMail) ───────────────
       case "outreach.replies.sync": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.sync", params, identity, "");
         // Reads the last N days of messages from every AgentMail inbox and stores the inbound ones HQ does not have yet
         // (same record, flag and opt-out rules as the webhook). Never sends, deletes or changes anything in AgentMail.
         const { days = 14, max_new = 40 } = params as { days?: number; max_new?: number };
@@ -5800,6 +5710,7 @@ export const handler: Handler = async (event) => {
 
       // ── WEBHOOK HEALTH TEST ───────────────────────────────────────
       case "outreach.webhook.test": {
+        if (sqlBackend()) return sqlReplyCase("outreach.webhook.test", params, identity, event.headers["x-forwarded-proto"] && event.headers["x-forwarded-host"] ? `${event.headers["x-forwarded-proto"]}://${event.headers["x-forwarded-host"]}` : (process.env.URL ?? ""));
         // The "Run test" button. First call sends a closed-loop email (AgentMail inbox -> same inbox) and watches the
         // webhook's event log for ~8 s; the page repeats the call with check_only (no new email) until 45 s have passed.
         // Events have been seen arriving about 20 s late, so one short wait is not enough.
@@ -5820,7 +5731,7 @@ export const handler: Handler = async (event) => {
             method: "POST",
             body: JSON.stringify({
               to: [address],
-              subject: "ShiftForge HQ webhook health check",
+              subject: HEALTH_CHECK_SUBJECT, // D2: "Alcance webhook health check" (lib/replies.ts)
               text: "This is an automated test from your Alcance dashboard. If you see event counters tick on the Webhooks page, your integration is wired correctly.",
               html: "<p>This is an automated test from your Alcance dashboard.</p><p>If you see event counters tick on the Webhooks page, your integration is wired correctly.</p>",
             }),
@@ -5853,6 +5764,7 @@ export const handler: Handler = async (event) => {
       // Note: base webhook.create/list/events are defined above. We add
       // a typed creation path here so the UI can tag a webhook as AgentMail.
       case "webhook.create_typed": {
+        if (sqlBackend()) return sqlReplyCase("webhook.create_typed", params, identity, "");
         const { name, description = "", service = "generic" } = params as Record<string, string>;
         if (!name) return fail(400, "name required");
         const id = nanoid(12);
@@ -5868,11 +5780,64 @@ export const handler: Handler = async (event) => {
         return ok(w);
       }
       case "webhook.delete": {
+        if (sqlBackend()) return sqlReplyCase("webhook.delete", params, identity, "");
         const { id } = params as Record<string, string>;
         if (!id) return fail(400, "id required");
         await store(WEBHOOKS).delete(id);
         return ok({ id, deleted: true });
       }
+
+      case "webhook.set_secret":
+        // P2 chunk 7: new action (R4, the AgentMail signing secret), SQL only. On Blobs it answers exactly as the default case does today.
+        if (sqlBackend()) return sqlReplyCase("webhook.set_secret", params, identity, "");
+        return fail(400, `Unknown action: ${action}`);
+      case "agent.revoke":
+      case "agent.set_scope":
+        // P2 chunk 9: new actions (R6: revoke a key, change what it may do), SQL only. On Blobs they answer as the default case does today.
+        if (sqlBackend()) return sqlAccessCase(action, params, identity);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "form.update":
+      case "form.delete":
+      case "form.link":
+      case "links.list":
+      case "links.create":
+      case "links.update":
+      case "links.delete":
+      case "links.build":
+        // P2 chunk 10: new actions (A2 forms, A3 links library), SQL only. On Blobs they answer as the default case does today.
+        if (sqlBackend()) return sqlFormCase(action, params);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "outreach.country.list": // P3 run K (Settings V1, V3, V9): country profiles and the last cleanup, SQL only
+      case "outreach.country.update":
+      case "outreach.country.blackout.add":
+      case "outreach.country.blackout.remove":
+      case "outreach.country.holiday.add":
+      case "outreach.country.holiday.remove":
+      case "outreach.cleanup.last":
+        if (sqlBackend()) return sqlRestCase(action, params, identity);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "approval.create":
+      case "connector.sessions.list": // P2b (V8 backend): the connector's sign-ins, never their tokens; SQL only, master key only
+      case "connector.sessions.revoke":
+        // P2 chunk 11: new action (C1: Lakshmi's say-so for a send plan or for marking drafts ready), SQL only, master key only.
+        if (sqlBackend()) return sqlRestCase(action, params, identity);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "outreach.leads.add":
+        // P2 chunk 4: new action (A1 add lead), SQL only. On Blobs it answers exactly as the default case does today.
+        if (sqlBackend()) return sqlLeadgenCase("outreach.leads.add", params, identity);
+        return fail(400, `Unknown action: ${action}`);
+
+      case "outreach.lead.facts.list":
+      case "outreach.lead.facts.add":
+      case "outreach.lead.facts.delete":
+      case "outreach.search":
+        // P2 chunk 3: new actions, SQL only. On Blobs they answer exactly as the default case below does today.
+        if (sqlBackend()) return sqlLeadCase(action as import("./lib/sql/leads.ts").LeadAction, params);
+        return fail(400, `Unknown action: ${action}`);
 
       default:
         return fail(400, `Unknown action: ${action}`);

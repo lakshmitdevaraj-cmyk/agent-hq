@@ -1,0 +1,105 @@
+// P4 part B: waking a runner. Only when there is work, never on a timer.
+//   1. When a job is added: ONE InstaBox `exec` that starts the runner detached (nohup, output to a file). The call can take a
+//      while (it wakes a paused machine), so the app does not wait for it (`startRunnerNoWait`). Any 4xx/5xx/409 (incl.
+//      machine_cooldown) or a network error means "not started", and GitHub Actions is dispatched at once.
+//   2. While a job is being watched (`watchJobs`, called by the action a page already polls for a running job): a job still
+//      queued after 2 minutes gets a GitHub dispatch. No background timer.
+//   3. The Mac command (runner/mac.mjs) is the last resort, run by hand.
+// A runner takes a job under a row lock (lib/sql/runnerjobs.ts), so a wake that arrives late or twice is harmless. What was
+// tried is kept in `runner_jobs.wake_state` (status numbers and times only). A key never reaches a record, an error or a log.
+import type { Q } from "./sql/leads.ts";
+
+type Row = Record<string, unknown>;
+export type WakeEnv = Record<string, string | undefined>;
+export type WakeDeps = { fetch?: typeof fetch; env?: WakeEnv };
+
+export const IBX_BASE = "https://api.instabox.sh";
+/** A job still queued after this long gets the GitHub backup. */
+export const BACKUP_AFTER_MINUTES = 2;
+/** At most this many GitHub dispatches in any hour, whatever is queued: Actions minutes cannot be burnt by a loop. */
+export const MAX_DISPATCH_PER_HOUR = 10;
+const WORKFLOW = "runner.yml";
+const WORKFLOW_FILE = /^[A-Za-z0-9_.-]{1,60}\.ya?ml$/;
+const SAFE_DIR = /^[~/A-Za-z0-9._-]{1,80}$/;
+
+const envOf = (d: WakeDeps): WakeEnv => d.env ?? (process.env as WakeEnv);
+const doFetch = (d: WakeDeps): typeof fetch => d.fetch ?? fetch;
+
+async function note(q: Q, id: string, key: "instabox" | "github", value: Row): Promise<void> {
+  await q`update runner_jobs set wake_state = wake_state || ${q.json({ [key]: value } as never)}, updated_at = now() where id = ${id}`;
+}
+
+/** InstaBox: find the machine, start the runner on it detached. Returns started / failed / not_configured. */
+async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | "failed" | "not_configured"> {
+  const env = envOf(d), key = env.INSTABOX_API_KEY;
+  if (!key) { await note(q, id, "instabox", { ok: false, at: new Date().toISOString(), why: "not_configured" }); return "not_configured"; }
+  const headers = { "X-API-Key": key, "Content-Type": "application/json" };
+  let status = 0;
+  try {
+    const list = await doFetch(d)(`${IBX_BASE}/v1/machines`, { method: "GET", headers, signal: AbortSignal.timeout(20_000) });
+    status = list.status;
+    if (list.status === 200) {
+      const j = (await list.json()) as unknown;
+      const arr = Array.isArray(j) ? j : ((j as Row)?.machines ?? (j as Row)?.items ?? []) as Row[];
+      const name = env.INSTABOX_MACHINE || "shiftforge";
+      const m = (arr as Row[]).find((x) => x.name === name);
+      if (m?.id) {
+        const dir = env.INSTABOX_RUNNER_DIR && SAFE_DIR.test(env.INSTABOX_RUNNER_DIR) ? env.INSTABOX_RUNNER_DIR : "~/agent-hq";
+        const cmd = `cd ${dir} && (git pull -q --ff-only >/dev/null 2>&1 || true); nohup setsid node runner/local.mjs --by instabox >> ~/runner.log 2>&1 & echo launched`;
+        const r = await doFetch(d)(`${IBX_BASE}/v1/machines/${encodeURIComponent(String(m.id))}/exec`, { method: "POST", headers, body: JSON.stringify({ cmd }), signal: AbortSignal.timeout(55_000) });
+        status = r.status;
+      } else status = 404;
+    }
+  } catch { status = 0; }
+  const ok = status >= 200 && status < 300;
+  await note(q, id, "instabox", { ok, at: new Date().toISOString(), status });
+  return ok ? "started" : "failed";
+}
+
+/** Takes the one GitHub dispatch slot of a job, then dispatches. `afterMinutes` 0 = at once (InstaBox said no). */
+async function dispatchGithub(q: Q, id: string, d: WakeDeps, afterMinutes: number): Promise<"dispatched" | "not_configured" | "skipped"> {
+  const env = envOf(d), token = env.GITHUB_DISPATCH_TOKEN, repo = env.GITHUB_REPO;
+  if (!token || !repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return "not_configured";
+  // One update decides who dispatches. Only a job still queued, ONCE per job (a failed dispatch is not repeated: it may have gone
+  // through), and no more than MAX_DISPATCH_PER_HOUR in the last hour across all jobs.
+  const got = await q`update runner_jobs set wake_state = wake_state || ${q.json({ github: { ok: null, at: new Date().toISOString() } } as never)}, updated_at = now()
+    where id = ${id} and status = 'queued' and created_at <= now() - make_interval(mins => ${afterMinutes})
+      and wake_state->'github' is null
+      and (select count(*) from runner_jobs where (wake_state->'github'->>'at')::timestamptz > now() - interval '1 hour') < ${MAX_DISPATCH_PER_HOUR}
+    returning id`;
+  if (got.length === 0) return "skipped";
+  let status = 0;
+  try {
+    const r = await doFetch(d)(`https://api.github.com/repos/${repo}/actions/workflows/${env.GITHUB_WORKFLOW_FILE && WORKFLOW_FILE.test(env.GITHUB_WORKFLOW_FILE) ? env.GITHUB_WORKFLOW_FILE : WORKFLOW}/dispatches`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "alcance-runner", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: env.GITHUB_WORKFLOW_REF || "main", inputs: { by: "github" } }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    status = r.status;
+  } catch { status = 0; }
+  await note(q, id, "github", { ok: status === 204, at: new Date().toISOString(), status });
+  return "dispatched";
+}
+
+/** After a job is added: InstaBox first; if it did not start, GitHub at once. Returns what happened. */
+export async function startRunner(q: Q, id: string, d: WakeDeps = {}): Promise<{ instabox: string; github?: string }> {
+  const instabox = await wakeInstabox(q, id, d);
+  if (instabox === "started") return { instabox };
+  const gh = await dispatchGithub(q, id, d, 0);
+  return { instabox, github: gh === "skipped" ? undefined : gh };
+}
+
+/** The same, without waiting: the app's answer does not depend on it. Errors are swallowed (the 2-minute backup covers a lost wake). */
+export function startRunnerNoWait(q: Q, id: string, d: WakeDeps = {}): void {
+  startRunner(q, id, d).catch(() => {});
+}
+
+/** Called while a page watches its jobs: dispatches the GitHub backup for jobs still queued after 2 minutes. */
+export async function watchJobs(q: Q, ids: string[], d: WakeDeps = {}): Promise<{ dispatched: number }> {
+  if (ids.length === 0) return { dispatched: 0 };
+  const due = await q`select id from runner_jobs where id = any(${ids}::uuid[]) and status = 'queued' and created_at <= now() - make_interval(mins => ${BACKUP_AFTER_MINUTES})`;
+  let dispatched = 0;
+  for (const r of due) if ((await dispatchGithub(q, r.id as string, d, BACKUP_AFTER_MINUTES)) === "dispatched") dispatched++;
+  return { dispatched };
+}

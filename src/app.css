@@ -14,8 +14,8 @@
   --inset: 241 243 247;    /* fields and code blocks */
   --line: 226 229 235;     /* #E2E5EB */
   --fg: 28 32 48;          /* #1C2030 */
-  --fg2: 85 92 108;        /* #555C6C (darker than #5D6475, which missed 4.5:1 on tinted fills) */
-  --muted: 96 103 117;     /* #606775 (darker than #6B7280, which missed 4.5:1 on tinted rows) */
+  --fg2: 58 64 80;        /* #3A4050 (at least 7:1; #555C6C was hard to read) */
+  --muted: 72 79 95;     /* #484F5F (at least 7:1; #606775 was hard to read) */
   --primary: 47 91 211;    /* #2F5BD3 */
   --on-solid: 255 255 255; /* text on a solid colour */
   /* Text colours for use on tinted backgrounds: a little darker than the solid colours so they pass 4.5:1 */
@@ -30,7 +30,7 @@
   --flag: 90 69 194;       /* #5A45C2 */
   --fs-min: 12px;          /* nothing is smaller than this */
   --fs-label: 13px;        /* badges, labels, table headers, dates, helper notes */
-  --fs-body: 14.5px;       /* normal text, messages, table cells */
+  --fs-body: 14px;        /* normal text, messages, table cells */
   --tint: 0.10;            /* strength of tinted badge backgrounds */
 }
 @media (prefers-color-scheme: dark) {
@@ -41,8 +41,8 @@
     --inset: 11 13 18;
     --line: 38 42 53;      /* #262A35 */
     --fg: 236 237 241;     /* #ECEDF1 */
-    --fg2: 163 168 182;    /* #A3A8B6 */
-    --muted: 138 144 160;  /* #8A90A0 */
+    --fg2: 200 204 214;    /* #C8CCD6 */
+    --muted: 178 183 196;  /* #B2B7C4 */
     --primary: 157 184 245; /* #9DB8F5 */
     --on-solid: 15 17 23;  /* #0F1117 */
     --primary-ink: 157 184 245;
@@ -64,8 +64,8 @@
   --inset: 11 13 18;
   --line: 38 42 53;      /* #262A35 */
   --fg: 236 237 241;     /* #ECEDF1 */
-  --fg2: 163 168 182;    /* #A3A8B6 */
-  --muted: 138 144 160;  /* #8A90A0 */
+  --fg2: 200 204 214;    /* #C8CCD6 */
+  --muted: 178 183 196;  /* #B2B7C4 */
   --primary: 157 184 245; /* #9DB8F5 */
   --on-solid: 15 17 23;  /* #0F1117 */
   --primary-ink: 157 184 245;
@@ -92,15 +92,14 @@ body,
   padding: 0;
 }
 
-/* Bump the root so every rem-based Tailwind size (text-sm, text-base, gap, padding)
-   scales up about 6% — the dashboard was reading a touch tight at 16px default. */
 html {
-  font-size: 17px;
+  font-size: 16px;
 }
 
 body {
-  font-family: "Rajdhani", system-ui, sans-serif;
-  font-weight: 500;
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-size: var(--fs-body);
+  font-weight: 400;
   color: rgb(var(--fg));
   background: rgb(var(--page));
   -webkit-font-smoothing: antialiased;
@@ -108,12 +107,8 @@ body {
   overflow-x: hidden;
 }
 
-h1,
-h2,
-h3,
-.font-display {
-  font-family: "Orbitron", sans-serif;
-  letter-spacing: 0.02em;
+button, input, select, textarea {
+  font-family: inherit;
 }
 
 .font-mono,
@@ -121,10 +116,6 @@ code,
 pre {
   font-family: "JetBrains Mono", monospace;
 }
-
-/* ── Background: flat page colour (no glow, no grid) ── */
-.app-bg { position: fixed; inset: 0; z-index: -2; background: rgb(var(--page)); }
-.grid-bg { display: none; }
 
 /* ── Glass card (now a plain card) ── */
 .glass {
@@ -142,36 +133,19 @@ pre {
   border-color: rgb(var(--primary) / 0.5);
 }
 
-/* ── Stat number ─────────────────────────────── */
+/* ── Stat number and page title ─────────────── */
 .stat-num {
-  font-family: "Orbitron", sans-serif;
   font-weight: 700;
-  font-size: 38px;
-  line-height: 1;
+  font-size: 32px;
+  line-height: 1.15;
   color: rgb(var(--fg));
   white-space: nowrap;
 }
-@media (min-width: 1300px) { .stat-num { font-size: 48px; } }
-
-/* ── Page header ─────────────────────────────── */
 .page-title {
-  position: relative;
-  display: inline-block;
-  font-family: "Orbitron", sans-serif;
+  margin: 0;
   font-weight: 700;
-  font-size: clamp(2rem, 7vw, 3rem);
-  letter-spacing: 0.01em;
-  padding-bottom: 10px;
-}
-.page-title::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  width: 72%;
-  background: linear-gradient(90deg, rgb(var(--primary)), transparent);
-  border-radius: 2px;
+  font-size: 28px;
+  line-height: 1.25;
 }
 
 /* ── Sidebar nav pill ─────────────────────────────── */
@@ -179,12 +153,13 @@ pre {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 52px;
-  padding: 0 16px;
-  border-radius: 12px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: 8px;
   color: rgb(var(--fg2));
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  font-size: 15px;
+  font-weight: 500;
   transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 .nav-pill:hover {
@@ -195,6 +170,7 @@ pre {
   color: rgb(var(--primary));
   background: rgb(var(--primary) / 0.14);
   box-shadow: inset 0 0 0 1px rgb(var(--primary) / 0.4);
+  font-weight: 600;
 }
 
 /* ── Pulse dot ─────────────────────────────── */

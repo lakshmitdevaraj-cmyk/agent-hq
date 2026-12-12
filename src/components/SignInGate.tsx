@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
 import ThemeSwitch from "./ThemeSwitch";
-import { call, clearApiKey, setApiKey, SIGNIN_EVENT } from "@/lib/api";
+import { acceptKey, signInNeeded, verifyKey, SIGNIN_EVENT } from "@/lib/api";
 
 /**
  * Full-screen "paste your API key" prompt. Shown when the server says this
- * browser has no (valid) key. The key is the one on the Integrations page of a
- * browser that is already signed in.
+ * browser has no (valid) key. Screen calls wait in lib/api.ts while it is open.
  */
 export default function SignInGate() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(signInNeeded);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -17,6 +16,7 @@ export default function SignInGate() {
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(SIGNIN_EVENT, show);
+    if (signInNeeded()) show();
     return () => window.removeEventListener(SIGNIN_EVENT, show);
   }, []);
 
@@ -28,15 +28,18 @@ export default function SignInGate() {
     if (!key) return;
     setBusy(true);
     setErr(null);
-    setApiKey(key);
     try {
-      await call("config.status"); // any authenticated call proves the key
-      window.location.reload();
+      // The key is saved only after the server accepts it.
+      if (await verifyKey(key)) {
+        acceptKey(key);
+        window.location.reload();
+        return;
+      }
+      setErr("That key was not accepted. Check it and paste it again.");
     } catch {
-      clearApiKey();
-      setErr("That key was not accepted. Copy it again from Integrations on a signed-in browser.");
-      setBusy(false);
+      setErr("Could not reach the server. Try again.");
     }
+    setBusy(false);
   }
 
   return (
@@ -47,7 +50,7 @@ export default function SignInGate() {
           <h2 className="font-display text-xl font-bold text-fg">Sign in</h2>
         </div>
         <p className="text-sm text-fg2 mb-4">
-          Paste your Alcance API key. You can copy it from the Integrations page in a browser that is already signed in.
+          Paste your Alcance API key.
         </p>
         <input
           autoFocus

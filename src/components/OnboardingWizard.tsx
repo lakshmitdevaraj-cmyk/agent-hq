@@ -31,8 +31,8 @@ const STEPS: Step[] = [
     service: "gemini",
     title: "Gemini API Key",
     eyebrow: "01 / Brain",
-    tagline: "Powers voice, ICP preview, and email drafting.",
-    why: "Your agent's brain. Free tier covers voice conversations, natural-language ICP-to-query conversion, and AI-written outreach emails. No credit card required.",
+    tagline: "Writes and checks your outreach messages.",
+    why: "Writes the backup drafts and checks messages. The free tier is enough for normal use and needs no credit card.",
     getKeyUrl: "https://aistudio.google.com/apikey",
     getKeyLabel: "Google AI Studio",
     placeholder: "AIza…",
@@ -41,8 +41,8 @@ const STEPS: Step[] = [
     service: "apify",
     title: "Apify API Token",
     eyebrow: "02 / Scrape",
-    tagline: "Finds real businesses from your ICP description.",
-    why: "Runs the Google Maps scraper that turns \"dental clinics in Austin\" into 50 real leads with names, emails, and phones. Free tier: $5 credit on signup, ~12,500 leads.",
+    tagline: "Finds real businesses and checks their websites.",
+    why: "Runs the Google Maps search that turns \"plumbers in Katy, TX\" into real leads with names, emails and phones, and the website and browser checks. New accounts get a small free credit; Settings shows what you have used.",
     getKeyUrl: "https://console.apify.com/settings/integrations",
     getKeyLabel: "Apify Console",
     placeholder: "apify_api_…",
@@ -51,8 +51,8 @@ const STEPS: Step[] = [
     service: "agentmail",
     title: "AgentMail API Key",
     eyebrow: "03 / Send",
-    tagline: "Inbox provisioned in seconds. Sends and receives.",
-    why: "Each dashboard gets its own agent inbox. No domain, no DNS, no warmup. Send outreach, receive real replies, agent acts on them. Built for this use case.",
+    tagline: "Sends your emails and receives the replies.",
+    why: "Sends the emails you approve from your sending inbox and brings replies and delivery news back to Alcance.",
     getKeyUrl: "https://www.agentmail.to/",
     getKeyLabel: "AgentMail",
     placeholder: "amk_…",
@@ -152,8 +152,8 @@ export default function OnboardingWizard({ open, onClose, onlyMissing = true, on
     <Modal
       open={open}
       onClose={onClose}
-      title="Connect your stack"
-      description="Three keys, all free tier. Paste, verify, done. Your keys live only in your own Netlify deployment."
+      title="Add your keys"
+      description="Three keys: paste each one and press Verify. They are saved in your own Alcance database and are never shown again."
       maxWidth="max-w-2xl"
     >
       {/* Step indicator */}

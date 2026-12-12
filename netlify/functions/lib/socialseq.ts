@@ -3,6 +3,7 @@
 import { checkStep, statusOf, mentionsRating, dedupeReasons, type Hit, type StepKind, type StepStatus } from "./messagerules";
 import type { SocialChannel, SocialPartKey } from "./social";
 import type { StepInputs } from "./fourstep";
+import { fillOffer, socialOfferHits } from "./offers";
 
 export const SEQ_KEYS: Record<SocialChannel, SocialPartKey[]> = {
   facebook: ["message", "follow_up", "last"],
@@ -15,40 +16,30 @@ export const WRITER_KEY: Record<SocialPartKey, string> = { note: "connection_not
 
 const kindOf = (k: SocialPartKey): StepKind => (k === "note" ? "linkedin_note" : k === "follow_up" ? "social_follow_up" : k === "last" ? "social_last" : "social_first");
 
-export const SOCIAL_SEQ_SYSTEM_PROMPT = `You write a short run of direct messages from Lakshmi Devaraj (ShiftForge AI) to the owner of a local home-service business in the US, for one channel (Facebook, Instagram or LinkedIn). She copies and sends each one by hand on a different day. Plain English a teenager could follow. "I" is Lakshmi. Messages are casual and short, like a person typing on a phone.
-
-You are given: CHANNEL, BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS (saved from their own pages), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), FREE THING (what the follow-up offers), PROOF LINE (one supporting line, may be empty), HOW THE ASSISTANT WORKS (background only).
-
-Answer with JSON only. Keys depend on the channel:
-- facebook and instagram: {"first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}
-- linkedin: {"connection_note": "...", "first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}
-
-CONNECTION NOTE (linkedin only; 200 characters at most, hard limit)
-- One true thing you noticed about their business (not their rating or review count: those go in the first message) and why you are adding them. It goes out BEFORE they accept: no pitch, no offer, no thanks for accepting, no question about a call.
-
-FIRST MESSAGE
-- Start with the GREETING and a comma (Facebook: use "Hi there" unless the GREETING names the owner).
-- One specific true observation about them from TRUE DETAILS or FACTS: their rating and reviews, their trade, their town, their hours, their crews or services. Never write about their website, contact form, live chat or online booking: not what it offers, not what it lacks. Never say or imply you already spoke (no "we discussed", "our chat", "our conversation"). State their rating or review count only if RATING ALREADY USED is absent, and then in one message only. If you state a rating, state it plainly with no praise words (no "great", "impressive").
-- Then ONE problem that is common for businesses like theirs, about calls or customers they lose when nobody picks up.
-- End on one easy question that takes one word to answer. Do not describe what you sell, do not offer anything, do not mention a call or a meeting, no link.
-- Length: Facebook 40 to 60 words; Instagram 30 to 45 words; LinkedIn 40 to 70 words. Exactly one question mark in the whole message.
-
-FOLLOW-UP (clearly shorter than the first message: 20 to 35 words, and fewer words than your first message)
-- Greeting, then one clause that points back to your earlier message without repeating it. Never write "following up", "checking in" or "circling back", and never call your earlier message a chat, a conversation or a talk: it was a message.
-- ONE supporting line: the PROOF LINE copied word for word, nothing added, dropped or swapped (never "my own website"; never say "my business", "my company" or "the same assistant": the assistant was built for the sender's agency website; skip it if the PROOF LINE is empty). Never invent a client, a result or a number.
-- Close with one yes/no question offering FREE THING. No call, no meeting, no link.
-- Do not state their rating again.
-
-LAST MESSAGE (the shortest, under 30 words, exactly one question mark)
-- Say plainly that this is your last message. Ask in ONE question who looks after new customer calls, then add a plain statement (not a question) that a simple no is fine. Never use the words "talk to", "discuss" or "speak with". No new offer, no new argument, no link.
-
-For all messages: no emoji, no exclamation marks, no dashes used as punctuation, no hype, no flattery or praise words (never "great", "solid", "impressive" about their rating or anything else), no apology, no sign-off or signature, no merge fields. Never criticise their website. Never claim they said anything to you.`;
+/** The writer's system prompt: the whole rules file (read at run time), then only what the code needs: the inputs and the output format. */
+export function socialSeqSystemPrompt(rules: string): string {
+  return [
+    "You write a short run of direct messages from Lakshmi Devaraj (ShiftForge AI) to the owner of a local business, for one channel (Facebook, Instagram or LinkedIn). She copies and sends each one by hand on a different day.",
+    "Follow the writing rules below exactly (their social section, and what they say for every message). Where anything differs from them, the rules win. Use only facts you are given.",
+    "",
+    "=== WRITING RULES (docs/writing-rules.md) ===",
+    rules.trim(),
+    "=== END OF RULES ===",
+    "",
+    "You are given: CHANNEL, BUSINESS, GREETING, CITY, TRADE, TRUE DETAILS (saved from their own pages), FACTS YOU MAY USE (numbered; nothing else may be claimed about them), FREE THING (what the follow-up offers), PROOF LINE (one supporting line, may be empty), HOW THE ASSISTANT WORKS (background only).",
+    "",
+    "Answer with JSON only. Keys depend on the channel:",
+    '- facebook and instagram: {"first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}',
+    '- linkedin: {"connection_note": "...", "first": "...", "follow_up": "...", "last": "...", "fact_used": <fact number or null>}',
+    "connection_note is at most 200 characters.",
+  ].join("\n");
+}
 
 export const SOCIAL_SEQ_REVIEW_PROMPT = `You check a run of direct messages written for ShiftForge AI (sender: Lakshmi Devaraj) before a person sends them one by one. You get CHANNEL, SAVED_EVIDENCE (the only things we know about the business), the messages with their step keys, and CODE_FINDINGS (problems a program already found).
 For each message answer "ready", "check" or "blocked":
 - blocked: states something about the business that is not in SAVED_EVIDENCE; claims they said or did something; pitches in the connection note or first message; asks for a call, meeting or demo; contains a link, address or phone number.
 - The last message is MEANT to say it is the last message, ask who looks after new customer calls, and add that a simple no is fine; that wording is intended and is no reason for "check".
-- check: reads like a template; the first message does not end on an easy question; the follow-up does not offer the free thing as a yes/no; the last message does not say it is the last; a message repeats the rating; wrong greeting; sounds pushy or odd.
+- check: reads like a template; the first message does not end on an easy question; the follow-up does not offer the free thing as a yes/no; the last message does not say it is the last; a message states their rating or review count, or says "I noticed" or "your assistant"; the follow-up does not refer back to the earlier message; the last message has an offer; wrong greeting; sounds pushy or odd.
 - ready: none of the above.
 Answer JSON only: an array of {"step": "<the step key given>", "verdict": "ready|check|blocked", "reasons": ["short reason in plain words"]}. Reasons only when the verdict is not ready.`;
 
@@ -64,7 +55,7 @@ export function socialSeqUserPrompt(channel: SocialChannel, l: SeqLeadInfo, inp:
     l.details.length ? `TRUE DETAILS ABOUT THEM:\n${l.details.map((d, i) => `${i + 1}. ${d}`).join("\n")}` : "TRUE DETAILS ABOUT THEM:\n(none saved)",
     l.facts.length ? `FACTS YOU MAY USE:\n${l.facts.map((f) => `${f.n}. ${f.text}`).join("\n")}` : "FACTS YOU MAY USE:\n(none: claim nothing about their business)",
     `HOW THE ASSISTANT WORKS (background, rewrite in your own words): ${offerBackground}`,
-    `FREE THING (offered in the follow-up): ${inp.freeAsset1 || "(empty)"}`,
+    `FREE THING (offered in the follow-up): ${inp.offers.social ? fillOffer(inp.offers.social, l.name) : "(empty)"}`,
     `PROOF LINE: ${inp.proofLine || "(empty)"}`,
     ratingElsewhere ? "RATING ALREADY USED: another message to this business already states their rating or review count. Do NOT state any rating, star count or review count." : "",
     hint ? `\nYOUR LAST ANSWER FAILED THESE CHECKS: ${hint}\nWrite all of them again and fix them. JSON only.` : "",
@@ -95,7 +86,9 @@ export function checkSocialSeq(channel: SocialChannel, texts: Record<string, str
   let ratingSeen = !!opts.ratingElsewhere; // another message of this lead (any channel) already stated the rating
   for (const k of SEQ_KEYS[channel]) {
     const text = texts[k] ?? "";
-    const hits = checkStep(kindOf(k), text, { channel, earlierChars: k === "follow_up" || k === "last" ? lens.slice() : [], ratingAlready: ratingSeen, freeAsset: k === "follow_up" ? inp.freeAsset1 : undefined, proofLine: inp.proofLine, namedSources: inp.namedSources });
+    const hits = checkStep(kindOf(k), text, { channel, earlierChars: k === "follow_up" || k === "last" ? lens.slice() : [], ratingAlready: ratingSeen, freeAsset: k === "follow_up" ? inp.offers.social : undefined, proofLine: inp.proofLine, namedSources: inp.namedSources });
+    // v3: the follow-up offers the saved Settings text, the other messages offer nothing (soft: "Check this").
+    hits.push(...socialOfferHits(k === "note" ? "note" : k === "follow_up" ? "follow_up" : k === "last" ? "last" : "first", text, inp.offers).map((h): Hit => ({ ...h, level: "soft" })));
     if (k !== "note") lens.push(text.length);
     if (mentionsRating(text)) ratingSeen = true;
     out.push({ key: k, ...statusOf(hits), hits });

@@ -211,7 +211,7 @@ export default function WebhookSetupCard() {
             <button
               onClick={createWebhook}
               disabled={busy === "create"}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent text-xs font-bold tracking-wide transition disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent text-xs font-bold transition disabled:opacity-50"
             >
               {busy === "create" ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
               Create AgentMail webhook
@@ -287,7 +287,7 @@ export default function WebhookSetupCard() {
               <button
                 onClick={runTest}
                 disabled={busy === "test"}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent text-on-solid text-xs font-bold tracking-wide hover:bg-accent/90 transition disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent text-on-solid text-xs font-bold hover:bg-accent/90 transition disabled:opacity-50"
               >
                 {busy === "test" ? (
                   <>
