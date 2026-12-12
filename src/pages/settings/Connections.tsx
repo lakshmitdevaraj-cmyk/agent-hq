@@ -8,7 +8,7 @@ import { useLive } from "@/lib/useLive";
 import { copyToClipboard } from "@/lib/utils";
 import {
   DEFAULT_SCOPE, SCOPES, dateText, eventSummary, lastUsedText, masterKeyCopy, scopeHelp, scopeLabel, sessionStatus,
-  testResultText, validateNewKey, webhookAddress,
+  signingSecretAsk, testResultText, validateNewKey, webhookAddress,
 } from "@/lib/connections";
 
 const say = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -51,6 +51,7 @@ function AgentMailCard() {
   const [busy, setBusy] = useState<"" | "create" | "test" | "secret">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [secret, setSecret] = useState("");
+  const [changing, setChanging] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const hook = data?.find((w) => w.service === "agentmail");
@@ -92,11 +93,13 @@ function AgentMailCard() {
 
   async function saveSecret() {
     if (!hook || !secret.trim()) return;
+    if (hook.status?.signed && !window.confirm(signingSecretAsk)) return;
     setBusy("secret");
     setMsg(null);
     try {
       await call("webhook.set_secret", { id: hook.id, secret: secret.trim() });
       setSecret("");
+      setChanging(false);
       setMsg({ ok: true, text: "Signing secret saved." });
       await load();
     } catch (e) {
@@ -137,14 +140,18 @@ function AgentMailCard() {
             </div>
           </div>
           <p className="text-sm text-fg2">{eventSummary(hook.status)}</p>
-          {hook.status && !hook.status.signed && (
+          {hook.status?.signed && !changing && (
+            <Button onClick={() => { setSecret(""); setMsg(null); setChanging(true); }}>Change signing secret</Button>
+          )}
+          {hook.status && (!hook.status.signed || changing) && (
             <div className="space-y-2 rounded-lg border border-line bg-inset p-3">
-              <p className="text-sm font-semibold text-fg">Replies are refused until the signing secret is saved</p>
+              <p className="text-sm font-semibold text-fg">{hook.status.signed ? "Paste the new signing secret" : "Replies are refused until the signing secret is saved"}</p>
               <div className="flex min-w-0 flex-wrap items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <Input label="Signing secret from AgentMail" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="whsec_…" />
                 </div>
                 <Button variant="primary" loading={busy === "secret"} disabled={!secret.trim()} onClick={() => void saveSecret()}>Save</Button>
+                {hook.status.signed && <Button onClick={() => { setSecret(""); setChanging(false); }}>Cancel</Button>}
               </div>
             </div>
           )}

@@ -91,3 +91,12 @@ export function validateNewKey(f: { name: string; role: string; scope: string })
   const scope = SCOPES.some((s) => s.value === f.scope) ? f.scope : DEFAULT_SCOPE;
   return { ok: true, request: { name, ...(role ? { role } : {}), scope } };
 }
+
+/** Under a service key: says when the last Test passed. Nothing after a failed test (the card shows the failure) or before any. */
+export function testPassedText(last: { ok?: boolean; at?: string } | null | undefined): string | null {
+  if (!last?.ok || !last.at) return null;
+  const d = new Date(last.at);
+  return Number.isNaN(d.getTime()) ? null : `Test passed at ${d.toLocaleString()}`;
+}
+
+export const signingSecretAsk = "Replace the saved AgentMail signing secret? Replies are refused if the new one does not match. Save it?";
