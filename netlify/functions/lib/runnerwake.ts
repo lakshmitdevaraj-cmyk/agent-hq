@@ -5,6 +5,10 @@
 //   2. While a job is being watched (`watchJobs`, called by the action a page already polls for a running job): a job still
 //      queued after 2 minutes gets a GitHub dispatch. No background timer.
 //   3. The Mac command (runner/mac.mjs) is the last resort, run by hand.
+// Which Neon project the box works on (Netlify variables, both optional):
+//   INSTABOX_RUNNER_PROJECT  unset = the command as it always was; alcance-test | alcance-live = named to the runner; anything
+//                            else = InstaBox is not started (GitHub backup).
+//   INSTABOX_RUNNER_DIR      the folder on the box. alcance-live REQUIRES one of its own: never the test clone ~/agent-hq.
 // A runner takes a job under a row lock (lib/sql/runnerjobs.ts), so a wake that arrives late or twice is harmless. What was
 // tried is kept in `runner_jobs.wake_state` (status numbers and times only). A key never reaches a record, an error or a log.
 import type { Q } from "./sql/leads.ts";
@@ -21,6 +25,24 @@ export const MAX_DISPATCH_PER_HOUR = 10;
 const WORKFLOW = "runner.yml";
 const WORKFLOW_FILE = /^[A-Za-z0-9_.-]{1,60}\.ya?ml$/;
 const SAFE_DIR = /^[~/A-Za-z0-9._-]{1,80}$/;
+const TEST_DIR = "~/agent-hq";
+const PROJECTS = ["alcance-test", "alcance-live"];
+
+/** The one command that starts a runner on the box, or why there is none. */
+function boxCommand(env: WakeEnv): { cmd: string; project: string } | { why: "bad_project" | "bad_dir" } {
+  const project = env.INSTABOX_RUNNER_PROJECT ?? "";
+  if (project && !PROJECTS.includes(project)) return { why: "bad_project" };
+  const own = env.INSTABOX_RUNNER_DIR && SAFE_DIR.test(env.INSTABOX_RUNNER_DIR) ? env.INSTABOX_RUNNER_DIR : "";
+  if (project === "alcance-live") {
+    const parts = own.replace(/\/+$/, "").split("/");
+    if (!own || parts.includes("..") || parts[parts.length - 1] === "agent-hq") return { why: "bad_dir" };
+  }
+  const dir = own || TEST_DIR;
+  const run = "nohup setsid node runner/local.mjs --by instabox >> ~/runner.log 2>&1 & echo launched";
+  const pull = "(git pull -q --ff-only >/dev/null 2>&1 || true);";
+  // With a project named, a missing folder stops the command instead of running from wherever the shell happens to be.
+  return { project, cmd: project ? `cd ${dir} || exit 1; ${pull} ALCANCE_PROJECT=${project} ${run}` : `cd ${dir} && ${pull} ${run}` };
+}
 
 const envOf = (d: WakeDeps): WakeEnv => d.env ?? (process.env as WakeEnv);
 const doFetch = (d: WakeDeps): typeof fetch => d.fetch ?? fetch;
@@ -33,8 +55,10 @@ async function note(q: Q, id: string, key: "instabox" | "github", value: Row): P
 async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | "failed" | "not_configured"> {
   const env = envOf(d), key = env.INSTABOX_API_KEY;
   if (!key) { await note(q, id, "instabox", { ok: false, at: new Date().toISOString(), why: "not_configured" }); return "not_configured"; }
+  const box = boxCommand(env);
+  if ("why" in box) { await note(q, id, "instabox", { ok: false, at: new Date().toISOString(), why: box.why }); return "failed"; }
   const headers = { "X-API-Key": key, "Content-Type": "application/json" };
-  let status = 0;
+  let status = 0, launched = true;
   try {
     const list = await doFetch(d)(`${IBX_BASE}/v1/machines`, { method: "GET", headers, signal: AbortSignal.timeout(20_000) });
     status = list.status;
@@ -44,14 +68,17 @@ async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | 
       const name = env.INSTABOX_MACHINE || "shiftforge";
       const m = (arr as Row[]).find((x) => x.name === name);
       if (m?.id) {
-        const dir = env.INSTABOX_RUNNER_DIR && SAFE_DIR.test(env.INSTABOX_RUNNER_DIR) ? env.INSTABOX_RUNNER_DIR : "~/agent-hq";
-        const cmd = `cd ${dir} && (git pull -q --ff-only >/dev/null 2>&1 || true); nohup setsid node runner/local.mjs --by instabox >> ~/runner.log 2>&1 & echo launched`;
-        const r = await doFetch(d)(`${IBX_BASE}/v1/machines/${encodeURIComponent(String(m.id))}/exec`, { method: "POST", headers, body: JSON.stringify({ cmd }), signal: AbortSignal.timeout(55_000) });
+        const r = await doFetch(d)(`${IBX_BASE}/v1/machines/${encodeURIComponent(String(m.id))}/exec`, { method: "POST", headers, body: JSON.stringify({ cmd: box.cmd }), signal: AbortSignal.timeout(55_000) });
         status = r.status;
+        if (box.project && r.status === 200) {
+          const answer = (await r.json().catch(() => null)) as Row | null;
+          const exit = answer?.exitCode ?? answer?.exit_code;
+          if (typeof exit === "number" && exit !== 0) launched = false;
+        }
       } else status = 404;
     }
   } catch { status = 0; }
-  const ok = status >= 200 && status < 300;
+  const ok = status >= 200 && status < 300 && launched;
   await note(q, id, "instabox", { ok, at: new Date().toISOString(), status });
   return ok ? "started" : "failed";
 }
