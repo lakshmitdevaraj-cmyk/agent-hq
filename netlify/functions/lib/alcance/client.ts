@@ -90,8 +90,12 @@ export function alcance(run: Runner, deps: ClientDeps) {
     /** Marks a lead as having replied by hand (stops it); `undo` puts the old stop back. */
     recordReply: (leadId: string, o: { undo?: boolean } = {}) => tx((q) => runFollowupAction(q, "followups.replied", { lead_id: leadId, ...(o.undo ? { undo: true } : {}) }, { now: deps.now })),
 
-    /** A hand-written draft (one per lead and step). Never calls an AI. */
-    createDraft: (p: Row) => tx((q) => createEmail(q, p, { newId: deps.newId, isAgent: true, createdBy: deps.agentId ?? null })),
+    /** A hand-written draft (one per lead and step) of the four-email sequence. Never calls an AI. Follow-ups are planned from
+     *  email 1 only for the four-step sequence, so every connector draft belongs to it (batch 13 Dec, item 10). */
+    createDraft: (p: Row) => tx((q) => {
+      if (typeof p.sequence_position === "number" && p.sequence_position > 4) fail(400, "The sequence has four emails: step must be 1, 2, 3 or 4.", "bad_step");
+      return createEmail(q, { ...p, framework: "four-step", sequence_total: 4 }, { newId: deps.newId, isAgent: true, createdBy: deps.agentId ?? null, keepCampaignDefaults: true });
+    }),
 
     /** Marks drafts ready, only with Lakshmi's mark_ready approval covering all of them (used once). A Blocked draft stays Blocked. */
     markReady: (ids: string[], approvalId: unknown) => tx(async (q) => {

@@ -74,7 +74,7 @@ export type EmailDeps = {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 };
-export type EmailCtx = { newId: () => string; isAgent?: boolean; createdBy?: string | null };
+export type EmailCtx = { newId: () => string; isAgent?: boolean; createdBy?: string | null; /** A connector draft: the campaign's stored sequence and label stay as they are. */ keepCampaignDefaults?: boolean };
 const need = <K extends keyof EmailDeps>(deps: EmailDeps, k: K): NonNullable<EmailDeps[K]> => deps[k] ?? fail(500, `drafting is missing ${String(k)}`);
 
 // ── The email record ───────────────────────────────────────────────────────
@@ -269,7 +269,7 @@ export async function create(sql: Q, params: Row, ctx: EmailCtx): Promise<Row> {
       ...(typeof sender_name === "string" ? { sender_name } : {}), ...reviewFields(ck, at),
     });
     await sql`update emails set written_by = ${writer}, written_model = null where id = ${existing.id as string}`;
-    await rememberDefaults(sql, cid, campaign, { sender_name, framework: fw, total }, []);
+    if (!ctx.keepCampaignDefaults) await rememberDefaults(sql, cid, campaign, { sender_name, framework: fw, total }, []);
     await logActivity(sql, ctx, "content", `${ctx.isAgent ? "Agent" : "You"} rewrote the draft (${fw} step ${stepNum}/${total}) for ${String(lead.name)}`, { campaign_id: cid, lead_id: lid, email_id: existing.id, framework: fw, step: stepNum, replaced: true });
     return { ...(await emailById(sql, existing.id as string)), replaced: true, fit_flags };
   }
@@ -290,7 +290,7 @@ export async function create(sql: Q, params: Row, ctx: EmailCtx): Promise<Row> {
     if (other) clash(other);
     fail(409, "This lead already has an email for this step.", { code: "draft_exists" });
   }
-  await rememberDefaults(sql, cid, campaign, { sender_name, framework: fw, total }, []);
+  if (!ctx.keepCampaignDefaults) await rememberDefaults(sql, cid, campaign, { sender_name, framework: fw, total }, []);
   await logActivity(sql, ctx, "content", `${ctx.isAgent ? "Agent drafted" : "You wrote"} an email (${fw} step ${stepNum}/${total}) for ${String(lead.name)}`, { campaign_id: cid, lead_id: lid, email_id: id, framework: fw, step: stepNum });
   return { ...(await emailById(sql, id)), fit_flags };
 }
