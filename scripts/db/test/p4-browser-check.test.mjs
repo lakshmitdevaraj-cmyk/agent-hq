@@ -229,6 +229,22 @@ describe("F42: the runner job browser_check", () => {
     });
   });
 
+  test("item 27: a lead the browser could not open is not paid for again by the campaign run, only by Try again", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      await seed(tx, [{ id: "p4b-dead" }]);
+      await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID } });
+      const a1 = fakeApify([]); await runJob(tx, [], a1);
+      assert.equal(a1.calls.start, 1);
+      await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID } });
+      const a2 = fakeApify([]); await runJob(tx, [], a2);
+      assert.equal(a2.calls.start, 0, "not sent to the browser again");
+      await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID, lead_id: "p4b-dead" } });
+      const a3 = fakeApify([]); await runJob(tx, [], a3);
+      assert.equal(a3.calls.start, 1, "Try again still works");
+    });
+  });
+
   test("failures end with a short code and print nothing else: no Apify credit, key missing, run failed", async () => {
     need();
     await n.callWrite(async (tx) => {
