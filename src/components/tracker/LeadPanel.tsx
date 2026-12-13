@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, SidePanel, StatusChip } from "@/components/ui";
 import { FIELD } from "@/components/ui/field";
 import { OwnerField, SiteDetails } from "@/components/SiteDetails";
+import { FitFlags } from "@/components/FitFlags";
 import { SocialMessages } from "@/components/SocialMessages";
 import WriteEmailModal from "@/components/campaign/WriteEmailModal";
 import ReplyStatus from "./ReplyStatus";
@@ -212,6 +213,7 @@ export default function LeadPanel({ leadId, focus, onClose, onChanged }: { leadI
           </section>
           <FacebookChecked key={`fb-${lead.id}`} lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
           <NotAFit lead={lead} patch={patch} onSaved={onChanged} />
+          <FitFlags lead={lead} onSaved={(p) => { patch(p); changed(); }} />
           <OwnerField lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
           {(lead.note || lead.found_via) && (
             <section className={box} aria-label="Added by hand">

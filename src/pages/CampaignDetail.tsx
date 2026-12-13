@@ -31,9 +31,11 @@ import {
   ShieldAlert,
   ShieldX,
 } from "lucide-react";
-import { OwnerField, SiteDetails } from "@/components/SiteDetails";
+import { OwnerField, SiteDetails, Unconfirmed } from "@/components/SiteDetails";
+import { FitFlags } from "@/components/FitFlags";
+import { fitFlagView } from "@/lib/fitFlags";
 import { SocialMessages } from "@/components/SocialMessages";
-import { EmailIcon, GapBadge, LinkIcons, foundSocialText, leadLinks, ownerText, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
+import { EmailIcon, GapBadge, LinkIcons, foundSocialText, leadLinks, reachAnotherWay, shortDate, type LeadInfo } from "@/lib/leadInfo";
 import PageHeader from "@/components/PageHeader";
 import GlassCard from "@/components/GlassCard";
 import Modal, { FormField, PrimaryButton, TextInput, TextArea } from "@/components/Modal";
@@ -113,6 +115,8 @@ type Job = {
 
 type Lead = {
   id: string;
+  fit_flags?: Array<{ code: string; detail: string }> | null;
+  not_fit_kept?: boolean | null;
   name: string;
   email: string | null;
   phone: string | null;
@@ -1374,7 +1378,8 @@ export default function CampaignDetail() {
                       {l.category && <span>· {l.category}</span>}
                       {l.rating !== null && <span>· <Star size={9} className="inline -mt-0.5" /> {l.rating}{l.reviews_count ? ` (${l.reviews_count})` : ""}</span>}
                       {l.address && <span className="truncate max-w-[220px]">· {l.address}</span>}
-                      {ownerText(l) && <span className={l.owner_confidence === "low" ? "text-muted" : "text-fg2"}>· Owner: {ownerText(l)}</span>}
+                      {l.owner_name && <span className="text-fg2">· Owner: {l.owner_name} {l.owner_confidence === "low" && <Unconfirmed />}</span>}
+                      {fitFlagView(l) && !l.not_fit_kept && <span className="tag-warn inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold" title={fitFlagView(l)!.lines.join(" · ")}>Check first</span>}
                     </div>
                     {(l.gap_reasons?.length ?? 0) > 0 && (
                       <div className="text-label text-muted mt-0.5">{l.gap_reasons!.join(" · ")}</div>
@@ -2299,6 +2304,7 @@ function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSoc
             </span>
           )}
         </div>
+        <FitFlags lead={lead} onSaved={onChanged} />
         <OwnerField lead={lead} onSaved={onChanged} />
         <div className="rounded-lg bg-fg/[0.03] border border-line p-3">
           <p className="text-label text-muted font-medium mb-2">Website check</p>

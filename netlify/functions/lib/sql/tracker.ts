@@ -14,6 +14,7 @@
 // so its ids are worked out once from a slim read and kept for 90 seconds (`deps.cache`); the list query then leaves them out.
 import { CampaignError } from "./campaigns.ts";
 import { leadRecord, type Q } from "./leads.ts";
+import { leadFlags } from "./fitflags.ts";
 import { campaignSkipCtx, autoNotFit } from "./leadrules.ts";
 import { prospectRows } from "./search.ts";
 import { refreshForLeads } from "./followups.ts";
@@ -303,7 +304,7 @@ export async function lead(q: Q, params: Row): Promise<Row> {
   if (!row) fail(404, "lead not found");
   const [pr] = await prospectRows(q, [row]);
   const bounce = row.stop_state === "bounced" ? (await bounceInfo(q, [id as string])).get(id as string) ?? null : null;
-  return { ...pr, ...replyStatusOf(row), bounce, ...(bounce ? { status_label: bouncedLabel(bounce) } : {}) };
+  return { ...pr, fit_flags: leadFlags(leadRecord(row)), ...replyStatusOf(row), bounce, ...(bounce ? { status_label: bouncedLabel(bounce) } : {}) };
 }
 
 // ── Reply status ───────────────────────────────────────────────────────────

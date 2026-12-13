@@ -15,17 +15,9 @@ export type MsgLead = {
 type Kind = "email1" | "email2" | "email3" | "email4";
 const H = (id: string, level: Hit["level"], label: string, because: string, excerpt?: string): Hit => ({ id, level, label, because, ...(excerpt ? { excerpt: excerpt.slice(0, 80) } : {}) });
 
-/** Free-mail and ISP-free domains many small firms use: a different domain here is not a warning sign. */
-const FREE_MAIL = new Set(["gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "att.net", "sbcglobal.net", "comcast.net", "verizon.net", "bellsouth.net", "proton.me", "protonmail.com", "gmx.com", "mail.com", "zoho.com"]);
 /** Shared mailbox names: never a person's first name. */
 const ROLE = new Set(["info", "office", "service", "services", "contact", "sales", "admin", "support", "hello", "hi", "team", "jobs", "billing", "dispatch", "help", "mail", "email", "owner", "booking", "bookings", "schedule", "scheduling", "estimates", "estimate", "quotes", "quote", "accounts", "accounting", "hr", "customerservice", "frontdesk", "reception", "inquiries", "enquiries", "service-desk", "repairs", "work", "web", "website", "marketing", "careers", "orders", "noreply", "no-reply"]);
 
-const hostOf = (website: string | null | undefined): string | null => {
-  if (!website?.trim()) return null;
-  try { return new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return null; }
-};
-/** "mail.acme.com" and "acme.com" are the same business; "lane.com" and "laneplumbing.com" are not. */
-const sameSite = (a: string, b: string): boolean => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 
 /** The first name in the greeting line ("Hi Dana," → "dana"), or null. */
 export function greetingName(body: string): string | null {
@@ -78,13 +70,7 @@ export function messageChecks(kind: Kind, body: string, lead: MsgLead, to?: stri
   const t = body.trim();
   if (!t) return hits;
   const address = (to ?? lead.email ?? "").trim().toLowerCase();
-  const dom = address.includes("@") ? address.split("@")[1] : null;
-  const site = hostOf(lead.website);
-
-  // F35: the address is on another business's domain.
-  if (dom && site && !FREE_MAIL.has(dom) && !sameSite(dom, site)) {
-    hits.push(H("recipient-domain", "soft", "The address is not on the website's domain", `It goes to @${dom} but the website is ${site}. Check this is the right business before sending.`));
-  }
+  
   // F35 / F36: the greeting and a personal address.
   const greet = greetingName(t);
   const fromAddress = address ? addressFirstName(address, lead.name) : null;

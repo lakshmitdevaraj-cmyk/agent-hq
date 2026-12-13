@@ -1,9 +1,15 @@
+import { ownerButton } from "@/lib/ownerField";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/api";
 import { useJob } from "@/lib/useJob";
 import { FACT_LABEL, GapBadge, factResult, shortDate, type LeadInfo } from "@/lib/leadInfo";
 
 type LeadRef = LeadInfo & { id: string; campaign_id?: string | null; name?: string };
+
+/** The amber mark beside a name the site check was not sure about. */
+export function Unconfirmed() {
+  return <span className="tag-warn inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold">unconfirmed</span>;
+}
 
 /** Editable owner name. A name you type is trusted: it is used in greetings and a re-check never replaces it. */
 export function OwnerField({ lead, onSaved }: { lead: LeadRef; onSaved: (patch: Record<string, unknown>) => void }) {
@@ -26,28 +32,29 @@ export function OwnerField({ lead, onSaved }: { lead: LeadRef; onSaved: (patch: 
     }
   }
 
+  const button = ownerButton(value, lead);
   const how = lead.owner_name
     ? lead.owner_confidence === "low"
-      ? "Not sure about this one, so it is NOT used in greetings. Retype it to confirm."
+      ? "Not sure about this one, so it is NOT used in greetings. Press Confirm if it is right."
       : "Used in greetings (\"Hi " + lead.owner_name.split(" ")[0] + "\")."
     : "Not found yet. Type a name to greet this person by first name.";
   return (
     <div className="rounded-lg bg-fg/[0.03] border border-line p-3">
-      <label className="text-label text-muted font-medium">Owner</label>
+      <label className="text-label text-muted font-medium">Owner</label>{lead.owner_name && lead.owner_confidence === "low" && <span className="ml-2"><Unconfirmed /></span>}
       <div className="flex gap-2 mt-1">
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void save()}
+          onKeyDown={(e) => e.key === "Enter" && button.enabled && void save()}
           placeholder="e.g. Dana Reyes"
           className="flex-1 min-w-0 bg-inset border border-line rounded-md px-2 py-1.5 text-sm text-fg"
         />
         <button
           onClick={() => void save()}
-          disabled={busy || value.trim() === (lead.owner_name ?? "")}
+          disabled={busy || !button.enabled}
           className="px-3 py-1.5 rounded-md bg-primary/20 border border-primary/40 text-primary text-xs font-bold disabled:opacity-40"
         >
-          {busy ? "Saving…" : "Save"}
+          {busy ? "Saving…" : button.label}
         </button>
       </div>
       <p className="text-label text-muted mt-1">{how}</p>

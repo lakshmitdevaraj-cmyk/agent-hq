@@ -5,6 +5,8 @@ import { emailIconState } from "@/lib/emailIcon";
 
 /** What the website check stores on a lead (all optional: older leads have none of it). */
 export type LeadInfo = {
+  fit_flags?: Array<{ code: string; detail: string }> | null;
+  not_fit_kept?: boolean | null;
   website?: string | null;
   maps_url?: string | null;
   email?: string | null;
