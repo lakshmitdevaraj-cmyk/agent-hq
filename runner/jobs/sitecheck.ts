@@ -8,6 +8,7 @@ import { checkLeadSite, noWebsiteFields, pickBestEmail, type SiteCheckResult, ty
 import type { Q } from "../../netlify/functions/lib/sql/leads.ts";
 import type { Handler } from "../run.ts";
 import { inTx } from "../tx.ts";
+import { writeJob } from "../../netlify/functions/lib/sql/campaigns.ts";
 
 type Row = Record<string, unknown>;
 export type SiteCheckOpts = SiteDeps & { checkSite?: (lead: Row) => Promise<SiteCheckResult> };
@@ -18,17 +19,28 @@ export function siteCheckCampaign(o: SiteCheckOpts = {}): Handler {
     const campaignId = ctx.payload.campaign_id;
     if (typeof campaignId !== "string" || !campaignId) throw code("bad_payload");
     const startedAt = ctx.job.started_at instanceof Date ? ctx.job.started_at : new Date(String(ctx.job.started_at));
+    // The campaign page's button (all_leads): every real lead, as the button did before (no website = no download, only the
+    // "No website" note), with the page's banner kept up to date.
+    const button = ctx.payload.all_leads === true;
     const rows = await ctx.q`select id, (site_check->>'checked_at')::timestamptz >= ${startedAt} as done from leads
-      where campaign_id = ${campaignId} and merged_into is null and not excluded and website is not null and btrim(website) <> '' order by created_at, id`;
+      where campaign_id = ${campaignId} and merged_into is null
+        and case when ${button} then not is_test else not excluded and website is not null and btrim(website) <> '' end order by created_at, id`;
     const total = rows.length;
     let done = rows.filter((r) => r.done === true).length, failed = 0;
+    const report = async (patch: Row = {}) => {
+      if (button) await writeJob(ctx.q, campaignId, "sitecheck", { status: "running", total, done, ...patch });
+    };
     await ctx.progress({ done, total, note: "checking_sites" });
+    await report();
     const deps = { checkSite: o.checkSite ?? ((lead: Row) => checkLeadSite(lead, { ownerFallback: o.ownerFallback })), noWebsiteFields, pickBestEmail } as unknown as Parameters<typeof checkSite>[2];
     for (const r of rows.filter((x) => x.done !== true)) {
       try { await inTx(ctx.q, (tx) => checkSite(tx, { campaign_id: campaignId, lead_id: r.id as string }, deps, false)); } catch { failed++; }
       done++;
       await ctx.progress({ done, total, note: "checking_sites" });
+      await report();
     }
-    if (total > 0 && failed === total) throw code("all_checks_failed");
+    const allFailed = total > 0 && failed === total;
+    await report({ status: allFailed ? "stopped" : "done", finished_at: new Date().toISOString(), message: allFailed ? "Every website check failed." : "Nothing was drafted or sent." });
+    if (allFailed) throw code("all_checks_failed");
   };
 }

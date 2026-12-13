@@ -7,6 +7,7 @@ import { STATE_TZ, stateFromAddress, validTimeZone, proposeSlots, REPLY_SYSTEM_P
 import { connectLambda } from "@netlify/blobs";
 import https from "node:https";
 import { nanoid } from "nanoid";
+import { startApifyGoogleMapsRun, getApifyRunStatus, getApifyDatasetItems, extractLeadFromApify } from "./lib/apifymaps";
 import { store, readJson, writeJson, listJson, listJsonFast } from "./lib/blobs";
 import { getOrCreateApiKey, identifyApiKey, createAgentKey, hasApiKey, rotateApiKey } from "./lib/auth";
 import {
@@ -1107,28 +1108,6 @@ async function recheckDraftRows(rows: Array<Record<string, unknown>>): Promise<D
 
 // ── Apify helpers ─────────────────────────────────────────────────────
 
-type ApifyLead = {
-  title?: string;
-  subTitle?: string;
-  category?: string;
-  categoryName?: string;
-  address?: string;
-  neighborhood?: string;
-  street?: string;
-  city?: string;
-  state?: string;
-  countryCode?: string;
-  phone?: string;
-  phoneUnformatted?: string;
-  website?: string;
-  url?: string;
-  emails?: string[];
-  totalScore?: number;
-  reviewsCount?: number;
-  placeId?: string;
-  // We pass through whatever Apify gives us; this type only documents the
-  // fields we actually read.
-};
 
 // Apify scrapes typically take 30s–3min. Netlify's synchronous function
 // cap is ~26s, so we can't block on run-sync-get-dataset-items. Instead:
@@ -1136,80 +1115,10 @@ type ApifyLead = {
 // call outreach.campaign.sync on a short poll loop to finalize once the
 // run reaches SUCCEEDED.
 
-async function startApifyGoogleMapsRun(
-  apifyKey: string,
-  searchTerms: string[],
-  location: string,
-  maxResults: number,
-): Promise<{ runId: string; defaultDatasetId: string | null; status: string }> {
-  const input = {
-    searchStringsArray: searchTerms,
-    locationQuery: location,
-    maxCrawledPlacesPerSearch: Math.max(5, Math.min(200, Math.ceil(maxResults / Math.max(1, searchTerms.length)))),
-    language: "en",
-    scrapePlaceDetailPage: true,
-    skipClosedPlaces: true,
-    allPlacesNoSearchAction: "",
-  };
-  const r = await fetch(
-    `https://api.apify.com/v2/acts/compass~crawler-google-places/runs?token=${encodeURIComponent(apifyKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    },
-  );
-  if (!r.ok) {
-    const txt = await r.text();
-    throw new Error(`Apify run start failed (${r.status}): ${txt.slice(0, 300)}`);
-  }
-  const data = (await r.json()) as { data?: { id?: string; defaultDatasetId?: string; status?: string } };
-  if (!data.data?.id) throw new Error("Apify did not return a run id");
-  return {
-    runId: data.data.id,
-    defaultDatasetId: data.data.defaultDatasetId ?? null,
-    status: data.data.status ?? "READY",
-  };
-}
-
-async function getApifyRunStatus(
-  apifyKey: string,
-  runId: string,
-): Promise<{ status: string; defaultDatasetId: string | null; statusMessage: string | null }> {
-  const r = await fetch(
-    `https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(apifyKey)}`,
-  );
-  if (!r.ok) {
-    const txt = await r.text();
-    throw new Error(`Apify run fetch failed (${r.status}): ${txt.slice(0, 200)}`);
-  }
-  const data = (await r.json()) as { data?: { status?: string; defaultDatasetId?: string; statusMessage?: string } };
-  return {
-    status: data.data?.status ?? "UNKNOWN",
-    defaultDatasetId: data.data?.defaultDatasetId ?? null,
-    statusMessage: data.data?.statusMessage ?? null,
-  };
-}
-
 async function getApifyLog(apifyKey: string, runId: string): Promise<string> {
   const r = await fetch(`https://api.apify.com/v2/actor-runs/${runId}/log?token=${encodeURIComponent(apifyKey)}`);
   if (!r.ok) return "";
   return (await r.text()).slice(-20000);
-}
-
-async function getApifyDatasetItems(
-  apifyKey: string,
-  datasetId: string,
-  limit: number,
-): Promise<Array<Record<string, unknown>>> {
-  const r = await fetch(
-    `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(apifyKey)}&clean=true&limit=${limit}`,
-  );
-  if (!r.ok) {
-    const txt = await r.text();
-    throw new Error(`Apify dataset fetch failed (${r.status}): ${txt.slice(0, 200)}`);
-  }
-  return (await r.json()) as Array<Record<string, unknown>>;
 }
 
 // ── Website check ─────────────────────────────────────────────────────
@@ -1244,34 +1153,6 @@ async function geminiOwnerFallback(text: string, businessName: string, ai: Gemin
 const siteDeps = { ownerFallback: (text: string, businessName: string) => geminiOwnerFallback(text, businessName, { budgetMs: 8000, timeoutMs: 8000 }) };
 const analyzeSite = (lead: Record<string, unknown>, pages: Page[], via: "raw" | "browser", started = Date.now()): Promise<SiteCheckResult> => runAnalyzeSite(lead, pages, via, started, siteDeps);
 const checkLeadSite = (lead: Record<string, unknown>): Promise<SiteCheckResult> => runCheckLeadSite(lead, siteDeps);
-
-function extractLeadFromApify(raw: Record<string, unknown>): {
-  name: string;
-  email: string | null;
-  phone: string | null;
-  website: string | null;
-  address: string | null;
-  category: string | null;
-  rating: number | null;
-  reviews_count: number | null;
-  maps_url: string | null;
-} {
-  const r = raw as ApifyLead;
-  const emails = Array.isArray(r.emails)
-    ? r.emails.map((e) => (typeof e === "string" ? cleanEmail(e) : null)).filter((e): e is string => !!e && !isJunkEmail(e) && !isGovEduEmail(e))
-    : [];
-  return {
-    name: String(r.title ?? r.subTitle ?? "Unknown"),
-    email: emails[0] ?? null,
-    phone: (r.phone as string | undefined) ?? (r.phoneUnformatted as string | undefined) ?? null,
-    website: (r.website as string | undefined) ?? null,
-    address: (r.address as string | undefined) ?? null,
-    category: (r.categoryName as string | undefined) ?? (r.category as string | undefined) ?? null,
-    rating: typeof r.totalScore === "number" ? r.totalScore : null,
-    reviews_count: typeof r.reviewsCount === "number" ? r.reviewsCount : null,
-    maps_url: (r.url as string | undefined) ?? null,
-  };
-}
 
 // ── Email status refresh from AgentMail's API ──────────────────────────
 // Webhooks are the fast path, but they can be missed (not registered on a

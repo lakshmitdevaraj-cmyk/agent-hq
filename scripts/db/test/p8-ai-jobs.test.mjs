@@ -45,7 +45,7 @@ async function seed(tx, leads = 2) {
   }
 }
 const rows = (tx) => tx`select id, lead_id, step, review_status, reviewed_by, review_reasons, subject, body_text, status from emails where campaign_id = ${CID} and not is_duplicate order by lead_id, step`;
-const jobRow = async (tx, kind) => (await tx`select status, total, done, data from campaign_jobs where campaign_id = ${CID} and kind = ${kind}`)[0];
+const jobRow = async (tx, kind) => (await tx`select status, total, done, made, data from campaign_jobs where campaign_id = ${CID} and kind = ${kind}`)[0];
 const run = (tx, kind, handler) => rn.runOnce(tx, { by: "mac", kinds: [kind], out: () => {}, handlers: { [kind]: handler } });
 const generate = (tx, gemini, extra = {}) => run(tx, "write_email", job.writeEmailJob({ gemini, rules, ...extra }));
 const review = (tx, gemini) => run(tx, "review_drafts", job.reviewDraftsJob({ gemini, rules }));
@@ -71,7 +71,7 @@ describe("Generate emails as one job per campaign", () => {
     assert.equal(j.status, "done");
     assert.equal(j.done, 2);
     assert.equal(j.total, 2);
-    assert.equal(j.data.made, 8);
+    assert.equal(j.made, 8);
     assert.equal(j.data.calls.drafter_calls > 0 && j.data.calls.reviewer_calls === 2, true);
     await enq(tx, "write_email");
     const again = fake();

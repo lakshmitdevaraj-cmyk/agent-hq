@@ -382,6 +382,8 @@ export default function CampaignDetail() {
       // This call returns quickly now — it only *starts* the Apify run.
       // The sync poller effect will import leads once the run finishes.
       await call("outreach.campaign.run", { id });
+      // A runner imports the leads when the search finishes, so the page may be closed.
+      await startAiJob(call, "lead_import", { campaign_id: id });
       await refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Scrape failed to start");
@@ -599,36 +601,21 @@ export default function CampaignDetail() {
   // Loops through every lead that has a website but no email, scrapes
   // each site for a contact email, updates the lead record. Runs client-
   // side so the progress bar reflects real per-lead latency.
-  // Re-check websites: the same website check for EVERY lead, one at a time. Information only: it never
-  // drafts or sends, and never changes do-not-contact / contacted / bounced flags. Progress survives a
-  // reload (leads carry site_check.checked_at); a stopped run continues with the leads not yet checked.
+  // Re-check websites: the same website check for EVERY lead, as one runner job (no page needs to stay open). Information
+  // only: it never drafts or sends, and never changes do-not-contact / contacted / bounced flags. A stopped job carries on
+  // with the leads not yet checked. The banner is the campaign job the runner keeps up to date.
   async function recheckSites() {
     if (!id) return;
-    const prev = campaign?.job;
-    const resume = prev?.kind === "sitecheck" && prev.status === "running";
-    const since = resume ? Date.parse(prev!.started_at) : Date.now() - 5_000;
-    // Leads without a website are included: no download, they just get the "No website" gap and the lead-gen label.
-    const targets = leads.filter((l) => !l.is_test && !(resume && l.site_check?.checked_at && Date.parse(l.site_check.checked_at) >= since));
+    const targets = leads.filter((l) => !l.is_test);
     if (targets.length === 0) return;
-    setLocalJob("sitecheck");
-    setLocalDone(0);
     setErr(null);
-    await saveJob({ kind: "sitecheck", status: "running", total: resume ? prev!.total : targets.length, started_at: resume ? prev!.started_at : new Date().toISOString(), resume });
-    let done = 0;
-    for (const lead of targets) {
-      try {
-        await call("outreach.leads.check_site", { campaign_id: id, lead_id: lead.id });
-      } catch {
-        // One slow or blocked site must not stop the rest.
-      }
-      done++;
-      setLocalDone(done);
-      if (done % 4 === 0 || done === targets.length) await refresh();
+    try {
+      await saveJob({ kind: "sitecheck", status: "running", total: targets.length, done: 0, started_at: new Date().toISOString() });
+      await startAiJob(call, "site_check_campaign", { campaign_id: id, all_leads: true });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not start the website check");
     }
-    await saveJob({ kind: "sitecheck", status: "done", total: resume ? prev!.total : targets.length, started_at: campaign?.job?.started_at ?? new Date().toISOString(), finished_at: new Date().toISOString(), message: "Nothing was drafted or sent." });
-    setLocalJob(null);
-    setLocalDone(null);
-    await refresh();
   }
 
   // Progress of the saved job, derived from the data so it is still right after
@@ -660,7 +647,7 @@ export default function CampaignDetail() {
       }
     }
     // Drafting, reviewing and the browser check run on the server and report their own count; other jobs are derived from the data.
-    if ((job.kind === "generate" || job.kind === "browsercheck" || job.kind === "review" || job.kind === "social") && typeof job.done === "number") {
+    if ((job.kind === "generate" || job.kind === "browsercheck" || job.kind === "review" || job.kind === "social" || job.kind === "sitecheck") && typeof job.done === "number") {
       done = job.done;
       lastActivity = Date.parse(job.progress_at ?? job.started_at);
     }
@@ -668,7 +655,7 @@ export default function CampaignDetail() {
     done = Math.min(done, job.total);
     // 'running' with no loop in this tab (or no server progress) for a while = interrupted.
     // A server-side draft waits up to ~60 s per Gemini call plus a retry, so give it 4 minutes.
-    const serverJob = job.kind === "generate" || job.kind === "browsercheck" || job.kind === "review" || job.kind === "social";
+    const serverJob = job.kind === "generate" || job.kind === "browsercheck" || job.kind === "review" || job.kind === "social" || job.kind === "sitecheck";
     const interrupted =
       job.status === "running" &&
       (serverJob || localJob !== job.kind) &&
@@ -853,7 +840,7 @@ export default function CampaignDetail() {
                     : running
                     ? `${title}: ${done} of ${job.total} ${noun}${job.kind === "enrich" ? ` · ${found} email${found === 1 ? "" : "s"} found` : ""}${job.message && job.kind === "browsercheck" ? ` · ${job.message}` : ""}`
                     : interrupted
-                      ? `Stopped at ${done} of ${job.total} ${noun}. ${job.kind === "generate" || job.kind === "review" || job.kind === "browsercheck" || job.kind === "social" ? "It stopped making progress." : "The tab driving it was closed."} ${again}`
+                      ? `Stopped at ${done} of ${job.total} ${noun}. ${job.kind === "generate" || job.kind === "review" || job.kind === "browsercheck" || job.kind === "social" || job.kind === "sitecheck" ? "It stopped making progress." : "The tab driving it was closed."} ${again}`
                       : job.status === "stopped"
                         ? `Stopped at ${done} of ${job.total} ${noun}. ${job.message ?? ""}`
                         : `Finished: ${done} of ${job.total} ${noun}${job.unit === "leads" ? ` (${job.made ?? 0} emails written)` : ""}. ${job.message ?? ""}`}
@@ -1243,12 +1230,12 @@ export default function CampaignDetail() {
           </div>
           <div className="flex items-center gap-2">
             {leads.some((l) => !l.is_test) && (() => {
-              const checking = localJob === "sitecheck";
+              const checking = campaign.job?.kind === "sitecheck" && campaign.job.status === "running" && !jobView?.interrupted;
               const stopped = jobView?.job.kind === "sitecheck" && jobView.interrupted;
               return (
                 <button
                   onClick={recheckSites}
-                  disabled={checking || localJob !== null}
+                  disabled={checking || localJob !== null || campaign.job?.status === "running" && !jobView?.interrupted}
                   title="Looks at every lead's website for chat, online booking, social links and the owner's name. Information only: nothing is drafted or sent."
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
                 >

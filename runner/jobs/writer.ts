@@ -195,10 +195,10 @@ async function generateCampaign(ctx: Parameters<Handler>[0], o: WriterOpts, camp
     const plan = await planDraftPairs(q, campaignId, "four-step");
     const toWrite = new Map(plan.pairs.map((p) => [p.lead.id, p.lead]));
     const leads = [...new Set([...waiting, ...toWrite.keys()])];
-    const [prev] = await q`select status, total, data from campaign_jobs where campaign_id = ${campaignId} and kind = 'generate'`;
+    const [prev] = await q`select status, total, made from campaign_jobs where campaign_id = ${campaignId} and kind = 'generate'`;
     const carried = prev && ["running", "paused"].includes(prev.status as string) ? prev : null;
     const total = Math.max(Number(carried?.total ?? 0), leads.length);
-    let done = total - leads.length, made = Number((carried?.data as { made?: unknown } | undefined)?.made ?? 0);
+    let done = total - leads.length, made = Number(carried?.made ?? 0);
     const failures: Array<{ name: string; error: string }> = [];
     let providerErrors = 0;
     const report = async () => {

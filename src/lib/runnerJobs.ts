@@ -42,7 +42,7 @@ export async function watchJob(o: { call: Call; wait: (ms: number) => Promise<vo
 }
 
 const WHAT: Record<string, string> = {
-  write_email: "Writing emails", write_reply: "Writing the reply", write_social: "Writing the message", review_drafts: "Reviewing drafts", browser_check: "Taking the picture",
+  write_email: "Writing emails", write_reply: "Writing the reply", write_social: "Writing the message", review_drafts: "Reviewing drafts", lead_import: "Importing leads", browser_check: "Taking the picture",
   site_check_campaign: "Checking websites", recheck_drafts: "Re-checking drafts", screenshot_cleanup: "Cleaning up pictures", ping: "Checking the runner",
 };
 const FAILED: Record<string, string> = {
@@ -50,6 +50,7 @@ const FAILED: Record<string, string> = {
   gemini_timeout: "Gemini took too long. Try again.", do_not_contact: "This business asked not to be contacted.", replied: "This business already replied.", opted_out: "This address opted out.",
   fit_flagged: "This business is flagged. Keep it first, then write.", lead_not_found: "The lead is gone.", no_channel_link: "There is no page for that channel.", reply_empty: "The reply has no text to answer.",
   reply_not_found: "The reply is gone.", settings_missing: "Settings are missing something the writer needs.", bad_payload: "The request was not complete.",
+  lead_search_failed: "The lead search failed.", lead_search_timeout: "The lead search took too long.", apify_key_missing: "Add the Apify key in Settings.",
   all_checks_failed: "Every draft failed the checks. Edit by hand.", apify_run_failed: "The browser check failed.", apify_timeout: "The browser check took too long.",
 };
 
