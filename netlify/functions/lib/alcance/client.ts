@@ -92,7 +92,7 @@ export function alcance(run: Runner, deps: ClientDeps) {
 
     /** A hand-written draft (one per lead and step) of the four-email sequence. Never calls an AI. Follow-ups are planned from
      *  email 1 only for the four-step sequence, so every connector draft belongs to it (batch 13 Dec, item 10). */
-    createDraft: (p: Row) => tx((q) => {
+    createDraft: (p: Row) => tx(async (q) => {
       if (typeof p.sequence_position === "number" && p.sequence_position > 4) fail(400, "The sequence has four emails: step must be 1, 2, 3 or 4.", "bad_step");
       return createEmail(q, { ...p, framework: "four-step", sequence_total: 4 }, { newId: deps.newId, isAgent: true, createdBy: deps.agentId ?? null, keepCampaignDefaults: true });
     }),
