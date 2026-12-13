@@ -3,6 +3,10 @@
   publish = "dist"
   functions = "netlify/functions"
 
+# The fallback runner (item 14) reads the writing rules at run time.
+[functions."runner-run-background"]
+  included_files = ["docs/writing-rules.md"]
+
 [dev]
   command = "npm run dev:vite"
   port = 8888

@@ -1,6 +1,6 @@
 // P4 part E: the screens' side of the runner jobs. A button adds ONE job (the server never adds the same one twice) and the screen watches
 // it only while it runs: a poll every 3 s that stops when the job is done, failed or paused. Pure: the API call and the wait are passed in.
-export type Job = { id: string; kind: string; status: "queued" | "running" | "done" | "failed" | "paused"; progress_done?: number | null; progress_total?: number | null; progress_note?: string | null; error?: string | null; paused_until?: string | null };
+export type Job = { id: string; kind: string; status: "queued" | "running" | "done" | "failed" | "paused"; progress_done?: number | null; progress_total?: number | null; progress_note?: string | null; error?: string | null; paused_until?: string | null; taken_by?: string | null };
 type Call = (action: string, params: Record<string, unknown>) => Promise<unknown>;
 
 export async function queueJob(call: Call, kind: string, payload: Record<string, unknown>): Promise<Job> {
@@ -54,12 +54,15 @@ const FAILED: Record<string, string> = {
   all_checks_failed: "Every draft failed the checks. Edit by hand.", apify_run_failed: "The browser check failed.", apify_timeout: "The browser check took too long.",
 };
 
+/** Shown when the fallback ran a job. */
+export const NETLIFY_NOTE = "InstaBox and GitHub didn't take this job, so Netlify ran it.";
+
 /** One line for a job: what it is doing, how far it got, or why it stopped. */
 export function jobText(j: Job): string {
   const what = WHAT[j.kind] ?? "Working";
   if (j.status === "queued") return `${what}: waiting for a runner…`;
   if (j.status === "running") return j.progress_total ? `${what} ${j.progress_done ?? 0} of ${j.progress_total}…` : `${what}…`;
   if (j.status === "paused") return "Paused until tomorrow (Gemini's daily limit).";
-  if (j.status === "done") return `${what}: done.`;
+  if (j.status === "done") return `${what}: done.${j.taken_by === "netlify" ? ` ${NETLIFY_NOTE}` : ""}`;
   return (j.error && FAILED[j.error]) || `${what}: did not finish${j.error ? ` (${j.error})` : ""}.`;
 }

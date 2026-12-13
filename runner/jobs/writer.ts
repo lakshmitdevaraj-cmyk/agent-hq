@@ -19,7 +19,7 @@ import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { channelsFor, partsFor, type SocialChannel, type SocialType } from "../../netlify/functions/lib/social";
 import { writeSocialPart } from "../../netlify/functions/lib/writer/social";
 import { resolveInputs } from "../../netlify/functions/lib/fourstep";
-import { PauseJob, type Handler } from "../run.ts";
+import { PauseJob, Requeue, type Handler } from "../run.ts";
 import { inTx } from "../tx.ts";
 import { randomUUID } from "node:crypto";
 
@@ -155,6 +155,7 @@ const PLAIN: Record<string, string> = {
 async function banner(q: Q, campaignId: string, kind: "generate" | "review", resumeParams: Record<string, unknown>, work: () => Promise<void>): Promise<void> {
   try { await work(); }
   catch (e) {
+    if (e instanceof Requeue) throw e; // the banner stays "running": the job carries on in a new run
     if (e instanceof PauseJob) await writeJob(q, campaignId, kind, { status: "paused", paused_reason: e.note, resume_at: e.until.toISOString(), resume_params: resumeParams, message: "Paused: Gemini daily limit reached." });
     else {
       const c = String((e as { code?: unknown })?.code ?? "failed");
@@ -171,7 +172,7 @@ const since = (job: Record<string, unknown>) => (Number(job.attempts) > 1 && job
 /** Reviewing inside a job: a provider failure becomes a pause or a short code. */
 async function reviewInJob(q: Q, campaignId: string, rows: Array<Record<string, unknown>>, o: WriterOpts, settings: Settings, stats: ReviewStats, onDone?: (n: number) => Promise<void>): Promise<void> {
   try { await reviewDrafts(q, campaignId, rows, { gemini: geminiFor(o, q, "review", settings), settings, stats }, onDone); }
-  catch (e) { writerFailure(e); }
+  catch (e) { if (e instanceof Requeue) throw e; writerFailure(e); }
 }
 
 /** `write_email` without a lead: every lead of the campaign that lacks emails gets the four, then the AI reviews them. */
@@ -228,6 +229,7 @@ async function generateCampaign(ctx: Parameters<Handler>[0], o: WriterOpts, camp
       if (rows.length) await reviewInJob(q, campaignId, rows.map(emailRecord), o, settings, stats);
       done++;
       await report();
+      if (leadId !== leads[leads.length - 1]) ctx.checkTime();
     }
     await writeJob(q, campaignId, "generate", { status: "done", finished_at: new Date().toISOString(), message: failures.length ? `${failures.length} failed. Click Generate emails again to retry just those.` : null });
   });
@@ -251,6 +253,7 @@ export function reviewDraftsJob(o: WriterOpts = {}): Handler {
         const done = total - rows.length + n;
         await writeJob(q, id, "review", { status: "running", total, done, calls: stats });
         await ctx.progress({ done, total: Math.max(total, 1), note: "reviewing" });
+        if (n > 0 && n < rows.length) ctx.checkTime();
       };
       await report(0);
       await reviewInJob(q, id, rows, o, await settingsData(q), stats, report);

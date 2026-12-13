@@ -18,7 +18,7 @@ import { campaignSkipCtx } from "./leadrules.ts";
 import { draftAllowed } from "./fitflags.ts";
 import { codeCheckDraft, readSettings, type CheckResult } from "./emailchecks.ts";
 import { appendFooter, textToHtml, cleanEmail, isJunkEmail, emailKey, leadSkipReason } from "../outreach.ts";
-import { contactBlock } from "../contacts.ts";
+import { contactBlock } from "../contactrules.ts";
 import { dedupeReasons, RULES_VERSION } from "../messagerules.ts";
 
 type Row = Record<string, unknown>;

@@ -46,6 +46,7 @@ export function leadImportJob(o: LeadImportOpts = {}): Handler {
       if (out && out.status === "failed" && out.changed) throw code("lead_search_failed");
       if (out && out.status !== "searching") break;
       if (now() - t0 > maxMs) throw code("lead_search_timeout");
+      ctx.checkTime();
       await wait(pollMs);
     }
     await ctx.progress({ done: 1, total: 1, note: "finding_leads" });

@@ -50,10 +50,16 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
     if (sites.length === 0) { await ctx.progress({ done, total, note: "browser_check" }); return; }
 
     const apify = o.apify ?? realApify(process.env, fetch, { onStart: () => { void countUsage(ctx.q, "apify", { source: "runner" }); } });
-    const { runId } = await apify.start(browserInput(sites));
+    // The run's id is kept on the job: a run taken over (or put back before a time limit) reads it instead of paying again.
+    let runId = typeof ctx.state.apify_run_id === "string" ? ctx.state.apify_run_id : "";
+    if (!runId) {
+      ({ runId } = await apify.start(browserInput(sites)));
+      await ctx.saveState({ apify_run_id: runId });
+    }
     const t0 = Date.now();
     let status = "RUNNING", datasetId: string | null = null;
     while (Date.now() - t0 < MAX_WAIT_MS) {
+      ctx.checkTime();
       await new Promise((r) => setTimeout(r, o.pollMs ?? 7000));
       const st = await apify.status(runId);
       status = st.status; datasetId = st.datasetId ?? datasetId;

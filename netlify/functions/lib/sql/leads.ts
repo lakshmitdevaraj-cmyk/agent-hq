@@ -10,7 +10,7 @@
 import type { Sql, Tx } from "../db/client.ts";
 import { CampaignError } from "./campaigns.ts";
 import { leadSkipReason, cleanEmail, isJunkEmail, isGovEduEmail, emailKey } from "../outreach.ts";
-import { contactBlock, emptyContacts, type Contacts } from "../contacts.ts";
+import { contactBlock, emptyContacts, type Contacts } from "../contactrules.ts";
 import { campaignSkipCtx, withoutJunkEmail, NOT_FIT_REASONS } from "./leadrules.ts";
 import { leadFlags } from "./fitflags.ts";
 import { WHY_TEXT } from "./screenshots.ts";

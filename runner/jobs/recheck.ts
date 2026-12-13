@@ -28,6 +28,7 @@ export function recheckDrafts(o: { batchSize?: number } = {}): Handler {
       last = String(rows[rows.length - 1].id);
       done += rows.length;
       await ctx.progress({ done, total, note: "rechecking_drafts" });
+      if (done < total) ctx.checkTime();
     }
   };
 }

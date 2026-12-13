@@ -20,6 +20,8 @@ export type WakeDeps = { fetch?: typeof fetch; env?: WakeEnv };
 export const IBX_BASE = "https://api.instabox.sh";
 /** A job still queued after this long gets the GitHub backup. */
 export const BACKUP_AFTER_MINUTES = 2;
+/** Still queued after this long (InstaBox and GitHub both had their turn): Netlify runs it itself. */
+export const NETLIFY_AFTER_MINUTES = 5;
 /** At most this many GitHub dispatches in any hour, whatever is queued: Actions minutes cannot be burnt by a loop. */
 export const MAX_DISPATCH_PER_HOUR = 10;
 const WORKFLOW = "runner.yml";
@@ -90,7 +92,7 @@ async function dispatchGithub(q: Q, id: string, d: WakeDeps, afterMinutes: numbe
   // One update decides who dispatches. Only a job still queued, ONCE per job (a failed dispatch is not repeated: it may have gone
   // through), and no more than MAX_DISPATCH_PER_HOUR in the last hour across all jobs.
   const got = await q`update runner_jobs set wake_state = wake_state || ${q.json({ github: { ok: null, at: new Date().toISOString() } } as never)}, updated_at = now()
-    where id = ${id} and status = 'queued' and created_at <= now() - make_interval(mins => ${afterMinutes})
+    where id = ${id} and status = 'queued' and coalesce((state->>'queued_at')::timestamptz, created_at) <= now() - make_interval(mins => ${afterMinutes})
       and wake_state->'github' is null
       and (select count(*) from runner_jobs where (wake_state->'github'->>'at')::timestamptz > now() - interval '1 hour') < ${MAX_DISPATCH_PER_HOUR}
     returning id`;
@@ -125,8 +127,26 @@ export function startRunnerNoWait(q: Q, id: string, d: WakeDeps = {}): void {
 /** Called while a page watches its jobs: dispatches the GitHub backup for jobs still queued after 2 minutes. */
 export async function watchJobs(q: Q, ids: string[], d: WakeDeps = {}): Promise<{ dispatched: number }> {
   if (ids.length === 0) return { dispatched: 0 };
-  const due = await q`select id from runner_jobs where id = any(${ids}::uuid[]) and status = 'queued' and created_at <= now() - make_interval(mins => ${BACKUP_AFTER_MINUTES})`;
+  const due = await q`select id from runner_jobs where id = any(${ids}::uuid[]) and status = 'queued' and coalesce((state->>'queued_at')::timestamptz, created_at) <= now() - make_interval(mins => ${BACKUP_AFTER_MINUTES})`;
   let dispatched = 0;
   for (const r of due) if ((await dispatchGithub(q, r.id as string, d, BACKUP_AFTER_MINUTES)) === "dispatched") dispatched++;
   return { dispatched };
+}
+
+/** One look at a waiting job, by the watcher: acts only by the job's age in the database, so calling it early does nothing. */
+export async function watchStep(q: Q, id: string, d: WakeDeps = {}): Promise<"done" | "wait" | "run_netlify"> {
+  const [j] = await q`select status, extract(epoch from now() - coalesce((state->>'queued_at')::timestamptz, created_at)) as age from runner_jobs where id = ${id}`;
+  if (!j || j.status !== "queued") return "done";
+  if (Number(j.age) >= NETLIFY_AFTER_MINUTES * 60) return "run_netlify";
+  if (Number(j.age) >= BACKUP_AFTER_MINUTES * 60) await dispatchGithub(q, id, d, BACKUP_AFTER_MINUTES);
+  return "wait";
+}
+
+/** Starts one of the app's own background functions with a job id. Never throws; without the site's address (local) it does nothing. */
+export async function callFunction(name: "runner-watch-background" | "runner-run-background", id: string, d: WakeDeps = {}): Promise<void> {
+  const base = envOf(d).URL;
+  if (!base) return;
+  try {
+    await doFetch(d)(`${base.replace(/\/+$/, "")}/.netlify/functions/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), signal: AbortSignal.timeout(5000) });
+  } catch { /* the job stays queued; the next runner start takes it */ }
 }

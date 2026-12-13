@@ -38,6 +38,7 @@ export function siteCheckCampaign(o: SiteCheckOpts = {}): Handler {
       done++;
       await ctx.progress({ done, total, note: "checking_sites" });
       await report();
+      if (done < total) ctx.checkTime();
     }
     const allFailed = total > 0 && failed === total;
     await report({ status: allFailed ? "stopped" : "done", finished_at: new Date().toISOString(), message: allFailed ? "Every website check failed." : "Nothing was drafted or sent." });
