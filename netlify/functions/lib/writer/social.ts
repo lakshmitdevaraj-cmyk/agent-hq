@@ -4,7 +4,7 @@
 import { checkStep, wordCount, type Hit, type StepKind } from "../messagerules";
 import { SOCIAL_SPECS, SEQUENCE_SPECS, type SocialChannel, type SocialPartKey, type SocialType } from "../social";
 import { cityOf } from "../angle";
-import { leadEvidence } from "./evidence";
+import { leadEvidence, factHits, openingLines } from "./evidence";
 import type { GeminiCall } from "./gemini";
 import { proofLine, socialRow, systemPrompt } from "./rules";
 import type { StepInputs } from "../fourstep";
@@ -59,7 +59,8 @@ export async function writeSocialPart(i: SocialPartInput, deps: { gemini: Gemini
     "",
     `Business: ${str(lead.name) || "this business"}`,
     ...(town ? [`Town: ${town}`] : []),
-    "Saved facts about them (use only these; if there is none you can use, write about calls going to voicemail while crews are out, without claiming anything about this business):",
+    ...(kind === "first" ? openingLines(lead) : []),
+    "Saved facts about them (use only these; never claim anything else about this business):",
     ...(leadEvidence(lead).length ? leadEvidence(lead).map((e) => `- ${e}`) : ["- (none)"]),
     ...(i.earlier.length ? ["", "EARLIER MESSAGES TO THIS BUSINESS ON THIS CHANNEL (do not repeat their wording):", ...i.earlier.map((t) => `> ${t}`)] : []),
     "",
@@ -68,7 +69,7 @@ export async function writeSocialPart(i: SocialPartInput, deps: { gemini: Gemini
   const system = systemPrompt(deps.rules).replace(/Answer with JSON only: \{"subject": string, "body": string\}\.[^\n]*/, "");
   const ctx = { channel: i.channel, proofLine: proof, freeAsset: offers.social, businessName: str(lead.name) || null, earlierChars: i.earlier.map((t) => t.length) };
   const parse = (json: unknown) => { const t = str(((json ?? {}) as Record<string, unknown>).message ?? ((json ?? {}) as Record<string, unknown>).body).replace(/\r/g, "").trim(); if (!t) throw code("writer_bad_answer"); return t; };
-  const hitsOf = (t: string) => [...checkStep(STEPKIND[kind], t, ctx), ...socialOfferHits(kind, t, offers), ...referBackHitsSocial(kind, t)];
+  const hitsOf = (t: string) => [...checkStep(STEPKIND[kind], t, ctx), ...socialOfferHits(kind, t, offers), ...referBackHitsSocial(kind, t), ...(kind === "first" ? factHits(t, lead) : [])];
   const must = (h: Hit[]) => h.filter((x) => x.level === "hard");
   let a = await deps.gemini({ system, user });
   let text = parse(a.json), model = a.model, retried = false;

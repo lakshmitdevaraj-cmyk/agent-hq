@@ -10,6 +10,7 @@
 //   - F34: touch.delete removes only hand-recorded touches (`source = 'manual'`).
 //   - The AI writer stays on Blobs until P4: social.write, social.plan and the batch actions answer 501.
 //   - F41: offerText gives the social reviewer the same offer text as the email reviewer (for the P4 writer).
+import { factHits } from "../writer/evidence.ts";
 import { CampaignError } from "./campaigns.ts";
 import { refreshForLeads } from "./followups.ts";
 import type { Q } from "./leads.ts";
@@ -372,7 +373,7 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
       const later = sentHere === 0 ? null : channel === "linkedin" && sentHere === 1 ? { key: "dm" as const, label: "First message" } : sentHere === 1 ? { key: "follow_up" as const, label: "Follow-up" } : { key: "last" as const, label: "Last message" };
       const type: SocialType = later ? "follow_up_channel" : "first";
       const next: SocialPart[] = later ? [{ ...later, text: Object.values(given).find(Boolean) ?? "" }] : partsToList(channel, given, "first");
-      const found = [...precheckSocial(channel, partsMap(next), { type, factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), type === "follow_up_channel" && later!.key === "dm" ? "first" : type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null, await ratingElsewhere(q, cid, lid, channel)).map((x) => x.replace(/^Code check: /, ""))];
+      const found = [...precheckSocial(channel, partsMap(next), { type, factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), type === "follow_up_channel" && later!.key === "dm" ? "first" : type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null, await ratingElsewhere(q, cid, lid, channel)).map((x) => x.replace(/^Code check: /, "")), ...(later ? [] : factHits(Object.values(given).join("\n"), lead).map((h) => `${h.label}. ${h.because}`))];
       const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: (link?.url as string) ?? "", parts: next, status: "drafted", type, review_status: "check",
         review_reasons: dedupeReasons([`Written by ${deps.agent ? "Claude" : "you"}: not reviewed by the AI.`, ...found.map((f) => `Code check: ${f}`)]),
         reviewed_by: deps.agent ? "code checks" : "you", written_by: deps.agent ? "claude" : "you", created_at: now, updated_at: now } as unknown as Rec;

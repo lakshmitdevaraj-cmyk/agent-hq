@@ -4,7 +4,7 @@ import { statusOf, wordCount, type Hit } from "../messagerules";
 import { cityOf } from "../angle";
 import type { WriteInput, Written } from "../sql/emails";
 import { checkEmail, mustFix } from "./checks";
-import { greeting, leadEvidence } from "./evidence";
+import { greeting, leadEvidence, openingLines } from "./evidence";
 import { GeminiError, type GeminiCall } from "./gemini";
 import { proofLine, stepRow, systemPrompt } from "./rules";
 import type { StepInputs } from "../fourstep";
@@ -27,7 +27,8 @@ function userPrompt(input: WriteInput, rules: string, proof: string, offers: Off
     "",
     `Business: ${str(lead.name) || "this business"}`,
     ...(town ? [`Town: ${town}`] : []),
-    "Saved facts about them (use only these; if there is none you can use, write about calls going to voicemail while crews are out, without claiming anything about this business):",
+    ...(n === 1 ? openingLines(lead) : []),
+    "Saved facts about them (use only these; never claim anything else about this business):",
     ...(leadEvidence(lead).length ? leadEvidence(lead).map((e) => `- ${e}`) : ["- (none)"]),
   ];
   if (input.previous_steps.length) {
