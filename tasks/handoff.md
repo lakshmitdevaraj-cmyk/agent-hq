@@ -609,4 +609,6 @@ Area tests only, all on the box; the only failure left in the files run is email
 Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/batch-13dec-report.md`. Area tests only: `npm run test:box -- --area <files>`; the full suite only on "final run".
 - Step 1, old tests (016a238). Step 2, migration 0033 on alcance-test only (84d9fa0). Step 3, site checks (4d6bd7e). Step 4, owner / Keep anyway / domain warning, rules version 15 (eecf6ea). Step 5, connector drafts are four-step (2a24489, f5bece0).
 - Waiting for Lakshmi's go AFTER the deploy: `node scripts/db/fix-connector-oneoff.mjs --project alcance-live --apply` (dry run first). Migration 0033 is also needed on alcance-live at deploy.
-- Next: step 6 (Generate and Review as runner jobs, items 1, 2, 3, 36).
+- Step 6 (b9e2d4e..a746830): Generate, Review and Resume are runner jobs; the reviewer is `lib/writer/review.ts`; models from Settings. Step 7 (a3ab7ac): Check websites and lead import are jobs.
+- Added by Lakshmi: item 39 (tracker "not checked" column and filter), build in step 12; text is in the report.
+- Next: step 8 (InstaBox, then GitHub at 2 min, then Netlify at 5 min, item 14).
