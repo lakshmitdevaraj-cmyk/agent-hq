@@ -613,4 +613,5 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 - Added by Lakshmi: item 39 (tracker "not checked" column and filter), build in step 12; text is in the report.
 - Step 8 (0f4d5bf): InstaBox, GitHub at 2 min, Netlify at 5 min (`runner-watch-background`, `runner-run-background`, `runner/netlify.ts`). 189/189.
 - Step 9 (b4ce69c): get_drafts, list_campaign_leads, save_drafts, save_social_draft, add_lead test. 92/92.
-- Next: step 10 (mark_ready, send_emails, items 15, 16, 22, 31; main session).
+- Step 10 (d06dfdf): `mark_ready` and `send_emails` (gate in `lib/alcance/sendgate.ts`); the four approval tools are gone. Test leads can't be sent from the connector.
+- Next: step 11 (writing-rules v3.4, item 35, and item 34), then steps 12 and 13 (screens, with item 39).
