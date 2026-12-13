@@ -112,3 +112,17 @@ test("23: a large status strip says what is running, on which runner and how far
   assert.match(strip, /stripText\(/);
   assert.match(strip, /text-sm/);
 });
+
+test("32: text is darker (light) and brighter (dark), and the body is weight 500", () => {
+  const css = src("app.css");
+  const blocks = [css.match(/\n:root \{([\s\S]*?)\n\}/)[1], css.match(/:root:not\(\[data-theme="light"\]\) \{([\s\S]*?)\n  \}/)[1], css.match(/\n:root\[data-theme="dark"\] \{([\s\S]*?)\n\}/)[1]];
+  const lum = (block, name) => block.match(new RegExp(`--${name}: (\\d+) (\\d+) (\\d+);`)).slice(1).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (block, fg, bg) => { const [x, y] = [lum(block, fg), lum(block, bg)].sort((a, b) => b - a); return (x + 0.05) / (y + 0.05); };
+  for (const block of blocks) for (const bg of ["page", "card", "inset"]) {
+    assert.ok(ratio(block, "fg", bg) >= 14, `fg on ${bg}: ${ratio(block, "fg", bg).toFixed(2)}`);
+    assert.ok(ratio(block, "fg2", bg) >= 11, `fg2 on ${bg}: ${ratio(block, "fg2", bg).toFixed(2)}`);
+    assert.ok(ratio(block, "muted", bg) >= 9, `muted on ${bg}: ${ratio(block, "muted", bg).toFixed(2)}`);
+  }
+  assert.match(css, /\nbody \{[^}]*font-weight: 500;/);
+  assert.match(readFileSync(new URL("../../../index.html", import.meta.url), "utf8"), /IBM\+Plex\+Sans:wght@[^&]*500/);
+});
