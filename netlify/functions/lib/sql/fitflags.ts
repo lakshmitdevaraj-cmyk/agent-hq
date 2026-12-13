@@ -65,8 +65,10 @@ export function leadFlags(lead: Lead): LeadFlag[] {
   // Needs a booking tool AND a real answering service or chat widget. "24/7" or "24/7 emergency service" on the site is
   // not an answering service and never counts (27 Nov). `answering_service`, `locations_count` and `template_builder` are site facts from the site check (lib/sitefacts.ts, P4).
   const answering = typeof sc.answering_service === "string" && sc.answering_service.trim() ? sc.answering_service.trim() : sc.answering_service === true ? "an answering service" : null;
-  if (sc.booking_tool && (sc.chat_widget || answering)) {
-    out.push({ code: "has_answering_booking", detail: `already books online (${String(sc.booking_tool)}) and has ${sc.chat_widget ? `live chat (${String(sc.chat_widget)})` : answering}` });
+  // Item 6 (13 Dec): a chat that only takes a message (Housecall Pro) or says it is unavailable is not live chat.
+  const liveChat = sc.chat_widget && sc.chat_widget !== "Housecall Pro chat" && sc.chat_live !== false ? String(sc.chat_widget) : null;
+  if (sc.booking_tool && (liveChat || answering)) {
+    out.push({ code: "has_answering_booking", detail: `already books online (${String(sc.booking_tool)}) and has ${liveChat ? `live chat (${liveChat})` : answering}` });
   }
 
   // F32: trades that don't run on incoming calls.
@@ -77,6 +79,8 @@ export function leadFlags(lead: Lead): LeadFlag[] {
   if (nc) out.push({ code: "not_call_driven", detail: `works by appointment or sells goods, not on incoming calls (${nc[0]})` });
 
   // F32: template / keyword sites (a domain made only of trade words and the town).
+  // Item 7 (13 Dec): a real business on its own site (licence, years, street address) is neither a template nor a keyword site.
+  if (sc.real_business) return out;
   if (typeof sc.template_builder === "string" && sc.template_builder.trim()) out.push({ code: "template_site", detail: `the website was built by ${sc.template_builder.trim()}, an agency/template builder` });
   else if (site && keywordDomain(site.host, cityOf(typeof lead.address === "string" ? lead.address : ""))) out.push({ code: "template_site", detail: `a keyword domain (${site.host}), often a template or lead-selling site` });
   return out;

@@ -378,7 +378,8 @@ export function leadGenWebsite(pages: Page[], website: string | null | undefined
   }
   // An invalid security certificate is never a lead-gen sign (batch 8c), so ctx.tls_problem is deliberately ignored here.
   // A web address that is only trade words and a town ("plumbingofmadeupville.com") names no company, however many reviews the listing has.
-  if (kw) strong.push(`The website name "${host}" is only trade words and the town, with no company name`);
+  // Batch 13 Dec (item 7): a real business on the page (licence, years, street address) clears the keyword-address sign.
+  if (kw && !realBusiness(pages, ctx.city ?? "")) strong.push(`The website name "${host}" is only trade words and the town, with no company name`);
   // A footer or pages that list many other companies as a network.
   if (host) {
     const others = new Set<string>();
@@ -400,6 +401,24 @@ export function leadGenWebsite(pages: Page[], website: string | null | undefined
   }
   void weak;
   return strong.length > 0 ? strong.join("; ") : null;
+}
+
+export type RealBusiness = { licence?: string; since?: string; address?: string };
+const LICENCE_RX = /\b(?:licen[cs]e(?:d)?|lic\.)\s*(?:number|num\.?|no\.?|#)?\s*[:#]?\s*[A-Z]{0,6}-?\d{3,8}[A-Z]{0,2}\b|\bTACL[AB]\s*\d{3,}/i;
+const STREET = "\\b\\d{1,6}\\s+(?:[NSEW]\\.?\\s+)?(?:[A-Z0-9][A-Za-z0-9'.-]*\\s+){0,4}(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Parkway|Pkwy|Highway|Hwy|Court|Ct|Circle|Cir|Place|Pl|Trail|Freeway|Fwy)\\b\\.?";
+
+/** Signs a real business puts on its own site: a licence number, how long it has traded, or a street address in the lead's town. Null when none. */
+export function realBusiness(pages: Page[], city: string): RealBusiness | null {
+  const out: RealBusiness = {};
+  const text = pages.slice(0, 4).map((p) => visibleText(p.html)).join(" . ");
+  const licence = LICENCE_RX.exec(text);
+  if (licence) out.licence = licence[0].slice(0, 60);
+  const since = businessDetails(pages).find((d) => d.kind === "since" || d.kind === "years");
+  if (since) out.since = since.text;
+  const town = city.trim().replace(/[^A-Za-z0-9 .'-]/g, "").replace(/[.]/g, "\\.");
+  const address = town.length >= 3 ? new RegExp(`${STREET}[^|]{0,50}?\\b${town}\\b`).exec(text) : null;
+  if (address) out.address = address[0].slice(0, 100);
+  return Object.keys(out).length ? out : null;
 }
 
 /** Warning flags: a lead that may not be a home-service company, or is a listing / lead-gen site rather than a business. */
@@ -580,6 +599,17 @@ function classifyLink(href: string): keyof Social | null {
   return null;
 }
 
+// A link a site template ships with, not the business's own page. Nothing is opened to find this out.
+const PLACEHOLDER_SLUG = /^(?:your[-_.]?(?:page|username|user|company|business|name|handle|profile)?|username|pagename|page[-_.]?name|companyname|company[-_.]name|wix|wixstudio|wixcom|godaddy|squarespace|duda|wordpress|weebly|example|yourbusinessname)$/i;
+export function isPlaceholderSocial(href: string): boolean {
+  let u: URL;
+  try { u = new URL(href); } catch { return true; }
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (/^profile\.php$/i.test(parts[0] ?? "")) return !/^\d{5,}$/.test(u.searchParams.get("id") ?? "");
+  const slug = /^(?:company|in|pub)$/i.test(parts[0] ?? "") ? parts[1] : parts[0];
+  return !slug || PLACEHOLDER_SLUG.test(slug);
+}
+
 export function extractSocial(pages: Page[]): { social: Social; sources: Record<string, string> } {
   const social = emptySocial();
   const sources: Record<string, string> = {};
@@ -587,6 +617,7 @@ export function extractSocial(pages: Page[]): { social: Social; sources: Record<
     for (const a of extractAnchors(p.html, p.url)) {
       const kind = classifyLink(a.href);
       if (!kind || social[kind]) continue;
+      if ((kind === "facebook" || kind === "instagram" || kind.startsWith("linkedin")) && isPlaceholderSocial(a.href)) continue;
       social[kind] = a.href.split("#")[0];
       sources[kind] = p.url;
     }
@@ -643,16 +674,25 @@ export function stripTestimonials(html: string): string {
   return out;
 }
 
+const NAMED_ENTITIES: Record<string, string> = { nbsp: " ", amp: "&", rsquo: "'", ndash: "\u2013", mdash: "\u2014", copy: "\u00a9", reg: "\u00ae" };
+/** The HTML entities that matter for reading a page: the named ones above and any numeric one. */
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]{2,6}|#\d{2,7}|[a-z]{2,6});/gi, (all, e: string) => {
+    if (e[0] !== "#") return NAMED_ENTITIES[e.toLowerCase()] ?? all;
+    const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+    if (n === 8217 || n === 8216) return "'";
+    if (n === 160) return " ";
+    return n > 31 && n <= 0x10ffff ? String.fromCodePoint(n) : " ";
+  });
+}
+
 function visibleText(html: string): string {
-  return html
+  return decodeEntities(html
     .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, " . ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&#8217;|&rsquo;/g, "'")
+    .replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -684,6 +724,10 @@ const OWNER_PATTERNS: Pat[] = [
   { rx: new RegExp(`\\b(?:[Oo]ur\\s+)?[Ff]ounder(?:\\s*[:\\-–—|.,]\\s*|\\s+)${NAME}`, "g"), how: "our founder, name", confidence: "low", founderOnly: true },
   { rx: new RegExp(`\\b[Mm]eet\\s+(?:the\\s+owner,?\\s+|our\\s+(?:owner|founder),?\\s+)?${NAME}`, "g"), how: "meet name", confidence: "low" },
 ];
+
+/** "When you call, you speak directly with Dana, the owner": the site names who the owner is, often by first name only. */
+const SPEAK_OWNER = /\b[Ss]peak(?:ing)?\s+(?:directly\s+)?(?:with|to)\s+([A-Z][a-z]+(?:['-][A-Z][a-z]+)?(?:\s+[A-Z][a-z]+)?)\s*,\s*(?:the|our)\s+[Oo]wner\b/;
+const firstWord = (n: string) => n.trim().split(/\s+/)[0].toLowerCase();
 
 /** Words that say a person is NOT the current owner. */
 const FORMER = /\b(retired|retiring|retirement|former(?:ly)?|previous|past owner|original owner|sold the (?:company|business)|sold (?:it|his|her|their)|stepped down|passed (?:away|the torch)|handed (?:over|down)|was (?:the )?(?:owner|founder|president)|originally (?:founded|started)|the late)\b/i;
@@ -767,9 +811,21 @@ export function findOwner(pages: Page[], businessName?: string | null): Owner | 
     }
   }
   const usable = cands.filter((c) => !formerNames.has(c.name) || c.current);
+  let spoken: Cand | null = null;
+  for (const p of aboutFirst) {
+    const text = pageText(p.html);
+    const m = SPEAK_OWNER.exec(text);
+    const said = m?.[1].replace(/\s+/g, " ").trim() ?? "";
+    if (!m || NAME_STOP.has(firstWord(said)) || BUSINESS_WORDS.test(said)) continue;
+    // A fuller name found elsewhere with the same first name is the same person.
+    const full = usable.find((c) => firstWord(c.name) === firstWord(said));
+    spoken = { name: full?.name ?? said, url: p.url, how: "speaks directly with the owner", confidence: "high", evidence: sentenceAround(text, m.index, m[0].length), current: false, founderOnly: false };
+    break;
+  }
   const pick = (f: (c: Cand) => boolean) => usable.find(f);
   const best =
     pick((c) => c.current) ??
+    spoken ??
     pick((c) => c.confidence === "high" && !c.founderOnly) ??
     // A founder who is also named with an owner role elsewhere counts as the owner.
     usable.find((c) => c.founderOnly && usable.some((o) => o !== c && o.name === c.name && !o.founderOnly)) ??

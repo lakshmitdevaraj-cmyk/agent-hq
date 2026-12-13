@@ -45,7 +45,7 @@ export function possibleTypoDomain(email: string | null | undefined): { domain: 
 }
 
 // ── Lead-gen websites that can be spotted from the lead's own fields ──
-export type DomainLead = { website?: string | null; name?: string | null; address?: string | null; email?: string | null; phone?: string | null; reviews_count?: number | null; category?: string | null };
+export type DomainLead = { website?: string | null; name?: string | null; address?: string | null; email?: string | null; phone?: string | null; reviews_count?: number | null; category?: string | null; site_check?: { real_business?: unknown } | null };
 
 /**
  * "plumbingofmadeupville.com", "911plumbingmadeuptown.com": an address made only of trade words and the town names no company.
@@ -59,6 +59,8 @@ export function domainLeadGenFlag(l: DomainLead): string | null {
   const noCompanyName = keywordDomain(host, "") || (city.length >= 4 && keywordDomain(host, city));
   const throwaway = THROWAWAY_TLD.test(host) && TRADE_WORDS.some((w) => host.replace(/[^a-z]/g, "").includes(w));
   if (!noCompanyName && !throwaway) return null;
+  // Item 7 (13 Dec): the site check saw a real business, so the keyword address alone is not held against it.
+  if (l.site_check?.real_business && !throwaway) return null;
   const parts: string[] = [noCompanyName ? `The website name "${host}" is only trade words and the town, with no company name` : `The website name "${host}" is a trade keyword on a throwaway domain ending`];
   const email = (l.email ?? "").trim().toLowerCase();
   if (email.startsWith("service@") && email.endsWith(`@${host}`)) parts.push(`the contact address is ${email} on that same keyword website`);
