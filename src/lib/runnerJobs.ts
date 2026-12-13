@@ -47,7 +47,7 @@ const WHAT: Record<string, string> = {
 };
 const FAILED: Record<string, string> = {
   gemini_key_refused: "Gemini refused the key. Check it in Settings.", gemini_rate_limited: "Gemini is busy. Try again in a minute.", gemini_unavailable: "Gemini is not answering. Try again later.",
-  gemini_timeout: "Gemini took too long. Try again.", do_not_contact: "This business asked not to be contacted.", replied: "This business already replied.", opted_out: "This address opted out.",
+  gemini_timeout: "Gemini took too long. Try again.", do_not_contact: "This business asked not to be contacted.", paused: "Paused: they said not now.", replied: "This business already replied.", opted_out: "This address opted out.",
   fit_flagged: "This business is flagged. Keep it first, then write.", lead_not_found: "The lead is gone.", no_channel_link: "There is no page for that channel.", reply_empty: "The reply has no text to answer.",
   reply_not_found: "The reply is gone.", settings_missing: "Settings are missing something the writer needs.", bad_payload: "The request was not complete.",
   lead_search_failed: "The lead search failed.", lead_search_timeout: "The lead search took too long.", apify_key_missing: "Add the Apify key in Settings.",

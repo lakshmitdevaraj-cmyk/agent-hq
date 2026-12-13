@@ -13,7 +13,7 @@ import { loadRules } from "../../netlify/functions/lib/writer/rules";
 import { writeEmail } from "../../netlify/functions/lib/writer/write";
 import { stateFromAddress, STATE_TZ, proposeSlots, validTimeZone } from "../../netlify/functions/lib/replydraft";
 import { writeReplyDraft } from "../../netlify/functions/lib/writer/reply";
-import { saveWrittenSocial, socialRecordExists } from "../../netlify/functions/lib/sql/social.ts";
+import { saveWrittenSocial, socialRecordExists, socialStop } from "../../netlify/functions/lib/sql/social.ts";
 import { draftAllowed } from "../../netlify/functions/lib/sql/fitflags.ts";
 import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { channelsFor, partsFor, type SocialChannel, type SocialType } from "../../netlify/functions/lib/social";
@@ -115,7 +115,11 @@ export function writeSocialJob(o: WriterOpts = {}): Handler {
     const [row] = await ctx.q`select * from leads where id = ${p.lead_id} and campaign_id = ${p.campaign_id} and merged_into is null`;
     if (!row) throw code("lead_not_found");
     if (row.do_not_contact === true || row.stop_state === "do_not_contact") throw code("do_not_contact");
-    if (row.stop_state === "replied") throw code("replied");
+    // "Not now" pauses writing until its date (item 33a); any other reply stops it.
+    if (row.stop_state === "replied") {
+      if (socialStop(row, channel)?.code === "paused") throw code("paused");
+      if ((row.data as Record<string, unknown> | null)?.reply_status !== "not_now") throw code("replied");
+    }
     const lead = leadRecord(row) as Record<string, unknown>;
     if (!draftAllowed(lead).ok) throw code("fit_flagged");
     const links = await ctx.q`select kind, url from lead_social_links where lead_id = ${p.lead_id}`;

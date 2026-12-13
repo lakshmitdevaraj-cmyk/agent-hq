@@ -20,3 +20,22 @@ export const browserFailText = (sc: BrowserState): string | null =>
 
 /** Still to be opened in a browser: needs it, and was never tried. */
 export const browserWaiting = (sc: BrowserState): boolean => !!sc?.needs_browser && sc.via !== "browser" && !failed(sc);
+
+const dayText = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** A social card with no written message: what was sent there, and what comes next (item 33a). The server picks the same step. */
+export function channelNext(touches: Array<{ channel: string; sent_at: string }>, channel: string): { text: string; button: string } {
+  const sent = touches.filter((t) => t.channel === channel).map((t) => t.sent_at).sort();
+  if (!sent.length) return { text: "No message yet.", button: "Write message" };
+  const next = sent.length >= 2 ? "last note" : channel === "linkedin" ? "first message" : "follow-up";
+  return { text: `Sent ${dayText(sent[sent.length - 1])}. Next: ${next}.`, button: `Write ${next === "follow-up" ? "follow-up" : next}` };
+}
+
+const WHERE: Record<string, string> = { email: "email", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", phone: "the phone" };
+
+/** The hover and panel text for "Do not contact" (item 33e). */
+export function saidNoText(r: { stop_channel?: string | null; stop_date?: string | null; stop_note?: string | null }): string {
+  const when = r.stop_date ? dayText(r.stop_date) : "";
+  const head = r.stop_channel ? `Said no on ${WHERE[r.stop_channel] ?? r.stop_channel}${when ? `, ${when}` : ""}.` : `Do not contact${when ? ` since ${when}` : ""}.`;
+  return r.stop_note ? `${head} ${r.stop_note}` : head;
+}

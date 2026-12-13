@@ -136,7 +136,7 @@ test("33: the social card says what is next, the column is called Status, detail
   assert.deepEqual(L.channelNext([t("facebook", "2026-12-01T12:00:00Z"), t("facebook", "2026-12-10T12:00:00Z")], "facebook"), { text: "Sent 10 Dec. Next: last note.", button: "Write last note" });
   assert.equal(L.saidNoText({ stop_channel: "facebook", stop_date: "2026-12-12T09:00:00Z", stop_note: "Made-up note." }), "Said no on Facebook, 12 Dec. Made-up note.");
   assert.equal(L.saidNoText({ stop_date: "2026-12-12T09:00:00Z" }), "Do not contact since 12 Dec.");
-  const social = src("components/SocialMessages.tsx"), prospects = src("pages/Prospects.tsx"), panel = src("components/tracker/LeadPanel.tsx");
+  const social = src("components/SocialMessages.tsx"), prospects = src("pages/Prospects.tsx"), panel = src("components/tracker/LeadPanel.tsx") + src("components/tracker/ReplyStatus.tsx");
   assert.match(social, /Paused until/);
   assert.match(social, /channelNext\(/);
   assert.doesNotMatch(prospects + src("lib/tracker.ts"), /"Email status"/);

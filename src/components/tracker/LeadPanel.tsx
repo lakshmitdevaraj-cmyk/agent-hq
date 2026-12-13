@@ -6,6 +6,7 @@ import { OwnerField, SiteDetails } from "@/components/SiteDetails";
 import { FitFlags } from "@/components/FitFlags";
 import { SocialMessages } from "@/components/SocialMessages";
 import WriteEmailModal from "@/components/campaign/WriteEmailModal";
+import { saidNoText } from "@/lib/leadChips";
 import ReplyStatus from "./ReplyStatus";
 import FocusedEmail from "./FocusedEmail";
 import type { DraftFocus } from "@/lib/rowLinks";
@@ -16,7 +17,7 @@ import { statusTone, type TrackerRow } from "@/lib/tracker";
 import { bounceLine } from "@/lib/ui";
 
 export type BounceInfo = { at: string | null; step: number | null; key: string; label: string; code: string | null; real_address: boolean };
-export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string; bounce?: BounceInfo | null; note?: string | null; found_via?: string | null };
+export type TrackerLead = Prospect & { reply_status: TrackerRow["reply_status"]; check_back_on: string | null; status?: string; status_label?: string; bounce?: BounceInfo | null; note?: string | null; found_via?: string | null; city?: string | null; stop_channel?: string | null; stop_date?: string | null; stop_note?: string | null };
 const TONE = { ok: "ready", warn: "attention", bad: "blocked", info: "info", muted: "neutral" } as const;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const box = "rounded-lg border border-line bg-card p-3 space-y-2";
@@ -63,6 +64,45 @@ function EmailField({ lead, onSaved }: { lead: TrackerLead; onSaved: () => void 
       {lead.email_typo && lead.email && <p className="text-label text-amber">Possible typo: <span className="font-mono">{lead.email_typo.domain}</span> looks like <span className="font-mono">{lead.email_typo.suggestion}</span>. Check it; nothing was changed.</p>}
       {err && <p className="text-sm text-red" role="alert">{err}</p>}
       {note && <p className="text-label text-amber">{note}</p>}
+    </section>
+  );
+}
+
+/** Category, city and your own note. City and category are used in the writing and in the fit flags. */
+function EditDetails({ lead, onSaved }: { lead: TrackerLead; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState({ category: "", city: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!lead.campaign_id) return null;
+  async function save() {
+    setBusy(true); setErr(null);
+    try { await call("outreach.leads.update", { campaign_id: lead.campaign_id, lead_id: lead.id, ...v }); setEditing(false); onSaved(); }
+    catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <section className={box} aria-label="Details">
+      <h3 className="text-sm font-semibold text-fg">Details</h3>
+      {editing ? (
+        <div className="flex flex-col gap-2">
+          {(["category", "city", "note"] as const).map((k) => (
+            <label key={k} className="flex flex-col gap-1 text-label text-fg2">{k === "category" ? "Category" : k === "city" ? "City" : "Note"}
+              <input className={FIELD} value={v[k]} maxLength={k === "note" ? 500 : 80} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} />
+            </label>
+          ))}
+          <div className="flex gap-2">
+            <Button variant="primary" className={small} loading={busy} onClick={() => void save()}>Save</Button>
+            <Button variant="quiet" className={small} onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-fg2">
+          <span>{[lead.category, lead.city].filter(Boolean).join(" · ") || "No category or city"}</span>
+          <Button variant="secondary" className={small} onClick={() => { setV({ category: lead.category ?? "", city: lead.city ?? "", note: lead.note ?? "" }); setEditing(true); }}>Edit details</Button>
+        </div>
+      )}
+      {lead.note && !editing && <p className="text-sm text-fg2 whitespace-pre-wrap break-words">Note: {lead.note}</p>}
+      {err && <p className="text-sm text-red" role="alert">{err}</p>}
     </section>
   );
 }
@@ -189,7 +229,7 @@ export default function LeadPanel({ leadId, focus, onClose, onChanged }: { leadI
             <span className="flex gap-1.5"><EmailIcon email={lead.email} bounced={lead.status === "bounced" || !!lead.bounce} size={13} /><LinkIcons items={leadLinks(lead)} size={13} /></span>
           </div>
           {focus?.email && lead.campaign_id && <FocusedEmail key={`fe-${lead.id}-${focus.email}`} campaignId={lead.campaign_id} leadId={lead.id} step={focus.email} />}
-          <ReplyStatus leadId={lead.id} status={lead.reply_status} checkBackOn={lead.check_back_on} onChanged={changed} onDialog={onDialog} />
+          <ReplyStatus leadId={lead.id} status={lead.reply_status} checkBackOn={lead.check_back_on} said={lead.reply_status === "do_not_contact" ? saidNoText(lead) : null} onChanged={changed} onDialog={onDialog} />
           <EmailField key={`e-${lead.id}`} lead={lead} onSaved={changed} />
           {lead.bounce && (
             <section className={box} aria-label="Bounce">
@@ -211,14 +251,14 @@ export default function LeadPanel({ leadId, focus, onClose, onChanged }: { leadI
             </div>
             {notice && <p className="text-label text-success">{notice}</p>}
           </section>
+          <EditDetails key={`d-${lead.id}`} lead={lead} onSaved={changed} />
           <FacebookChecked key={`fb-${lead.id}`} lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
           <NotAFit lead={lead} patch={patch} onSaved={onChanged} />
           <FitFlags lead={lead} onSaved={(p) => { patch(p); changed(); }} />
           <OwnerField lead={lead} onSaved={(p) => { patch(p); onChanged(); }} />
-          {(lead.note || lead.found_via) && (
+          {lead.found_via && (
             <section className={box} aria-label="Added by hand">
-              {lead.found_via && <p className="text-sm text-fg2">Source: {lead.found_via}</p>}
-              {lead.note && <p className="text-sm text-fg2 whitespace-pre-wrap break-words">Note: {lead.note}</p>}
+              <p className="text-sm text-fg2">Source: {lead.found_via}</p>
             </section>
           )}
           <section className={box} aria-label="Website check">

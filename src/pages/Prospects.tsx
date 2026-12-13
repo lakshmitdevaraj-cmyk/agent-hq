@@ -1,3 +1,5 @@
+import { Ban } from "lucide-react";
+import { saidNoText } from "@/lib/leadChips";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
@@ -99,9 +101,12 @@ export default function Prospects() {
       </div>
     ) },
     { key: "campaign", width: 150, header: sortHead("campaign", "Campaign"), render: (r) => <span className="text-fg2">{r.campaign_name ?? ""}</span> },
-    { key: "status", width: 150, header: "Email status", render: (r) => (
+    { key: "status", width: 150, header: "Status", render: (r) => (
       <div>
-        <StatusChip status={TONE[statusTone(r.status)]}>{r.status_label}</StatusChip>
+        {r.status === "do_not_contact"
+          ? <span title={saidNoText(r)} className="inline-flex items-center gap-1"><Ban size={12} className="text-red" aria-hidden /><StatusChip status="blocked">{r.status_label}</StatusChip></span>
+          : <StatusChip status={TONE[statusTone(r.status)]}>{r.status_label}</StatusChip>}
+        {r.stop_line && <div className="mt-1 text-label text-muted">{r.stop_line}</div>}
         {r.status === "not_now" && checkBackText(r.check_back_on) && <div className="mt-1 text-label text-muted">{checkBackText(r.check_back_on)}</div>}
       </div>
     ) },

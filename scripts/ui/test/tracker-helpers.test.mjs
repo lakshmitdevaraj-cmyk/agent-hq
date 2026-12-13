@@ -92,7 +92,7 @@ test("the export: leads-<date>.csv, the 7 columns plus contact details, formulas
   assert.ok(csv.startsWith("﻿"));
   const lines = csv.slice(1).split("\r\n");
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^"Business","Owner","Campaign","Email status","Social","Gap"/);
+  assert.match(lines[0], /^"Business","Owner","Campaign","Status","Social","Gap"/);
   assert.match(lines[1], /"'=Sample Plumbing"/);
   assert.match(lines[2], /"Say ""hi"", Co"/);
   assert.match(lines[2], /"2027-03-04"/);

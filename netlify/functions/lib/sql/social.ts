@@ -133,13 +133,16 @@ async function settings(q: Q): Promise<Row> {
 
 // ── Stops (F30, F11) ───────────────────────────────────────────────────────
 
-export type SocialStop = { code: "do_not_contact" | "page_gone"; reason: string };
+export type SocialStop = { code: "do_not_contact" | "page_gone" | "paused"; reason: string };
 /** Why a lead's channel is closed for social messages, or null. A bounce stops email only (F7), never a social channel. */
-export function socialStop(lead: Row | null | undefined, channel: string): SocialStop | null {
+export function socialStop(lead: Row | null | undefined, channel: string, today = new Date().toISOString().slice(0, 10)): SocialStop | null {
   if (!lead) return null;
   if (lead.stop_state === "do_not_contact" || lead.do_not_contact === true) return { code: "do_not_contact", reason: "Do not contact: this lead asked not to be contacted." };
   const fb = ((lead.data as Row | null)?.fb_checked as Row | null | undefined) ?? null;
   if (channel === "facebook" && fb?.result === "gone") return { code: "page_gone", reason: "Facebook page gone: this channel is closed for this lead." };
+  // "Not now" (item 33a): no new message until the check-back date. What she sends by hand is still recorded.
+  const d = (lead.data as Row | null) ?? {};
+  if (lead.stop_state === "replied" && d.reply_status === "not_now" && typeof d.check_back_on === "string" && d.check_back_on > today) return { code: "paused", reason: `Paused until ${d.check_back_on}: they said not now.` };
   return null;
 }
 
@@ -290,7 +293,7 @@ async function writeTouch(q: Q, t: Touch & { snapshot?: Rec }): Promise<void> {
 }
 
 /** A lead's full contact history (oldest first) and summary: the twin of leadTouchState. */
-export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ touches: Touch[]; summary: ReturnType<typeof summarizeTouches>; emails_running: boolean }> {
+export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ touches: Touch[]; summary: ReturnType<typeof summarizeTouches>; emails_running: boolean; paused_until?: string }> {
   const [r] = await q`select
       (select coalesce(json_agg(x), '[]') from (select id, lead_id, status, sent_at, created_at, step as sequence_position, subject, body_text from emails where campaign_id = ${cid} and lead_id = ${lid} and not is_duplicate) x) as emails,
       (select coalesce(json_agg(x), '[]') from (select * from social_messages where campaign_id = ${cid} and lead_id = ${lid} and not is_duplicate) x) as steps,
@@ -300,7 +303,9 @@ export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ 
       -- F24: social comes after the emails. Same rule as the follow-ups list (socialDueRows): not stopped and an email drafted or sending, or an email follow-up still to come.
       exists (select 1 from leads l where l.id = ${lid} and l.stop_state = 'none' and (
         exists (select 1 from emails e where e.lead_id = l.id and not e.is_duplicate and e.status in ('drafted', 'sending'))
-        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))) as emails_running`;
+        or exists (select 1 from follow_ups f where f.lead_id = l.id and f.channel = 'email' and f.stopped_reason is null))) as emails_running,
+      (select data->>'check_back_on' from leads l where l.id = ${lid} and l.stop_state = 'replied' and l.data->>'reply_status' = 'not_now'
+         and l.data->>'check_back_on' > (now() at time zone settings_time_zone())::date::text) as paused_until`;
   const t = (v: unknown) => (typeof v === "string" ? new Date(v).toISOString() : (v as string | undefined));
   const emails = (r.emails as Row[]).map((e) => ({ ...e, sent_at: t(e.sent_at) ?? undefined, created_at: t(e.created_at) ?? undefined, subject: (e.subject as string) ?? undefined, body_text: (e.body_text as string) ?? undefined })) as Parameters<typeof deriveTouches>[0]["emails"];
   const groups = new Map<string, Row[]>();
@@ -312,7 +317,8 @@ export async function leadTouchState(q: Q, cid: string, lid: string): Promise<{ 
   const replied = (emails as Row[]).some((e) => e.status === "replied" && !ownOnly.has(e.id as string)) || replies.some((x) => x.lead_id === lid && !isTestReply(x));
   const touches = deriveTouches({ lead_id: lid, campaign_id: cid, emails, socials, stored });
   const lastReply = replies.filter((x) => x.lead_id === lid && !isTestReply(x) && x.received_at).map((x) => x.received_at as string).sort().pop() ?? null;
-  return { touches: touches.map((x) => { const c = { ...x }; delete (c as { snapshot?: unknown }).snapshot; return c; }), summary: summarizeTouches(touches, replied, { at: lastReply, via: "email" }), emails_running: r.emails_running === true };
+  return {
+    ...(r.paused_until ? { paused_until: r.paused_until as string } : {}), touches: touches.map((x) => { const c = { ...x }; delete (c as { snapshot?: unknown }).snapshot; return c; }), summary: summarizeTouches(touches, replied, { at: lastReply, via: "email" }), emails_running: r.emails_running === true };
 }
 
 // ── F41 ────────────────────────────────────────────────────────────────────
@@ -362,7 +368,7 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
       const lead = await leadRow(q, cid, lid);
       if (!lead || lead.merged_into) return fail(404, "lead not found");
       if (await readRecord(q, cid, lid, channel, true)) fail(409, "This lead already has a message on this channel: edit it instead.", "draft_exists");
-      const stop = socialStop(lead, channel);
+      const stop = socialStop(lead, channel, nowD.toISOString().slice(0, 10));
       if (stop) fail(409, `Cannot write a message. ${stop.reason}`, stop.code);
       const kind = channel === "linkedin" ? ["linkedin_person", "linkedin_company"] : [channel];
       const [link] = await q`select url from lead_social_links where lead_id = ${lid} and kind = any(${kind}) order by kind desc limit 1`;
@@ -429,7 +435,7 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
       const part = p.part as string | undefined, touchId = p.touch_id as string | undefined;
       if (p.sent !== false) {
         const stop = socialStop(await leadRow(q, cid, lid), channel);
-        if (stop) fail(409, `Cannot mark this as sent. ${stop.reason}`, stop.code);
+        if (stop && stop.code !== "paused") fail(409, `Cannot mark this as sent. ${stop.reason}`, stop.code);
       }
       const stored = await storedTouches(q, lid);
       if (part) {

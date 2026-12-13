@@ -62,6 +62,7 @@ export type TrackerRow = {
   social_state: "sent" | "page_not_messaged" | "none"; social_label: string; social_channels: string[];
   links: Partial<Record<"facebook" | "instagram" | "linkedin" | "whatsapp" | "contact_form" | "website", string>>;
   reply_status: "interested" | "not_now" | "do_not_contact" | "replied" | null; check_back_on: string | null; last_contact_at: string | null;
+  stop_line?: string | null; stop_channel?: string | null; stop_note?: string | null; stop_date?: string | null;
 };
 export type TrackerPage = { rows: TrackerRow[]; total: number; offset: number; limit: number; facets?: { campaigns: Array<{ id: string; name: string }>; niches: string[] } };
 
@@ -161,7 +162,7 @@ const cell = (v: unknown): string => {
   return `"${s.replace(/"/g, '""')}"`;
 };
 export function trackerCsv(rows: Array<Pick<TrackerRow, "name" | "owner_name" | "campaign_name" | "status_label" | "social_label" | "email" | "phone" | "website" | "gap_score" | "links" | "check_back_on">>): string {
-  const head = ["Business", "Owner", "Campaign", "Email status", "Social", "Gap", "Email", "Phone", "Website", "Facebook", "Instagram", "LinkedIn", "WhatsApp", "Contact form", "Check back on"];
+  const head = ["Business", "Owner", "Campaign", "Status", "Social", "Gap", "Email", "Phone", "Website", "Facebook", "Instagram", "LinkedIn", "WhatsApp", "Contact form", "Check back on"];
   const lines = [head.map(cell).join(",")];
   for (const r of rows) {
     lines.push([r.name, r.owner_name, r.campaign_name, r.status_label, r.social_label, r.gap_score, r.email, r.phone, r.website,
