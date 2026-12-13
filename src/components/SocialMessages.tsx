@@ -1,6 +1,7 @@
 import { socialWarning } from "../lib/socialWarning";
 import { useEffect, useRef, useState } from "react";
 import { KIND_CLASS } from "@/lib/buttonKinds";
+import JobStrip from "@/components/JobStrip";
 import { jobText, queueJob, watchJob, type Job } from "@/lib/runnerJobs";
 import { call, callBackground } from "@/lib/api";
 import { Button, PopUp, StatusChip, type Status } from "@/components/ui";
@@ -91,6 +92,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
   const [sentOn, setSentOn] = useState<Record<string, string>>({});
   const [last, setLast] = useState<{ channel: string; touch_id: string } | null>(null);
   const [writing, setWriting] = useState(false);
+  const [live, setLive] = useState<{ job: Job; what: string; step: [number, number] } | null>(null);
   const [type, setType] = useState<"first" | "follow_up_email">("first");
   const [hand, setHand] = useState<{ channel: string; text: string; date: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -117,7 +119,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
     } catch { /* leave what we have */ }
   }
   function tell(r: SocialRow[], s: TouchState) { onChanged?.({ summary: s.summary, social_drafts: r.filter((x) => x.status === "drafted").map((x) => ({ channel: x.channel, review_status: x.review_status, type: x.type ?? "first" })) }); }
-  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows([]); setState(null); setErr(null); setLive(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
   // A row on Today or Follow-ups opened the panel on this channel: bring its card into view once the messages are there.
@@ -141,13 +143,15 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
       const channels = o.channel ? [o.channel] : pages.map((p) => p.channel);
       if (!channels.length) { setWriting(false); setErr("This lead has no Facebook, Instagram or LinkedIn page to write to."); return; }
       let last: Job | null = null;
-      for (const channel of channels) {
+      const what = `Writing ${channels.map((c) => LABEL[c] ?? c).join(" and ")} messages`;
+      for (const [i, channel] of channels.entries()) {
         const first = await queueJob((a, p) => call(a, p), "write_social", { campaign_id: campaignId, lead_id: lead.id, channel, type });
-        last = await watchJob({ call: (a, p) => call(a, p), wait: (ms) => new Promise<void>((r) => { timer.current = setTimeout(r, ms); }), onJob: () => undefined }, first);
+        last = await watchJob({ call: (a, p) => call(a, p), wait: (ms) => new Promise<void>((r) => { timer.current = setTimeout(r, ms); }), onJob: (job) => setLive({ job, what, step: [i + 1, channels.length] }) }, first);
         if (last.status !== "done") break;
       }
       setWriting(false);
-      if (last && last.status !== "done") setErr(jobText(last));
+      if (last?.status !== "done" && last) setErr(jobText(last));
+      if (last?.status === "done" && last.taken_by !== "netlify") setLive(null); // the Netlify notice stays up
       await refreshAfter();
     } catch (e) {
       setWriting(false);
@@ -262,6 +266,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
           </>
         )}
       </div>
+      {live && live.job.status !== "failed" && <JobStrip job={live.job} what={live.what} step={live.step} />}
       {pages.length > 0 && !checked && hasFb && (
         <p className="text-label text-amber-200">
           The website check is not finished, so Alcance will not write for this lead on its own.{" "}

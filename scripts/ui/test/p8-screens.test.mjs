@@ -94,3 +94,21 @@ test("24: buttons say what they cost by colour: free check grey, costs money amb
   assert.match(src("components/ui/Button.tsx"), /kind\?: ButtonKind/);
   assert.match(src("components/ui/Button.tsx"), /variant !== "danger"/);
 });
+
+test("23: a large status strip says what is running, on which runner and how far; in the campaign page and the lead panel", async () => {
+  const R = await import("../../../src/lib/runnerJobs.ts");
+  const j = (o) => ({ id: "j1", kind: "write_social", status: "running", ...o });
+  assert.equal(R.stripText(j({ taken_by: "instabox", progress_done: 1, progress_total: 2 }), { what: "Writing Facebook and Instagram messages" }), "Writing Facebook and Instagram messages · InstaBox · 1 of 2");
+  assert.equal(R.stripText(j({ taken_by: "github" })), "Writing the message · GitHub");
+  assert.equal(R.stripText(j({ taken_by: "netlify", kind: "browser_check", progress_done: 0, progress_total: 3 })), "Taking the picture · Netlify · 0 of 3");
+  assert.equal(R.stripText(j({ status: "queued" })), "Writing the message · waiting for a runner");
+  assert.match(R.stripText(j({ status: "done", taken_by: "netlify" })), /done.*Netlify ran it/);
+  assert.match(R.stripText(j({ status: "paused" })), /Paused until tomorrow/);
+  const page = src("pages/CampaignDetail.tsx"), social = src("components/SocialMessages.tsx"), strip = src("components/JobStrip.tsx");
+  assert.ok((page.match(/<JobStrip/g) ?? []).length >= 2, "top of the page and the lead panel");
+  assert.match(social, /<JobStrip/);
+  assert.doesNotMatch(social, /onJob: \(\) => undefined/);
+  assert.match(strip, /Resume/);
+  assert.match(strip, /stripText\(/);
+  assert.match(strip, /text-sm/);
+});

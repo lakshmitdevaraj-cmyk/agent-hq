@@ -46,8 +46,9 @@ import { useLive } from "@/lib/useLive";
 import { useJob } from "@/lib/useJob";
 import { KIND_CLASS, type ButtonKind } from "@/lib/buttonKinds";
 import KindLegend from "@/components/ui/KindLegend";
+import JobStrip from "@/components/JobStrip";
 import { browserFailText, browserWaiting, draftChip } from "../lib/leadChips";
-import { queueJob, startAiJob } from "@/lib/runnerJobs";
+import { queueJob, startAiJob, type Job as RunnerJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
@@ -270,6 +271,7 @@ export default function CampaignDetail() {
   // Jobs started from this page. Each is watched only while it runs and stops by itself.
   const bcJob = useJob(() => void refresh());
   const socialJob = useJob(() => void refresh());
+  const aiJob = useJob(() => void refresh()); // import, generate, review and website check
 
   // Paused on Gemini's daily limit: once the reset time has passed, carry on by ourselves (once per pause).
   const resumedFor = useRef<string | null>(null);
@@ -386,7 +388,7 @@ export default function CampaignDetail() {
       // The sync poller effect will import leads once the run finishes.
       await call("outreach.campaign.run", { id });
       // A runner imports the leads when the search finishes, so the page may be closed.
-      await startAiJob(call, "lead_import", { campaign_id: id });
+      void aiJob.follow(await startAiJob(call, "lead_import", { campaign_id: id }));
       await refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Scrape failed to start");
@@ -537,7 +539,7 @@ export default function CampaignDetail() {
     setErr(null);
     try {
       await call("outreach.emails.review.start", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) });
-      await startAiJob(call, "review_drafts", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) });
+      void aiJob.follow(await startAiJob(call, "review_drafts", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) }));
       await refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the review");
@@ -614,7 +616,7 @@ export default function CampaignDetail() {
     setErr(null);
     try {
       await saveJob({ kind: "sitecheck", status: "running", total: targets.length, done: 0, started_at: new Date().toISOString() });
-      await startAiJob(call, "site_check_campaign", { campaign_id: id, all_leads: true });
+      void aiJob.follow(await startAiJob(call, "site_check_campaign", { campaign_id: id, all_leads: true }));
       await refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the website check");
@@ -822,6 +824,11 @@ export default function CampaignDetail() {
       )}
 
       <KindLegend className="mb-4" />
+
+      {/* What a runner is doing for this campaign, right now. */}
+      {([[aiJob, undefined], [bcJob, "Opening websites in a browser"], [socialJob, "Writing social messages"]] as const).map(([j, what], n) => (
+        <JobStrip key={n} job={j.job} error={j.error} what={what} onResume={() => void j.resume()} className="mb-3" />
+      ))}
 
       {/* Persistent job progress — stays until the job finishes (survives reloads) */}
       {jobView && (() => {
@@ -1136,12 +1143,6 @@ export default function CampaignDetail() {
 
       {/* Counters */}
       <div className="flex justify-end items-center gap-3 mb-2">
-        {[bcJob, socialJob].map((j, i) => j.text && (
-          <span key={i} className="text-label text-fg2 flex items-center gap-1.5" role="status" data-testid="job-line">
-            {j.running && <Loader2 size={11} className="animate-spin" />} {j.text}
-            {j.paused && <button type="button" onClick={() => void j.resume()} className="text-primary hover:underline">Resume</button>}
-          </span>
-        ))}
         {recheck.phase === "running" && (
           <span className="text-label text-fg2 flex items-center gap-1.5" data-testid="recheck-line" role="status">
             <Loader2 size={11} className="animate-spin" /> Re-checking {recheck.total} draft{recheck.total === 1 ? "" : "s"}…
@@ -1726,6 +1727,7 @@ export default function CampaignDetail() {
         setLocalJob={setLocalJob}
         setBusyAction={setBusyAction}
         onComplete={() => void refresh()}
+        onStarted={(j) => void aiJob.follow(j)}
         setErr={setErr}
         progress={generateProgress}
         setProgress={setGenerateProgress}
@@ -1993,6 +1995,7 @@ function GenerateEmailsModal({
   setLocalJob,
   setBusyAction,
   onComplete,
+  onStarted,
   setErr,
   progress,
   setProgress,
@@ -2007,6 +2010,7 @@ function GenerateEmailsModal({
   setLocalJob: (v: "generate" | "enrich" | "sitecheck" | null) => void;
   setBusyAction: (v: "run" | "generate" | "send" | null) => void;
   onComplete: () => void;
+  onStarted: (job: RunnerJob) => void;
   setErr: (s: string | null) => void;
   progress: { done: number; total: number } | null;
   setProgress: (p: { done: number; total: number } | null) => void;
@@ -2084,7 +2088,7 @@ function GenerateEmailsModal({
         sender_offer: senderOffer,
         framework,
       });
-      await startAiJob(call, "write_email", { campaign_id: campaignId });
+      onStarted(await startAiJob(call, "write_email", { campaign_id: campaignId }));
       setProgress({ done: 0, total: started.total });
       onComplete();
       onClose();
@@ -2306,11 +2310,7 @@ function LeadDetailModal({ lead, hasDrafts, emailedOn, socialBusy, socialJobSeq,
                 onClick={() => { if (confirm("Replace this lead's unsent drafts with new ones from Gemini?")) void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" }); }}>Rewrite</button>
             </span>
           )}
-          {emailJob.text && (
-            <span className="text-label text-muted" role="status">
-              {emailJob.text}{emailJob.paused && <button type="button" onClick={() => void emailJob.resume()} className="ml-2 text-primary hover:underline">Resume</button>}
-            </span>
-          )}
+          <JobStrip job={emailJob.job} error={emailJob.error} what="Writing the emails" onResume={() => void emailJob.resume()} className="w-full" />
         </div>
         <KindLegend />
         <FitFlags lead={lead} onSaved={onChanged} />

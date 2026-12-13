@@ -1,4 +1,4 @@
-import { resumeAs, startAiJob } from "@/lib/runnerJobs";
+import { resumeAs, startAiJob } from "./runnerJobs.ts";
 const API_KEY_STORAGE = "agent_hq_api_key";
 
 export function getApiKey(): string | null {

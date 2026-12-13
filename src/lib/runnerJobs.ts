@@ -57,6 +57,17 @@ const FAILED: Record<string, string> = {
 /** Shown when the fallback ran a job. */
 export const NETLIFY_NOTE = "InstaBox and GitHub didn't take this job, so Netlify ran it.";
 
+const RUNNER: Record<string, string> = { instabox: "InstaBox", github: "GitHub", netlify: "Netlify", mac: "This Mac" };
+
+/** The status strip: "Writing … · InstaBox · 1 of 2". A screen that runs one job per channel passes its own `what` and `step`. */
+export function stripText(j: Job, o: { what?: string; step?: [number, number] } = {}): string {
+  if (j.status !== "queued" && j.status !== "running") return jobText(j);
+  const what = o.what ?? WHAT[j.kind] ?? "Working";
+  if (j.status === "queued") return `${what} · waiting for a runner`;
+  const count = o.step ? `${o.step[0]} of ${o.step[1]}` : j.progress_total ? `${j.progress_done ?? 0} of ${j.progress_total}` : "";
+  return [what, j.taken_by ? RUNNER[j.taken_by] ?? j.taken_by : "starting", count].filter(Boolean).join(" · ");
+}
+
 /** One line for a job: what it is doing, how far it got, or why it stopped. */
 export function jobText(j: Job): string {
   const what = WHAT[j.kind] ?? "Working";
