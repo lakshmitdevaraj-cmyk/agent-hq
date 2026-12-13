@@ -88,6 +88,7 @@ describe("chunk 8 follow-ups, social and touches: old vs new", { skip }, () => {
     for (const [cid, a, b] of await pmap(campaigns, 6, async (cid) => [cid, await old.call("outreach.social.list", { campaign_id: cid }), await sqlSocial("outreach.social.list", { campaign_id: cid })])) {
       records += a.body.data.length;
       const r = compare(a, b, { unordered: ["body.data"], known: [
+        { path: /\.reviewed_by$/, when: (d) => d.old === "you" && d.new === "code checks", why: "a re-check's stored stamp is shown as it is; the old code re-stamps an edited draft as hers on read" },
         { path: /\.(rules_version)$/, why: "no re-stamp on read (F44 → P4)" },
         { path: /\.(review_status|review_reasons(\[\d+\])?|review_reasons\.length)$/, why: "no re-check on read (F44 → P4)" },
         { path: /\.(created_at|updated_at|sent_at|reviewed_at)$/, when: sameInstant, why: "same instant, as Postgres gives it back" },

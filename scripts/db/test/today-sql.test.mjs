@@ -268,11 +268,10 @@ describe("Write message by hand (A4): outreach.social.create", () => {
     await sc(tx, { campaign_id: camp.id, lead_id: "h-l-new", channel: "facebook", parts: { message: "First sample." } });
     await assert.rejects(sc(tx, { campaign_id: camp.id, lead_id: "h-l-new", channel: "facebook", parts: { message: "Second sample." } }), (e) => e.status === 409 && e.code === "draft_exists");
   }));
-  test("refused: no page on that channel, do-not-contact, empty text, unknown channel, unknown lead", () => inTx(async (tx) => {
+  test("refused: do-not-contact, empty text, unknown channel, unknown lead", () => inTx(async (tx) => {
     const camp = await fixture(tx);
     await link(tx, "h-l-new", "facebook", "https://www.facebook.com/sample.page");
     const no = (p, status, re) => assert.rejects(sc(tx, { campaign_id: camp.id, ...p }), (e) => e.status === status && re.test(e.message));
-    await no({ lead_id: "h-l-new", channel: "instagram", parts: { message: "Hi" } }, 400, /no instagram page/i);
     await tx`update leads set stop_state = 'do_not_contact' where id = 'h-l-new'`;
     await no({ lead_id: "h-l-new", channel: "facebook", parts: { message: "Hi" } }, 409, /do not contact/i);
     await tx`update leads set stop_state = 'none' where id = 'h-l-new'`;
@@ -280,6 +279,9 @@ describe("Write message by hand (A4): outreach.social.create", () => {
     await no({ lead_id: "h-l-new", channel: "myspace", parts: { message: "Hi" } }, 400, /channel/i);
     await no({ lead_id: "nobody", channel: "facebook", parts: { message: "Hi" } }, 404, /lead not found/i);
     assert.equal((await tx`select count(*)::int as n from social_messages where lead_id = 'h-l-new' and record_id not like 'h-s-%'`)[0].n, 0, "nothing was saved by a refused call");
+    // UAT 2 (10 Dec): a channel with no stored page is allowed (she types the page link by hand).
+    await sc(tx, { campaign_id: camp.id, lead_id: "h-l-new", channel: "instagram", parts: { message: "Hi" } });
+    assert.equal((await tx`select count(*)::int as n from social_messages where lead_id = 'h-l-new' and channel = 'instagram'`)[0].n, 1);
   }));
 });
 

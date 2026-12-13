@@ -57,7 +57,10 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
       for (let i = 1; i < ns.length; i++) assert.ok(String(ns[i - 1].created_at) >= String(ns[i].created_at), "newest first");
       assert.ok(ns.every((e) => !dups.has(e.id)), "no duplicate row in the SQL list");
       const sortedOld = [...kept].sort(byCreated);
-      same(`emails.list ${campaign_id}`, sortedOld, [...ns].sort(byCreated), { known: cs.emailKnown("\\$\\[\\d+\\]", { ids: (p) => sortedOld[Number(p.match(/^\$\[(\d+)\]/)[1])]?.id, moved, merged }) });
+      const sortedNew = [...ns].sort(byCreated);
+      // Intended (writing rules v3 and later: the offer per step, the proof line): the code checks of today mark drafts the old code leaves Ready.
+      const newChecks = { path: /^\$\[\d+\]\.(review_status|reviewed_by|review_reasons(\[\d+\])?|review_reasons\.length)$/, when: (d) => sortedNew[Number(d.path.match(/^\$\[(\d+)\]/)[1])]?.reviewed_by === "code checks", why: "writing rules v3+ re-check (the old code does not have these checks)" };
+      same(`emails.list ${campaign_id}`, sortedOld, sortedNew, { known: [...cs.emailKnown("\\$\\[\\d+\\]", { ids: (p) => sortedOld[Number(p.match(/^\$\[(\d+)\]/)[1])]?.id, moved, merged }), newChecks] });
       compared += ns.length;
       annotated += ns.filter((e) => e.blocked_lead_skipped || e.blocked_do_not_contact || e.blocked_contact).length;
       rechecked += ns.filter((e) => e.reviewed_by === "code checks").length;
