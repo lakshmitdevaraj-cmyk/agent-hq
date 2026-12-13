@@ -34,7 +34,7 @@ import {
 import { pickAngle, pickOpeningStyle, leadDetails, detailPhrase, cityOf, checkModelDraft, normalizeFactUsed, subjectRetryHint, callsOnly, copiedFrom, type AngleCode, type ModelDraft, type Fact } from "./lib/angle";
 import { removedAction } from "./lib/removed"; // P2 chunk 12: X1, X2, X3
 import { DRAFT_SYSTEM_PROMPT, OPENING_STYLE_HELP, REVIEW_SYSTEM_PROMPT, EXAMPLE_BODIES, SOCIAL_SYSTEM_PROMPT, SOCIAL_REVIEW_SYSTEM_PROMPT } from "./lib/prompts";
-import { REVIEW_BATCH, VERDICTS, reviewMany, reviewFourStepLead, reviewFields, a3Context, type ReviewDeps, type ReviewOutcome, type ReviewableEmail, type ReviewContext, type ReviewItem } from "./lib/writer/review";
+import { DEFAULT_OFFER, REVIEW_BATCH, VERDICTS, reviewMany, reviewFourStepLead, reviewFields, a3Context, type ReviewDeps, type ReviewOutcome, type ReviewableEmail, type ReviewContext, type ReviewItem } from "./lib/writer/review";
 import { nextPacificMidnight, resumeAtFor, fakeQuotaHit, istText, newStats, type CallStats } from "./lib/gemini-pause";
 import { evidenceFor, codeReview, unbackedFactClaims, factsForReviewer, parseVerdict, type ReviewLead, type ReviewStatus } from "./lib/review";
 import { analyzeSite as runAnalyzeSite, checkLeadSite as runCheckLeadSite, noWebsiteFields, pickBestEmail, siteBase, type SiteCheckResult } from "./lib/sitecheckrun";
@@ -798,7 +798,6 @@ type FirstEmailMeta = { trade?: string; written_by: string; fact_used: number | 
 /** First emails written by this process, per campaign (the email list can lag behind a fresh write). */
 const firstDraftMemo = new Map<string, Array<{ id: string; subject: string; body: string }>>();
 
-const DEFAULT_OFFER = "We set up AI assistants that answer phone calls for home-service businesses, take the details and pass every enquiry to the owner.";
 
 async function generateFirstEmail(
   lead: FirstEmailLead,

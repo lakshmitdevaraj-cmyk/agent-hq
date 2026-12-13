@@ -32,7 +32,7 @@ const hitLine = (h: Hit): string => `${h.label}${h.excerpt ? ` ("${h.excerpt}")`
  * Has another message to this lead on a social channel already stated the rating or review count? (SQL twin of
  * leadRatingUsed with `skip.emails`, which is the only way codeCheckSavedEmail calls it.)
  */
-async function socialRatingUsed(sql: Q, campaignId: string, leadId: string, businessName?: string | null): Promise<boolean> {
+export async function socialRatingUsed(sql: Q, campaignId: string, leadId: string, businessName?: string | null): Promise<boolean> {
   const rows = await sql`select body from social_messages where lead_id = ${leadId} and campaign_id = ${campaignId} and not is_duplicate`;
   return rows.some((r) => mentionsRating(String(r.body ?? ""), businessName));
 }

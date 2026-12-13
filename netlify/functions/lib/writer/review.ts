@@ -10,6 +10,9 @@ import { evidenceFor, codeReview, unbackedFactClaims, factsForReviewer, parseVer
 import { REVIEW_SYSTEM_PROMPT, EXAMPLE_BODIES } from "../prompts";
 import { resolveInputs, checkSequence, FOUR_STEP_REVIEW_PROMPT, parseReview } from "../fourstep";
 
+/** Used when neither the campaign nor Settings has a sender offer. */
+export const DEFAULT_OFFER = "We set up AI assistants that answer phone calls for home-service businesses, take the details and pass every enquiry to the owner.";
+
 /** One AI call for the reviewer. A provider error must carry `kind` (daily_quota, rate_limited, ...); an unreadable answer must not. */
 export type ReviewDeps = {
   ask: (req: { system: string; user: string; temperature?: number }) => Promise<{ json: unknown; model: string }>;

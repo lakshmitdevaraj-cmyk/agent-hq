@@ -131,7 +131,7 @@ const reviewFields = (ck: CheckResult, at: string, backup = false) =>
     : { review_status: "check", review_reasons: dedupeReasons([backup ? "Written by the backup writer (Gemini). Read it before approving; it is never marked Ready on its own." : "Not reviewed yet", ...ck.reasons]), reviewed_by: null, reviewed_at: null }; // UAT 1: the free body checks' soft findings are kept, not dropped
 
 /** Saves a patch of old-record fields onto one stored email (only the given columns; `data` merged with ||). */
-async function savePatch(sql: Q, id: string, patch: Row): Promise<void> {
+export async function savePatch(sql: Q, id: string, patch: Row): Promise<void> {
   const cols: Row = {};
   const data: Row = {};
   for (const [k, v] of Object.entries(patch)) {

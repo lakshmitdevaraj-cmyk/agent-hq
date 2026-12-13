@@ -27,7 +27,7 @@ export async function watchJob(o: { call: Call; wait: (ms: number) => Promise<vo
 }
 
 const WHAT: Record<string, string> = {
-  write_email: "Writing emails", write_reply: "Writing the reply", write_social: "Writing the message", browser_check: "Taking the picture",
+  write_email: "Writing emails", write_reply: "Writing the reply", write_social: "Writing the message", review_drafts: "Reviewing drafts", browser_check: "Taking the picture",
   site_check_campaign: "Checking websites", recheck_drafts: "Re-checking drafts", screenshot_cleanup: "Cleaning up pictures", ping: "Checking the runner",
 };
 const FAILED: Record<string, string> = {
