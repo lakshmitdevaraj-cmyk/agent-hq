@@ -548,3 +548,20 @@ describe("6. Add lead: rows and the preview", () => {
     await assert.rejects(add(tx, cp.id, { format: "rows", rows: [] }), (e) => e.status === 400);
   }));
 });
+
+describe("Website not checked (13 Dec, item 39)", () => {
+  test("a website with no check or a failed one; not a checked lead, not a lead without a website", () => inTx(async (tx) => {
+    const { id: cid } = await camp(tx);
+    await lead(tx, "wc-no", cid, { website: "https://wc-no.test", gap: 30 });
+    await lead(tx, "wc-ok", cid, { website: "https://wc-ok.test", site_check: { checked_at: "2026-12-01T00:00:00Z" } });
+    await lead(tx, "wc-none", cid);
+    await lead(tx, "wc-fail", cid, { website: "https://wc-fail.test", site_check: { checked_at: "2026-12-01T00:00:00Z", error: "website did not load" }, gap: 40 });
+    const only = await list(tx, cid, { site_unchecked: true });
+    assert.deepEqual(ids(only), ["wc-fail", "wc-no"]);
+    assert.equal(only.total, 2, "counted in the database, so paging stays right");
+    const all = await list(tx, cid);
+    assert.deepEqual(Object.fromEntries(all.rows.map((r) => [r.id, r.site_unchecked])), { "wc-no": true, "wc-ok": false, "wc-none": false, "wc-fail": true });
+    const other = await camp(tx, "Sample Other Campaign");
+    assert.deepEqual(ids(await list(tx, other.id, { site_unchecked: true })), []);
+  }));
+});
