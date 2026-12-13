@@ -159,4 +159,17 @@ describe("chunk 3: leads and prospects in SQL", () => {
     await n.call((tx) => search.prospects(tx, { q: "plumb", limit: 50 }));
     console.log(`prospects page of 50: ${t1 - t0} ms; search page: ${Date.now() - t1} ms (from this machine, inside a transaction)`);
   });
+
+  test("item 33d: Category, City and Note can be edited by hand; empty text clears; other fields stay", async () => {
+    await n.callWrite(async (tx) => {
+      const { id, campaign_id } = await pick(tx);
+      const [was] = await tx`select name, email from leads where id = ${id}`;
+      const r = await leads.update(tx, { campaign_id, lead_id: id, category: "  Roofer ", city: "Madeupville", note: "A made-up note." });
+      assert.deepEqual([r.category, r.city, r.note], ["Roofer", "Madeupville", "A made-up note."]);
+      assert.deepEqual([r.name, r.email], [was.name, was.email]);
+      const cleared = await leads.update(tx, { campaign_id, lead_id: id, city: "", note: "" });
+      assert.deepEqual([cleared.category, cleared.city, cleared.note], ["Roofer", null, null]);
+      await refused(() => leads.update(tx, { campaign_id, lead_id: id, city: 7 }), 400);
+    });
+  });
 });

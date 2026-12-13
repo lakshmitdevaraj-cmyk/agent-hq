@@ -565,3 +565,34 @@ describe("Website not checked (13 Dec, item 39)", () => {
     assert.deepEqual(ids(await list(tx, other.id, { site_unchecked: true })), []);
   }));
 });
+
+describe("Stopped leads (13 Dec, items 33b and 33e)", () => {
+  test("one line in date order for a stopped lead; the separate fields stay; a lead that is not stopped has none", () => inTx(async (tx) => {
+    const { id: cid } = await camp(tx);
+    await lead(tx, "st-dnc", cid, { stop: "do_not_contact", dnc: true });
+    await tx`update leads set do_not_contact_at = '2026-12-12T15:00:00Z', stopped_at = '2026-12-12T15:00:00Z' where id = 'st-dnc'`;
+    await tx`insert into touches (id, lead_id, campaign_id, channel, kind, sent_at, body, source) values ('st-t1', 'st-dnc', ${cid}, 'facebook', 'first', '2026-12-10T15:00:00Z', 'Made-up.', 'manual')`;
+    await lead(tx, "st-open", cid);
+    const rows = Object.fromEntries((await list(tx, cid, { status: "do_not_contact" })).rows.map((r) => [r.id, r]));
+    assert.equal(rows["st-dnc"].stop_line, "Facebook sent 10 Dec · Do not contact 12 Dec");
+    assert.equal(rows["st-dnc"].status_label, "Do not contact");
+    assert.equal((await list(tx, cid)).rows.find((r) => r.id === "st-open").stop_line, null);
+  }));
+
+  test("where they said no: the channel and a note are kept and shown; an unknown channel is refused; the block is unchanged", () => inTx(async (tx) => {
+    const { id: cid } = await camp(tx);
+    await lead(tx, "st-a", cid, { email: "same-st@sample.test" });
+    await lead(tx, "st-b", cid, { email: "same-st@sample.test" });
+    await assert.rejects(setStatus(tx, "st-a", "do_not_contact", { stop_channel: "fax" }), (e) => e.status === 400);
+    const r = await setStatus(tx, "st-a", "do_not_contact", { stop_channel: "facebook", stop_note: "  Made-up: asked on their page.  " });
+    assert.equal(r.do_not_contact, true);
+    const rows = await tx`select id, stop_state, data->>'stop_channel' c, data->>'stop_note' nt from leads where id in ('st-a', 'st-b') order by id`;
+    assert.deepEqual(rows.map((x) => [x.stop_state, x.c, x.nt]), [["do_not_contact", "facebook", "Made-up: asked on their page."], ["do_not_contact", "facebook", "Made-up: asked on their page."]]);
+    const row = (await list(tx, cid, { status: "do_not_contact" })).rows.find((x) => x.id === "st-a");
+    assert.equal(row.stop_channel, "facebook");
+    assert.equal(row.stop_note, "Made-up: asked on their page.");
+    assert.match(row.stop_date, /^\d{4}-\d{2}-\d{2}/);
+    await setStatus(tx, "st-a", "interested");
+    assert.equal((await tx`select data->>'stop_channel' c from leads where id = 'st-a'`)[0].c, null);
+  }));
+});

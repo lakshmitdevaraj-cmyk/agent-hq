@@ -126,3 +126,22 @@ test("32: text is darker (light) and brighter (dark), and the body is weight 500
   assert.match(css, /\nbody \{[^}]*font-weight: 500;/);
   assert.match(readFileSync(new URL("../../../index.html", import.meta.url), "utf8"), /IBM\+Plex\+Sans:wght@[^&]*500/);
 });
+
+test("33: the social card says what is next, the column is called Status, details can be edited, and where they said no is asked", async () => {
+  const L = await import("../../../src/lib/leadChips.ts");
+  const t = (channel, sent_at) => ({ channel, sent_at });
+  assert.deepEqual(L.channelNext([], "facebook"), { text: "No message yet.", button: "Write message" });
+  assert.deepEqual(L.channelNext([t("facebook", "2026-12-10T12:00:00Z"), t("email", "2026-12-11T12:00:00Z")], "facebook"), { text: "Sent 10 Dec. Next: follow-up.", button: "Write follow-up" });
+  assert.deepEqual(L.channelNext([t("linkedin", "2026-12-10T12:00:00Z")], "linkedin"), { text: "Sent 10 Dec. Next: first message.", button: "Write first message" });
+  assert.deepEqual(L.channelNext([t("facebook", "2026-12-01T12:00:00Z"), t("facebook", "2026-12-10T12:00:00Z")], "facebook"), { text: "Sent 10 Dec. Next: last note.", button: "Write last note" });
+  assert.equal(L.saidNoText({ stop_channel: "facebook", stop_date: "2026-12-12T09:00:00Z", stop_note: "Made-up note." }), "Said no on Facebook, 12 Dec. Made-up note.");
+  assert.equal(L.saidNoText({ stop_date: "2026-12-12T09:00:00Z" }), "Do not contact since 12 Dec.");
+  const social = src("components/SocialMessages.tsx"), prospects = src("pages/Prospects.tsx"), panel = src("components/tracker/LeadPanel.tsx");
+  assert.match(social, /Paused until/);
+  assert.match(social, /channelNext\(/);
+  assert.doesNotMatch(prospects + src("lib/tracker.ts"), /"Email status"/);
+  assert.match(prospects, /stop_line/);
+  assert.match(prospects, /saidNoText\(/);
+  assert.match(panel, /Edit details/);
+  assert.match(panel, /Where did they say no\?/);
+});
