@@ -126,7 +126,11 @@ describe("5b named cases on their real drafts (dev, read only)", { skip: !exists
       const rows = await n.call((tx) => tx`select e.* from emails e join leads l on l.id = e.lead_id where lower(l.name) like ${`%${c.name_like}%`} and l.merged_into is null and e.status = 'drafted' and not e.is_duplicate order by e.step`);
       assert.ok(rows.length > 0, `named case ${checked + 1} has drafts on dev`);
       for (const r of rows) {
-        if (c.expect_hit) {
+        // 13 Dec (item 11): the website-domain warning was removed; a named case that expected it now must not get it.
+        if (c.expect_hit === "recipient-domain") {
+          const ck = await n.call((tx) => checks.codeCheckDraft(tx, r));
+          assert.ok(!ck.hits.some((h) => h.id === "recipient-domain"), `named case ${checked + 1} step ${r.step}: the removed warning`);
+        } else if (c.expect_hit) {
           const ck = await n.call((tx) => checks.codeCheckDraft(tx, r));
           assert.ok(ck.hits.some((h) => h.id === c.expect_hit), `named case ${checked + 1} step ${r.step}: expected ${c.expect_hit}, got ${ck.hits.map((h) => h.id)}`);
           assert.notEqual(ck.status, "ready", `named case ${checked + 1} step ${r.step} is not ready`);
