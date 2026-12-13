@@ -604,3 +604,9 @@ Area tests only, all on the box; the only failure left in the files run is email
 - A1: `INSTABOX_RUNNER_PROJECT` (alcance-test | alcance-live) with `INSTABOX_RUNNER_DIR`; alcance-live only from its own folder. A2: a runner takes queued jobs up to 25 or 20 minutes. A3: Apify / Gemini keys from Settings when the environment has none (`runner/keys.ts`). B1 "Test passed at"; B2 "Change signing secret".
 - InstaBox: `/data/home/alcance-live` (main, npm ci done) with `db/local/.env.live` holding the marker and an EMPTY address. Waiting on Lakshmi: fill it, add the two Netlify variables, then her "go" to merge and deploy. Steps: `p4-reports/sunday-batch-report.md`.
 - Area tests only: 52/52 on the box, screen test 4/4, tsc clean, two-job proof on alcance-test (`scripts/runner/prove-drain.mjs`). No full suite.
+
+## 13 Dec: go-live fix batch (branch `rebuild/p3-screens`, base b793212; NOT merged, NOT deployed)
+Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/batch-13dec-report.md`. Area tests only: `npm run test:box -- --area <files>`; the full suite only on "final run".
+- Step 1, old tests (016a238). Step 2, migration 0033 on alcance-test only (84d9fa0). Step 3, site checks (4d6bd7e). Step 4, owner / Keep anyway / domain warning, rules version 15 (eecf6ea). Step 5, connector drafts are four-step (2a24489, f5bece0).
+- Waiting for Lakshmi's go AFTER the deploy: `node scripts/db/fix-connector-oneoff.mjs --project alcance-live --apply` (dry run first). Migration 0033 is also needed on alcance-live at deploy.
+- Next: step 6 (Generate and Review as runner jobs, items 1, 2, 3, 36).
