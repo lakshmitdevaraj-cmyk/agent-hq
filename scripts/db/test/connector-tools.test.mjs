@@ -27,8 +27,8 @@ const withConn = (fn, opts = {}) => n.callWrite(async (t) => {
   return fn(t, ctx, s.access);
 });
 
-export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health"];
-export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead"];
+export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
+export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft"];
 export const APPROVAL_TOOLS = ["request_send_approval", "send_approved_plan", "request_mark_ready", "mark_ready_approved"];
 const NEVER = ["approval.create", "approve", "approve_request", "approve_send", "config.set", "config.status", "agent.register", "agent.list", "auth.rotate",
   "outreach.settings.set", "settings", "webhook.create", "webhook.set_secret", "data.export", "data.import", "outreach.campaign.delete", "outreach.leads.delete",
@@ -45,7 +45,7 @@ describe("/mcp", () => {
     assert.equal(init.json.result.serverInfo.name, "alcance");
   }));
 
-  test("tools/list shows exactly the 18 tools, each described with its level", () => withConn(async (t, ctx, token) => {
+  test("tools/list shows exactly the 22 tools, each described with its level", () => withConn(async (t, ctx, token) => {
     const r = await rpc(mod, ctx, token, "tools/list");
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const names = r.json.result.tools.map((x) => x.name).sort();

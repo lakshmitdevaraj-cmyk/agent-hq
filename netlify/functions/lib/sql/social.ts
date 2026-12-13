@@ -34,7 +34,7 @@ export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach
 /** The actions that start or follow the AI writer in ai-background (Blobs until P4). */
 export const AI_ACTIONS: SocialAction[] = ["outreach.social.write", "outreach.social.plan", "outreach.social.batch.start", "outreach.social.batch.status", "outreach.social.batch.resume"];
 export const AI_501 = "Social messages are a runner job now: call outreach.runner.enqueue with kind write_social and {campaign_id, lead_id, channel, type}.";
-export type SocialDeps = { newId: () => string; now?: () => Date };
+export type SocialDeps = { newId: () => string; now?: () => Date; /** True when the connector writes, not Lakshmi. */ agent?: boolean };
 
 /** The same text as command.ts DEFAULT_OFFER (a test checks they match). */
 export const DEFAULT_OFFER = "We set up AI assistants that answer phone calls for home-service businesses, take the details and pass every enquiry to the owner.";
@@ -374,7 +374,8 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
       const next: SocialPart[] = later ? [{ ...later, text: Object.values(given).find(Boolean) ?? "" }] : partsToList(channel, given, "first");
       const found = [...precheckSocial(channel, partsMap(next), { type, factCount: 0, factUsed: null } as Parameters<typeof precheckSocial>[2]), ...bodyFindings(channel, partsMap(next), type === "follow_up_channel" && later!.key === "dm" ? "first" : type, resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], ""), lead.name as string | null, await ratingElsewhere(q, cid, lid, channel)).map((x) => x.replace(/^Code check: /, ""))];
       const saved = { id: deps.newId(), campaign_id: cid, lead_id: lid, channel, url: (link?.url as string) ?? "", parts: next, status: "drafted", type, review_status: "check",
-        review_reasons: dedupeReasons(["Written by you: not reviewed by the AI.", ...found.map((f) => `Code check: ${f}`)]), reviewed_by: "you", written_by: "you", created_at: now, updated_at: now } as unknown as Rec;
+        review_reasons: dedupeReasons([`Written by ${deps.agent ? "Claude" : "you"}: not reviewed by the AI.`, ...found.map((f) => `Code check: ${f}`)]),
+        reviewed_by: deps.agent ? "code checks" : "you", written_by: deps.agent ? "claude" : "you", created_at: now, updated_at: now } as unknown as Rec;
       await saveRecord(q, saved);
       return socialRecord(await stepRows(q, cid, lid, channel));
     }

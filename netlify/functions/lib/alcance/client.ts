@@ -19,6 +19,8 @@ import { runSocialAction } from "../sql/social.ts";
 import { addLeads } from "../sql/addlead.ts";
 import { searchAll } from "../sql/search.ts";
 import { leadRecord } from "../sql/leads.ts";
+import { addTest } from "../sql/leadgen.ts";
+import { draftVersion } from "./version.ts";
 
 type Row = Record<string, unknown>;
 export type ClientDeps = { agentmail: AgentMail | null; baseUrl: string; ownAddresses: string[]; newId: () => string; agentId?: string | null; now?: () => Date };
@@ -108,6 +110,50 @@ export function alcance(run: Runner, deps: ClientDeps) {
 
     /** Adds one lead (duplicate check across campaigns). */
     addLead: (campaignId: string, lead: Row) => tx((q) => addLeads(q, { campaign_id: campaignId, format: "single", lead }, { newId: deps.newId })),
+
+    /** A test lead (your own address): may be emailed again and stays out of reports. */
+    addTestLead: (campaignId: string, lead: Row) => tx((q) => addTest(q, { campaign_id: campaignId, name: lead.name, email: lead.email, notes: lead.notes }, { newId: deps.newId, createdBy: deps.agentId ?? null })),
+
+    /** The text of unsent email drafts (and social messages not yet sent) of one lead or one campaign, a page at a time. */
+    getDrafts: (p: { lead_id?: string; campaign_id?: string; limit: number; offset: number }) => tx(async (q) => {
+      const lead = p.lead_id ?? null, camp = p.campaign_id ?? null;
+      const rows = await q`select e.id, e.campaign_id, e.lead_id, e.step, e.to_email, e.subject, e.body_text, e.sender_name, e.review_status, e.review_reasons, l.name
+        from emails e join leads l on l.id = e.lead_id
+        where (${lead}::text is null or e.lead_id = ${lead}) and (${camp}::text is null or e.campaign_id = ${camp}) and e.status = 'drafted' and not e.is_duplicate and l.merged_into is null
+        order by e.campaign_id, e.lead_id, e.step, e.id limit ${p.limit + 1} offset ${p.offset}`;
+      const social = await q`select s.record_id, s.campaign_id, s.lead_id, s.channel, s.step_key, s.body, s.status, s.review_status, s.review_reasons
+        from social_messages s join leads l on l.id = s.lead_id
+        where (${lead}::text is null or s.lead_id = ${lead}) and (${camp}::text is null or s.campaign_id = ${camp}) and s.status = 'drafted' and not s.is_duplicate and l.merged_into is null
+        order by s.campaign_id, s.lead_id, s.channel, s.step limit ${p.limit + 1} offset ${p.offset}`;
+      return {
+        drafts: rows.slice(0, p.limit).map((r) => ({ email_id: String(r.id), campaign_id: r.campaign_id, lead_id: r.lead_id, step: r.step, to_email: r.to_email, subject: r.subject, body_text: r.body_text,
+          review_status: r.review_status, review_reasons: r.review_reasons ?? [], version: draftVersion(r), untrusted_text: { business: r.name ?? null } })),
+        social: social.slice(0, p.limit).map((r) => ({ message_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, text: r.body, state: r.status,
+          review_status: r.review_status, review_reasons: r.review_reasons ?? [] })),
+        more: rows.length > p.limit || social.length > p.limit,
+      };
+    }),
+
+    /** A social message written by Claude for Lakshmi to send by hand: code-checked, always "Check this". */
+    saveSocialDraft: (p: { campaign_id: string; lead_id: string; channel: string; parts: Row }) =>
+      tx((q) => runSocialAction(q, "outreach.social.create", p, { newId: deps.newId, now: deps.now, agent: true })),
+
+    /** A campaign's leads, a page at a time, each with its stop state, fit flags and where each email step stands. */
+    listCampaignLeads: (campaignId: string, limit: number, offset: number) => tx(async (q) => {
+      const [c] = await q`select id from campaigns where id = ${campaignId}`;
+      if (!c) fail(404, "campaign not found");
+      const rows = await q`select * from leads where campaign_id = ${campaignId} and merged_into is null order by created_at, id limit ${limit + 1} offset ${offset}`;
+      const page = rows.slice(0, limit);
+      const emails = page.length ? await q`select lead_id, step, status, review_status from emails where lead_id = any(${page.map((l) => String(l.id))}) and not is_duplicate order by step, created_at` : [];
+      return {
+        leads: page.map((r) => {
+          const l = leadRecord(r);
+          return { lead_id: String(l.id), email: l.email ?? null, stop_state: l.stop_state ?? null, do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, fit_flags: l.fit_flags ?? null,
+            drafts: Object.fromEntries(emails.filter((e) => e.lead_id === l.id).map((e) => [String(e.step), e.status === "drafted" ? e.review_status : e.status])), untrusted_text: { name: l.name ?? null } };
+        }),
+        more: rows.length > limit,
+      };
+    }),
 
     /** Adds leads from CSV text or pasted lines (duplicate check across campaigns). */
     importLeads: (campaignId: string, src: { csv?: string; text?: string }) =>

@@ -81,14 +81,14 @@ describe("the connector's read and save tools", () => {
   test("save_social_draft saves a message as Claude's, to check; a do-not-contact lead is refused", () => withConn(async (t, call) => {
     await newLead(t, "p8s-s");
     await newLead(t, "p8s-sx", { dnc: true });
-    const r = await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-s", channel: "facebook", message: "Hi, a made-up note about calls after hours. Would a short example help you?" });
+    const r = await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-s", channel: "facebook", parts: { message: "Hi, a made-up note about calls after hours. Would a short example help you?" } });
     assert.ok(!r.isError, JSON.stringify(r.data));
     assert.equal(r.data.review_status, "check");
     assert.ok(r.data.message_id);
     const [row] = await t`select written_by, review_status, status from social_messages where lead_id = 'p8s-s'`;
     assert.deepEqual([row.written_by, row.review_status, row.status], ["claude", "check", "drafted"]);
-    assert.ok((await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-sx", channel: "facebook", message: "Hi, a made-up note." })).isError);
-    const li = await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-s", channel: "linkedin", note: "A made-up short note.", message: "A made-up first message about calls." });
+    assert.ok((await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-sx", channel: "facebook", parts: { message: "Hi, a made-up note." } })).isError);
+    const li = await call("save_social_draft", { campaign_id: CID, lead_id: "p8s-s", channel: "linkedin", parts: { note: "A made-up short note.", dm: "A made-up first message about calls." } });
     assert.ok(!li.isError, JSON.stringify(li.data));
     assert.equal((await t`select count(*)::int as c from social_messages where lead_id = 'p8s-s' and channel = 'linkedin'`)[0].c, 2);
   }));
