@@ -1,0 +1,124 @@
+{
+ "outcomes": {
+  "age": {
+   "status": "blocked",
+   "reasons": [
+    "Says how long the business has been around (\"in business\"), but no page of its own site says so. Re-check the website."
+   ],
+   "reviewed_by": "code checks",
+   "rewrites_used": 0
+  },
+  "bad": {
+   "status": "blocked",
+   "reasons": [
+    "Makes a promise we cannot keep."
+   ],
+   "reviewed_by": "fake-model",
+   "rewrites_used": 0
+  },
+  "fact": {
+   "status": "blocked",
+   "reasons": [
+    "Mentions something about the website, but the website was never checked."
+   ],
+   "reviewed_by": "code checks",
+   "rewrites_used": 0
+  },
+  "ok": {
+   "status": "ready",
+   "reasons": [],
+   "reviewed_by": "fake-model",
+   "rewrites_used": 0
+  },
+  "reword": {
+   "status": "ready",
+   "reasons": [
+    "Reworded by the reviewer: Stiff wording."
+   ],
+   "reviewed_by": "fake-model",
+   "rewrites_used": 1,
+   "rewritten": {
+    "subject": "Made-up Plumbing night calls",
+    "body_text": "Hi there,\n\nYour 4.8 rating from 57 reviews shows people in Madeupville trust your work. When a pipe bursts late at night and you are under a sink, who picks up the next call?\n\nWe answer the phone for plumbers, take the details and pass them to you at once. Want a short example, or a 30-minute free call this week?\n\nLakshmi",
+    "body_html": "<p>Hi there,</p><p>Your 4.8 rating from 57 reviews shows people in Madeupville trust your work. When a pipe bursts late at night and you are under a sink, who picks up the next call?</p><p>We answer the phone for plumbers, take the details and pass them to you at once. Want a short example, or a 30-minute free call this week?</p><p>Lakshmi</p>",
+    "original": {
+     "subject": "Made-up Plumbing calls",
+     "body_text": "Hi there,\n\nYour 4.8 rating from 57 reviews shows people in Madeupville trust your work. When a pipe bursts late at night and you are under a sink, who picks up the next call?\n\nWe answer the phone for plumbers, take the details and pass them to you at once. Want a quick look, or a 30-minute free call this week?\n\nLakshmi",
+     "body_html": ""
+    }
+   }
+  },
+  "skipped": {
+   "status": "check",
+   "reasons": [
+    "The reviewer's answer for this draft was missing or unreadable."
+   ],
+   "reviewed_by": null,
+   "rewrites_used": 0
+  }
+ },
+ "sequence": {
+  "verdicts": [
+   {
+    "step": 1,
+    "verdict": "ready",
+    "reasons": []
+   },
+   {
+    "step": 2,
+    "verdict": "check",
+    "reasons": [
+     "Reads like a template."
+    ]
+   },
+   {
+    "step": 3,
+    "verdict": "ready",
+    "reasons": []
+   },
+   {
+    "step": 4,
+    "verdict": "ready",
+    "reasons": []
+   }
+  ],
+  "model": "fake-model"
+ },
+ "calls": [
+  {
+   "ids": [
+    "ok",
+    "bad",
+    "reword",
+    "skipped"
+   ],
+   "temperature": 0,
+   "system": "c554aeea3b17",
+   "user": "c5afe13237d7"
+  },
+  {
+   "ids": [
+    "skipped"
+   ],
+   "temperature": 0,
+   "system": "c554aeea3b17",
+   "user": "dbeabf407e12"
+  },
+  {
+   "ids": [
+    "reword"
+   ],
+   "temperature": 0,
+   "system": "c554aeea3b17",
+   "user": "322afb2778ec"
+  },
+  {
+   "ids": [
+    "sequence"
+   ],
+   "temperature": 0.1,
+   "system": "9d1e6122a477",
+   "user": "2f19d839ffd7"
+  }
+ ]
+}
