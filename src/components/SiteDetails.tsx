@@ -1,6 +1,7 @@
 import { ownerButton } from "@/lib/ownerField";
 import { useEffect, useState } from "react";
 import { call } from "@/lib/api";
+import { KIND_CLASS } from "@/lib/buttonKinds";
 import { useJob } from "@/lib/useJob";
 import { FACT_LABEL, GapBadge, factResult, shortDate, type LeadInfo } from "@/lib/leadInfo";
 
@@ -104,7 +105,7 @@ function Screenshot({ lead }: { lead: LeadRef }) {
         <p className="text-label text-muted" data-testid="screenshot-why">{why}</p>
         {retake && (
           <div className="flex items-center gap-2">
-            <button type="button" disabled={job.running} onClick={() => void job.start("browser_check", { campaign_id: lead.campaign_id, lead_id: lead.id })} className="px-2.5 py-1 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 text-label font-semibold disabled:opacity-50">Take again</button>
+            <button type="button" disabled={job.running} onClick={() => void job.start("browser_check", { campaign_id: lead.campaign_id, lead_id: lead.id })} data-kind="paid" className={`px-2.5 py-1 rounded-md border text-label font-semibold disabled:opacity-50 ${KIND_CLASS.paid}`}>Take again</button>
             {job.text && <span className="text-label text-muted" role="status">{job.text}</span>}
           </div>
         )}

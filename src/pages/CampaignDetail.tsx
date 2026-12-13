@@ -44,6 +44,8 @@ import { sendTodayText } from "@/lib/sendToday";
 import { call, resumeJob } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { useJob } from "@/lib/useJob";
+import { KIND_CLASS, type ButtonKind } from "@/lib/buttonKinds";
+import KindLegend from "@/components/ui/KindLegend";
 import { browserFailText, browserWaiting, draftChip } from "../lib/leadChips";
 import { queueJob, startAiJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
@@ -819,6 +821,8 @@ export default function CampaignDetail() {
         </GlassCard>
       )}
 
+      <KindLegend className="mb-4" />
+
       {/* Persistent job progress — stays until the job finishes (survives reloads) */}
       {jobView && (() => {
         const { job, done, found, interrupted } = jobView;
@@ -955,7 +959,7 @@ export default function CampaignDetail() {
 
       {/* Action bar */}
       <div className={`grid gap-3 mb-5 ${sequenceInfo.isSequence ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1 md:grid-cols-3"}`}>
-        <ActionButton
+        <ActionButton kind="paid"
           disabled={busyAction !== null || !structured || campaign.status === "searching"}
           onClick={runScrape}
           busy={busyAction === "run" || campaign.status === "searching"}
@@ -976,7 +980,7 @@ export default function CampaignDetail() {
           icon={<Play size={16} />}
           tint="primary"
         />
-        <ActionButton
+        <ActionButton kind="ai"
           disabled={busyAction !== null || leads.filter((l) => l.email).length === 0}
           onClick={() => setGenerateModalOpen(true)}
           busy={busyAction === "generate"}
@@ -990,7 +994,7 @@ export default function CampaignDetail() {
           tint="purple"
         />
         {!sequenceInfo.isSequence && (
-          <ActionButton
+          <ActionButton kind="send"
             disabled={busyAction !== null || (counters?.drafts ?? 0) === 0}
             onClick={sendAll}
             busy={busyAction === "send"}
@@ -1043,7 +1047,7 @@ export default function CampaignDetail() {
           <button
             onClick={() => void sendSelected()}
             disabled={busyAction !== null || selectedDrafts === 0}
-            className="px-3 py-1.5 rounded-lg bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+            data-kind="send" className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${KIND_CLASS.send}`}
           >
             Send selected ({selectedDrafts})
           </button>
@@ -1109,11 +1113,8 @@ export default function CampaignDetail() {
                   <button
                     onClick={() => sendStep(step.step)}
                     disabled={disabled}
-                    className={`mt-1 px-3 py-2 rounded-lg text-xs font-bold transition ${
-                      disabled
-                        ? "bg-fg/5 border border-line text-muted cursor-not-allowed"
-                        : "bg-accent/20 hover:bg-accent/30 border border-accent/50 text-accent"
-                    }`}
+                    data-kind="send"
+                    className={`mt-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${disabled ? "bg-fg/5 border-line text-muted cursor-not-allowed" : KIND_CLASS.send}`}
                   >
                     {busyAction === "send" ? (
                       <Loader2 size={12} className="inline animate-spin mr-1" />
@@ -1240,7 +1241,7 @@ export default function CampaignDetail() {
                   onClick={recheckSites}
                   disabled={checking || localJob !== null || campaign.job?.status === "running" && !jobView?.interrupted}
                   title="Looks at every lead's website for chat, online booking, social links and the owner's name. Information only: nothing is drafted or sent."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
+                  data-kind="free" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition disabled:opacity-50 ${KIND_CLASS.free}`}
                 >
                   {checking ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {checking ? `Checking ${jobView?.done ?? 0} of ${jobView?.job.total ?? ""}` : stopped ? "Continue website check" : "Check websites"}
@@ -1257,7 +1258,7 @@ export default function CampaignDetail() {
                   onClick={() => void startBrowserCheck()}
                   disabled={running}
                   title="Some websites load their chat and booking tools with JavaScript, so a plain look can miss them. This opens them in a real browser (Apify) before you write to them. You see the estimated cost first."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
+                  data-kind="paid" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition disabled:opacity-50 ${KIND_CLASS.paid}`}
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <Radar size={13} />}
                   {running ? "Browser check running…" : `Check in browser (${needing})`}
@@ -1273,7 +1274,7 @@ export default function CampaignDetail() {
                   onClick={() => void startSocial()}
                   disabled={running}
                   title="Writes a short message for each lead with a Facebook, Instagram or LinkedIn page, whether or not you have emailed them (leads that replied are left out). You copy and send them yourself; the app never posts anything."
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-xs font-bold transition disabled:opacity-50"
+                  data-kind="ai" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition disabled:opacity-50 ${KIND_CLASS.ai}`}
                 >
                   {running ? <Loader2 size={13} className="animate-spin" /> : <MessageSquare size={13} />}
                   {running ? "Writing social messages…" : `Write social messages (${reach})`}
@@ -1383,7 +1384,7 @@ export default function CampaignDetail() {
                     {browserFailText(l.site_check) && (
                       <div className="text-label text-fg2 mt-0.5" onClick={(e) => e.stopPropagation()}>
                         {browserFailText(l.site_check)}
-                        <button type="button" onClick={() => void startBrowserCheck(l.id)} className="ml-2 text-primary hover:underline">Try again</button>
+                        <button type="button" onClick={() => void startBrowserCheck(l.id)} data-kind="paid" className={`ml-2 hover:underline border ${KIND_CLASS.paid}`}>Try again</button>
                       </div>
                     )}
                     {(l.gap_reasons?.length ?? 0) > 0 && (
@@ -1448,7 +1449,7 @@ export default function CampaignDetail() {
                             </button>
                           )}
                           {l.website && !l.is_test && (
-                            <button className="w-full text-left px-3 py-2 hover:bg-fg/10" onClick={() => { setLeadMenu(null); void startBrowserCheck(l.id); }}>
+                            <button data-kind="paid" className={`w-full text-left px-3 py-2 border ${KIND_CLASS.paid}`} onClick={() => { setLeadMenu(null); void startBrowserCheck(l.id); }}>
                               Re-check in browser
                             </button>
                           )}
@@ -1513,7 +1514,7 @@ export default function CampaignDetail() {
                 onClick={() => void startReview()}
                 disabled={campaign.job?.status === "running"}
                 title="The AI checker reads each draft against what we found on the lead's website and marks it Ready, Check this or Blocked."
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary/15 hover:bg-primary/25 border border-primary/40 text-primary text-label font-bold transition disabled:opacity-50"
+                data-kind="ai" className={`flex items-center gap-1 px-2.5 py-1 rounded-md border text-label font-bold transition disabled:opacity-50 ${KIND_CLASS.ai}`}
               >
                 <ShieldCheck size={11} /> Review all
               </button>
@@ -1607,7 +1608,7 @@ export default function CampaignDetail() {
                             <button
                               onClick={() => void startReview([e.id])}
                               disabled={campaign.job?.status === "running"}
-                              className="flex items-center gap-1 px-2 py-1 rounded-md bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-label font-semibold transition disabled:opacity-40"
+                              data-kind="ai" className={`flex items-center gap-1 px-2 py-1 rounded-md border text-label font-semibold transition disabled:opacity-40 ${KIND_CLASS.ai}`}
                               title="Run the AI check on this draft again"
                             >
                               <ShieldCheck size={11} /> Review again
@@ -1826,6 +1827,7 @@ function ActionButton({
   sublabel,
   icon,
   tint,
+  kind,
 }: {
   onClick: () => void;
   disabled?: boolean;
@@ -1834,6 +1836,7 @@ function ActionButton({
   sublabel: string;
   icon: React.ReactNode;
   tint: "primary" | "purple" | "accent";
+  kind?: ButtonKind;
 }) {
   const tints: Record<typeof tint, string> = {
     primary: "from-primary/15 to-primary/5 border-primary/30 hover:border-primary/60 text-primary",
@@ -1844,7 +1847,8 @@ function ActionButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`text-left rounded-xl p-4 bg-gradient-to-br ${tints[tint]} border transition disabled:opacity-40 disabled:cursor-not-allowed`}
+      data-kind={kind}
+      className={`text-left rounded-xl p-4 border ${kind ? KIND_CLASS[kind] : `bg-gradient-to-br ${tints[tint]}`} transition disabled:opacity-40 disabled:cursor-not-allowed`}
     >
       <div className="flex items-center gap-2 mb-1.5">
         {busy ? <Loader2 size={16} className="animate-spin" /> : icon}
@@ -2291,14 +2295,14 @@ function LeadDetailModal({ lead, hasDrafts, emailedOn, socialBusy, socialJobSeq,
             disabled={!!writeEmailBlock || hasDrafts || emailJob.running || !lead.campaign_id}
             data-testid="write-gemini"
             title={writeEmailBlock ?? (hasDrafts ? "This lead already has drafts" : "Gemini writes the four emails for this lead. They need your check before they can be sent.")}
-            className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+            data-kind="ai" className={`h-9 px-3 rounded-lg border text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed ${KIND_CLASS.ai}`}
           >
             Write with Gemini
           </button>
           {hasDrafts && !writeEmailBlock && (
             <span className="text-label text-muted">
               This lead already has drafts.
-              <button type="button" disabled={emailJob.running || !lead.campaign_id} className="ml-2 text-primary hover:underline disabled:opacity-50"
+              <button type="button" disabled={emailJob.running || !lead.campaign_id} data-kind="ai" className={`ml-2 hover:underline disabled:opacity-50 border ${KIND_CLASS.ai}`}
                 onClick={() => { if (confirm("Replace this lead's unsent drafts with new ones from Gemini?")) void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" }); }}>Rewrite</button>
             </span>
           )}
@@ -2308,6 +2312,7 @@ function LeadDetailModal({ lead, hasDrafts, emailedOn, socialBusy, socialJobSeq,
             </span>
           )}
         </div>
+        <KindLegend />
         <FitFlags lead={lead} onSaved={onChanged} />
         <OwnerField lead={lead} onSaved={onChanged} />
         <div className="rounded-lg bg-fg/[0.03] border border-line p-3">

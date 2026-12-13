@@ -1,5 +1,6 @@
 import { socialWarning } from "../lib/socialWarning";
 import { useEffect, useRef, useState } from "react";
+import { KIND_CLASS } from "@/lib/buttonKinds";
 import { jobText, queueJob, watchJob, type Job } from "@/lib/runnerJobs";
 import { call, callBackground } from "@/lib/api";
 import { Button, PopUp, StatusChip, type Status } from "@/components/ui";
@@ -255,7 +256,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
                 <option value="follow_up_email">Follow-up (mention my email)</option>
               </select>
             )}
-            <button onClick={() => void write(rows.some((r) => r.status === "drafted"))} disabled={writingNow} className="px-2.5 py-1 rounded-md bg-primary/20 border border-primary/40 text-primary text-label font-bold disabled:opacity-50">
+            <button onClick={() => void write(rows.some((r) => r.status === "drafted"))} disabled={writingNow} data-kind="ai" className={`px-2.5 py-1 rounded-md border text-label font-bold disabled:opacity-50 ${KIND_CLASS.ai}`}>
               {writingNow ? "Writing…" : rows.some((r) => r.status === "drafted") ? "Rewrite" : sentChannels.size > 0 && pages.some((p) => sentChannels.has(p.channel)) ? "Write a follow-up" : "Write social messages"}
             </button>
           </>

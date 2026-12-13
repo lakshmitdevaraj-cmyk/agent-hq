@@ -68,3 +68,29 @@ test("27: a failed browser check is shown with its date, not counted again, and 
   assert.match(page, /Try again/);
   assert.equal((page.match(/browserWaiting\(/g) ?? []).length >= 2, true, "both counts");
 });
+
+test("24: buttons say what they cost by colour: free check grey, costs money amber, AI writing purple, sending blue; delete stays red", async () => {
+  const B = await import("../../../src/lib/buttonKinds.ts");
+  assert.deepEqual(Object.keys(B.KIND_CLASS), ["free", "paid", "ai", "send"]);
+  assert.match(B.KIND_CLASS.paid, /amber/);
+  assert.match(B.KIND_CLASS.ai, /violet/);
+  assert.match(B.KIND_CLASS.send, /primary/);
+  const page = src("pages/CampaignDetail.tsx"), social = src("components/SocialMessages.tsx"), site = src("components/SiteDetails.tsx");
+  const kindBefore = (text, label) => {
+    const at = text.search(label);
+    assert.ok(at > 0, `${label} is on the screen`);
+    const m = [...text.slice(Math.max(0, at - 1200), at).matchAll(/kind(?:=|: )\{?"(free|paid|ai|send)"/g)].pop();
+    return m?.[1] ?? null;
+  };
+  for (const [text, label, kind] of [
+    [page, /"Fetch real businesses from Google Maps"/, "paid"], [page, /label="Generate emails"/, "ai"], [page, /label="Send campaign"/, "send"],
+    [page, /: "Check websites"\}/, "free"], [page, /`Check in browser \(/, "paid"], [page, /`Write social messages \(/, "ai"],
+    [page, />\s*Re-check in browser/, "paid"], [page, /> Review all/, "ai"], [page, /> Review again/, "ai"], [page, /Send \$\{willSend\} email/, "send"],
+    [page, /Send selected \(/, "send"], [page, />\s*Write with Gemini\s*</, "ai"], [page, />Rewrite</, "ai"], [page, />Try again</, "paid"],
+    [social, /"Write a follow-up" : "Write social messages"/, "ai"], [site, />Take again</, "paid"],
+  ]) assert.equal(kindBefore(text, label), kind, String(label));
+  assert.match(page, /<KindLegend/);
+  assert.match(social, /<KindLegend|data-kind="ai"/);
+  assert.match(src("components/ui/Button.tsx"), /kind\?: ButtonKind/);
+  assert.match(src("components/ui/Button.tsx"), /variant !== "danger"/);
+});
