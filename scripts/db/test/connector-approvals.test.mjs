@@ -58,6 +58,7 @@ describe("the tools", () => {
 
 describe("mark_ready", () => {
   test("one warned, one blocked, one clean, one changed: each on its own", () => withConn(async (o) => {
+    await o.t`update emails set body_text = 'Hello Made-up Plumbing team. Your 4.9 star rating stands out. Would you like a short recording of an assistant answering a call?' where id = 'p2b-c-e1'`;
     const [row] = await o.t`select * from emails where id = 'p2b-c-e1'`;
     const ck = await checks.codeCheckDraft(o.t, row);
     assert.ok(ck.reasons.length && !ck.hard.length, "the made-up draft has warnings only");

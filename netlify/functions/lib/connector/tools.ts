@@ -289,7 +289,7 @@ export async function callTool(ctx: ToolCtx, base: string, session: Session, nam
     } else throw e;
   }
   const ms = Date.now() - t0;
-  await ctx.run((q) => logConnector(q, `Connector: ${label}${refused ? ` (refused: ${refused.code})` : ""}`, { tool: label, ok: !refused, ms, session: session.session_id, ...counts, ids: refused ? [] : ids(result) }, ctx.now?.() ?? new Date()));
+  await ctx.run((q) => logConnector(q, `Connector: ${label}${refused ? ` (refused: ${refused.code})` : ""}`, { tool: label, ok: !refused, ms, session: session.session_id, ...counts, ids: refused ? [] : ids(name === "mark_ready" || name === "send_emails" ? [a, result] : result) }, ctx.now?.() ?? new Date()));
   if (refused) return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: refused.message, code: refused.code }) }] };
   return { content: [{ type: "text", text: JSON.stringify(result) }] };
 }

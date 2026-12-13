@@ -20,7 +20,7 @@ export function sendGate(shown: Map<string, Shown>, o: { now: Date; ownAddresses
       where e.status = 'sending' and not coalesce(l.is_test, false) and (e.updated_at at time zone settings_time_zone())::date = (now() at time zone settings_time_zone())::date`;
     const room = Math.max(0, plan.room - (n as number));
     const allowed = new Set(plan.items.slice(0, room).map((i) => i.email_id));
-    const rows = await q`select e.id, e.to_email, e.subject, e.body_text, e.sender_name, l.is_test from emails e left join leads l on l.id = e.lead_id where e.id = any(${ids})`;
+    const rows = await q`select e.id, e.step, e.to_email, e.subject, e.body_text, e.sender_name, l.is_test from emails e left join leads l on l.id = e.lead_id where e.id = any(${ids})`;
     const out = new Map<string, Refusal>();
     for (const r of rows) {
       const id = String(r.id), s = shown.get(id);
@@ -30,8 +30,10 @@ export function sendGate(shown: Map<string, Shown>, o: { now: Date; ownAddresses
       else if (allowed.has(id)) continue;
       else if (r.is_test) no("test_lead", "Test leads are not in the send plan: send test emails from the app");
       else if (!plan.working_day) no("not_working_day", "Not a working day (weekend, holiday or blackout date)");
-      else if (room === 0 || plan.eligible > plan.room || plan.items.some((i) => i.email_id === id)) no("over_limit", "Over today's send limit");
-      else no("not_in_plan", "Not in today's send plan (a follow-up that is not due or out of order, or the day is closed for its country)");
+      // The plan is cut at the limit and doesn't say what it cut. A first email that passed every other check is over the limit
+      // when more could go than there is room for; a follow-up may also just not be due yet, so its reason names both.
+      else if (room === 0 || plan.items.some((i) => i.email_id === id) || (r.step === 1 && plan.eligible > plan.room)) no("over_limit", "Over today's send limit");
+      else no("not_in_plan", "Not in today's send plan (a follow-up that is not due or out of order, over today's limit, or the day is closed for its country)");
     }
     return out;
   };
