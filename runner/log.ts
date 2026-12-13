@@ -21,7 +21,7 @@ const FIELDS: Record<string, (v: unknown) => boolean> = {
   job: (v) => typeof v === "string" && ID.test(v),
   kind: (v) => typeof v === "string" && CODE.test(v),
   status: (v) => typeof v === "string" && ["queued", "running", "done", "failed", "paused"].includes(v),
-  by: (v) => typeof v === "string" && ["instabox", "github", "mac"].includes(v),
+  by: (v) => typeof v === "string" && ["instabox", "github", "mac", "netlify"].includes(v),
   code: (v) => typeof v === "string" && CODE.test(v),
   note: (v) => typeof v === "string" && CODE.test(v),
   done: (v) => typeof v === "number" && Number.isFinite(v),

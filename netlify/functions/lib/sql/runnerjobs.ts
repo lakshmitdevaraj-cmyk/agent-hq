@@ -7,7 +7,7 @@ import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
-export const RUNNERS = ["instabox", "github", "mac"] as const;
+export const RUNNERS = ["instabox", "github", "mac", "netlify"] as const;
 export type Runner = (typeof RUNNERS)[number];
 /** A running job whose heartbeat is older than this was left by a runner that died. */
 export const STALE_MINUTES = 10;
@@ -51,7 +51,7 @@ export async function enqueue(q: Q, p: { kind: string; payload?: Row }): Promise
 
 /** Takes the oldest queued job (or one left by a dead runner). Returns it with its payload, or null when there is none. */
 export async function claim(q: Q, p: { by: string; kinds?: string[] }): Promise<Row | null> {
-  const by = (RUNNERS as readonly string[]).includes(p.by) ? p.by : fail(400, "by must be instabox, github or mac", "bad_runner");
+  const by = (RUNNERS as readonly string[]).includes(p.by) ? p.by : fail(400, "by must be instabox, github, mac or netlify", "bad_runner");
   const kinds = p.kinds ?? [];
   await wakePaused(q);
   // A dead runner's job that has already been tried too often is not tried again.
