@@ -249,7 +249,7 @@ describe("chunk 8 social and touches on SQL", () => {
 
   test("offerText (F41): campaign offer, then the Settings offer, then the default the email reviewer uses", async () => {
     need();
-    const src = readFileSync(new URL("../../../netlify/functions/command.ts", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../../../netlify/functions/lib/writer/review.ts", import.meta.url), "utf8");
     const def = /const DEFAULT_OFFER = "([^"]+)";/.exec(src)[1];
     assert.equal(so.DEFAULT_OFFER, def);
     await n.callWrite(async (tx) => {

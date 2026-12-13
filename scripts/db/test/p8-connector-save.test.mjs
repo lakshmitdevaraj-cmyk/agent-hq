@@ -71,11 +71,20 @@ describe("the connector's read and save tools", () => {
     assert.equal((await t`select count(*)::int as c from emails where lead_id = 'p8s-1'`)[0].c, 2);
   }));
 
-  test("40 drafts in one call are saved", () => withConn(async (t, call) => {
+  test("40 drafts in one call are saved", () => withConn(async (t, call, ctx) => {
+    ctx.saveBudgetMs = 10 * 60_000; // the database is far from here
     for (let i = 0; i < 10; i++) await newLead(t, `p8s-m${i}`);
     const drafts = Array.from({ length: 40 }, (_, i) => draft(`p8s-m${Math.floor(i / 4)}`, (i % 4) + 1));
     const r = await call("save_drafts", { drafts });
     assert.equal(r.data.saved.length, 40, JSON.stringify(r.data.failed?.slice(0, 2)));
+  }));
+
+  test("a call that runs out of time saves what it could and names the rest", () => withConn(async (t, call, ctx) => {
+    await newLead(t, "p8s-t");
+    ctx.saveBudgetMs = 0;
+    const r = await call("save_drafts", { drafts: [draft("p8s-t", 1), draft("p8s-t", 2), draft("p8s-t", 3)] });
+    assert.equal(r.data.saved.length, 1);
+    assert.deepEqual(r.data.failed.map((f) => [f.step, f.code]), [[2, "out_of_time"], [3, "out_of_time"]]);
   }));
 
   test("save_social_draft saves a message as Claude's, to check; a do-not-contact lead is refused", () => withConn(async (t, call) => {

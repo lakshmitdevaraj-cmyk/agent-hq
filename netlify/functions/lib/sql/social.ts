@@ -36,7 +36,7 @@ export const AI_ACTIONS: SocialAction[] = ["outreach.social.write", "outreach.so
 export const AI_501 = "Social messages are a runner job now: call outreach.runner.enqueue with kind write_social and {campaign_id, lead_id, channel, type}.";
 export type SocialDeps = { newId: () => string; now?: () => Date; /** True when the connector writes, not Lakshmi. */ agent?: boolean };
 
-/** The same text as command.ts DEFAULT_OFFER (a test checks they match). */
+/** The same text as lib/writer/review.ts DEFAULT_OFFER (a test checks they match). */
 export const DEFAULT_OFFER = "We set up AI assistants that answer phone calls for home-service businesses, take the details and pass every enquiry to the owner.";
 
 const CHANNELS = ["facebook", "instagram", "linkedin"];
