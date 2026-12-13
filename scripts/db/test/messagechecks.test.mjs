@@ -22,13 +22,12 @@ const ids = (body, lead = LEAD, kind = "email1", to) => mc.messageChecks(kind, b
 const B = (greet, rest = "Calls come in while the crew is out. Want me to send a short recording?") => `${greet}\n\n${rest}`;
 
 describe("5b lead-aware checks", () => {
-  test("F35 domain: another business's domain is Check this; near-misses: same site, a mail sub-domain, free mail", () => {
-    assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "rob@madeup-other-test.com" }), ["recipient-domain:soft"]);
+  test("13 Dec (item 11): an address on another domain than the website is no longer warned about", () => {
+    assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "rob@madeup-other-test.com" }), []);
     assert.deepEqual(ids(B("Hi there,")), []);
     assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "office@mail.madeupplumbing-test.com" }), []);
     assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "madeupplumbing@gmail.com" }), []);
-    // The draft's own address wins over the lead's (an edited recipient is what gets sent).
-    assert.deepEqual(ids(B("Hi there,"), LEAD, "email1", "pat@madeup-other-test.com"), ["recipient-domain:soft"]);
+    assert.deepEqual(ids(B("Hi there,"), LEAD, "email1", "pat@madeup-other-test.com"), []);
   });
 
   test("F35 greeting: \"Hi Dana\" to someone else's personal address is Check this; near-misses: her address, initial + surname, a shared mailbox", () => {
@@ -90,8 +89,9 @@ describe("5b on save and on re-check (dev, rolled back)", () => {
   };
 
   test("codeCheckDraft runs the lead-aware checks on save (any framework)", async () => {
-    const ck = await n.callWrite(async (tx) => checks.codeCheckDraft(tx, await seed(tx, B("Hi there,"))));
-    assert.ok(ck.hits.some((h) => h.id === "recipient-domain"), JSON.stringify(ck.hits.map((h) => h.id)));
+    const ck = await n.callWrite(async (tx) => checks.codeCheckDraft(tx, await seed(tx, B("Hi Dana,"))));
+    assert.ok(ck.hits.some((h) => h.id === "greeting-recipient"), JSON.stringify(ck.hits.map((h) => h.id)));
+    assert.ok(!ck.hits.some((h) => h.id === "recipient-domain"));
     assert.equal(ck.status, "check");
   });
 
