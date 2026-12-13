@@ -612,4 +612,5 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 - Step 6 (b9e2d4e..a746830): Generate, Review and Resume are runner jobs; the reviewer is `lib/writer/review.ts`; models from Settings. Step 7 (a3ab7ac): Check websites and lead import are jobs.
 - Added by Lakshmi: item 39 (tracker "not checked" column and filter), build in step 12; text is in the report.
 - Step 8 (0f4d5bf): InstaBox, GitHub at 2 min, Netlify at 5 min (`runner-watch-background`, `runner-run-background`, `runner/netlify.ts`). 189/189.
-- Next: step 9 (connector read and save tools, items 17 to 21), then step 10 (mark_ready, send_emails).
+- Step 9 (b4ce69c): get_drafts, list_campaign_leads, save_drafts, save_social_draft, add_lead test. 92/92.
+- Next: step 10 (mark_ready, send_emails, items 15, 16, 22, 31; main session).
