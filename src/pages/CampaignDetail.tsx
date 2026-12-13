@@ -44,6 +44,7 @@ import { sendTodayText } from "@/lib/sendToday";
 import { call, resumeJob } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { useJob } from "@/lib/useJob";
+import { browserFailText, browserWaiting, draftChip } from "../lib/leadChips";
 import { queueJob, startAiJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
@@ -746,6 +747,7 @@ export default function CampaignDetail() {
   const [visited, setVisited] = useState<Set<TabId>>(new Set());
   useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
   const [leadQuery, setLeadQuery] = useState("");
+  const [onlyNotOpened, setOnlyNotOpened] = useState(false);
   const [emailQuery, setEmailQuery] = useState("");
   const [socialCount, setSocialCount] = useState<number | null>(null);
   const [socialReload, setSocialReload] = useState(0);
@@ -769,7 +771,8 @@ export default function CampaignDetail() {
   const structured = campaign.structured_query;
 
   // Search inside the tabs (what is already loaded) together with the existing filters.
-  const shownLeads = searchRows(leads, leadQuery, (l) => [l.name, l.owner_name, l.email, l.phone, l.address, l.website]);
+  const notOpened = leads.filter((l) => browserFailText(l.site_check)).length;
+  const shownLeads = searchRows(onlyNotOpened && notOpened ? leads.filter((l) => browserFailText(l.site_check)) : leads, leadQuery, (l) => [l.name, l.owner_name, l.email, l.phone, l.address, l.website]);
   const matchReview = (e: EmailRow) => reviewFilter === "all" || (e.status === "drafted" && (e.review_status ?? "check") === reviewFilter);
   const matchStep = (e: EmailRow) => stepFilter === 0 || (e.sequence_position ?? 1) === stepFilter;
   const searchedEmails = searchRows(emails, emailQuery, (e) => [leadById.get(e.lead_id)?.name, e.to_name, e.to_email, e.subject, e.body_text]);
@@ -1246,7 +1249,7 @@ export default function CampaignDetail() {
             })()}
             {(() => {
               // Leads with an email, and leads we can only reach another way (the server applies the cap and the order).
-              const needing = leads.filter((l) => (l.email || reachAnotherWay(l).length > 0) && !l.excluded && !l.do_not_contact && !l.is_test && !l.skip_reason && l.site_check?.needs_browser && l.site_check?.via !== "browser").length;
+              const needing = leads.filter((l) => (l.email || reachAnotherWay(l).length > 0) && !l.excluded && !l.do_not_contact && !l.is_test && !l.skip_reason && browserWaiting(l.site_check)).length;
               const running = campaign.job?.kind === "browsercheck" && campaign.job.status === "running";
               if (needing === 0 && !running) return null;
               return (
@@ -1304,6 +1307,11 @@ export default function CampaignDetail() {
             <div className="mb-3">
               <SearchBox value={leadQuery} onSearch={setLeadQuery} placeholder="Search name, owner, email, phone, city or website" aria-label="Search leads" />
               <FilterNote shown={shownLeads.length} total={leads.length} active={!!leadQuery} noun="leads" onClear={() => setLeadQuery("")} />
+              {notOpened > 0 && (
+                <label className="mt-1 flex cursor-pointer items-center gap-2 text-label text-fg2">
+                  <input type="checkbox" className="accent-primary h-4 w-4" checked={onlyNotOpened} onChange={(e) => setOnlyNotOpened(e.target.checked)} />Couldn't open ({notOpened})
+                </label>
+              )}
             </div>
             <div className="space-y-1">
               {shownLeads.map((l) => (
@@ -1359,6 +1367,10 @@ export default function CampaignDetail() {
                       ))}
                       <GapBadge score={l.gap_score} reasons={l.gap_reasons} />
                       <FitLabels lead={l} />
+                      {(() => {
+                        const chip = draftChip(emails.filter((e) => e.lead_id === l.id));
+                        return chip && <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold ${chip.worst === "ready" ? "tag-neutral" : chip.worst === "check" ? "tag-warn" : "tag-bad"}`}>{chip.text}</span>;
+                      })()}
                     </div>
                     <div className="flex items-center gap-3 text-label text-muted font-mono mt-0.5 flex-wrap">
                       {l.email && <span className="text-fg2">{l.email}</span>}
@@ -1368,6 +1380,12 @@ export default function CampaignDetail() {
                       {l.owner_name && <span className="text-fg2">· Owner: {l.owner_name} {l.owner_confidence === "low" && <Unconfirmed />}</span>}
                       {fitFlagView(l) && !l.not_fit_kept && <span className="tag-warn inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold" title={fitFlagView(l)!.lines.join(" · ")}>Check first</span>}
                     </div>
+                    {browserFailText(l.site_check) && (
+                      <div className="text-label text-fg2 mt-0.5" onClick={(e) => e.stopPropagation()}>
+                        {browserFailText(l.site_check)}
+                        <button type="button" onClick={() => void startBrowserCheck(l.id)} className="ml-2 text-primary hover:underline">Try again</button>
+                      </div>
+                    )}
                     {(l.gap_reasons?.length ?? 0) > 0 && (
                       <div className="text-label text-muted mt-0.5">{l.gap_reasons!.join(" · ")}</div>
                     )}
@@ -1716,6 +1734,7 @@ export default function CampaignDetail() {
       {leadDetail && (
         <LeadDetailModal
           lead={leadDetail}
+          hasDrafts={emails.some((e) => e.lead_id === leadDetail.id && e.status === "drafted")}
           emailedOn={emailedAt.get(leadDetail.id) ?? leadDetail.contacted_at ?? null}
           socialBusy={campaign?.job?.kind === "social" && campaign.job.status === "running"}
           socialJobSeq={campaign?.job?.kind === "social" ? `${campaign.job.status}-${campaign.job.progress_at ?? ""}` : ""}
@@ -2150,7 +2169,7 @@ function GenerateEmailsModal({
             </div>
           )}
           {(() => {
-            const needing = leadsWithEmail.filter((l) => l.site_check?.needs_browser && l.site_check?.via !== "browser").length;
+            const needing = leadsWithEmail.filter((l) => browserWaiting(l.site_check)).length;
             if (needing === 0) return null;
             return (
               <div className="text-label text-amber-300 pt-1">
@@ -2186,7 +2205,7 @@ function GenerateEmailsModal({
           )}
         </div>
 
-        <FormField label="Your name" hint="Signed at the bottom of the email.">
+        <FormField label="Your name" hint="Used as your name in the email.">
           <TextInput value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder="e.g. Mani" autoFocus />
         </FormField>
         <FormField label="Your company" hint="Optional — mentioned as credibility anchor.">
@@ -2236,7 +2255,7 @@ function GenerateEmailsModal({
   );
 }
 
-function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onWritten, onClose, onChanged }: { lead: Lead; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onWritten: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
+function LeadDetailModal({ lead, hasDrafts, emailedOn, socialBusy, socialJobSeq, onWriteSocial, writeEmailBlock, onWriteEmail, onSocialChanged, onWritten, onClose, onChanged }: { lead: Lead; hasDrafts: boolean; emailedOn: string | null; socialBusy: boolean; socialJobSeq: string; onWriteSocial: (regenerate: boolean) => void; writeEmailBlock: string | null; onWriteEmail: () => void; onSocialChanged: () => void; onWritten: () => void; onClose: () => void; onChanged: (patch: Record<string, unknown>) => void }) {
   // The backup writer: Gemini writes the 4 emails as a runner job (they land as "Check this", never Ready).
   const emailJob = useJob(onWritten);
   return (
@@ -2269,13 +2288,20 @@ function LeadDetailModal({ lead, emailedOn, socialBusy, socialJobSeq, onWriteSoc
           {writeEmailBlock && <span className="text-label text-muted">{writeEmailBlock}</span>}
           <button
             onClick={() => void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" })}
-            disabled={!!writeEmailBlock || emailJob.running || !lead.campaign_id}
+            disabled={!!writeEmailBlock || hasDrafts || emailJob.running || !lead.campaign_id}
             data-testid="write-gemini"
-            title={writeEmailBlock ?? "Gemini writes the four emails for this lead. They need your check before they can be sent."}
+            title={writeEmailBlock ?? (hasDrafts ? "This lead already has drafts" : "Gemini writes the four emails for this lead. They need your check before they can be sent.")}
             className="h-9 px-3 rounded-lg bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Write with Gemini
           </button>
+          {hasDrafts && !writeEmailBlock && (
+            <span className="text-label text-muted">
+              This lead already has drafts.
+              <button type="button" disabled={emailJob.running || !lead.campaign_id} className="ml-2 text-primary hover:underline disabled:opacity-50"
+                onClick={() => { if (confirm("Replace this lead's unsent drafts with new ones from Gemini?")) void emailJob.start("write_email", { campaign_id: lead.campaign_id, lead_id: lead.id, framework: "four-step" }); }}>Rewrite</button>
+            </span>
+          )}
           {emailJob.text && (
             <span className="text-label text-muted" role="status">
               {emailJob.text}{emailJob.paused && <button type="button" onClick={() => void emailJob.resume()} className="ml-2 text-primary hover:underline">Resume</button>}

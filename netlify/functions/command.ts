@@ -2041,8 +2041,9 @@ function browserEligible(lead: Record<string, unknown>, ctx: BrowserCtx, forced:
   // Leads with an email come first (see planBrowserCheck); then leads we can only reach another way.
   if (!(email && !isJunkEmail(email)) && !hasOtherChannel(lead)) return false;
   if (leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], ctx)) return false;
-  const sc = (lead.site_check ?? {}) as { needs_browser?: boolean; via?: string };
-  return sc.needs_browser === true && sc.via !== "browser";
+  // A site the browser could not open is not paid for again (item 27): "Try again" forces that one lead.
+  const sc = (lead.site_check ?? {}) as { needs_browser?: boolean; via?: string; browser_attempted_at?: string };
+  return sc.needs_browser === true && sc.via !== "browser" && !sc.browser_attempted_at;
 }
 
 async function planBrowserCheck(campaign_id: string, leadId?: string): Promise<{ lead_ids: string[]; names: string[]; leads: number; pages: number; est_usd: number; cap: number; used: number; remaining: number }> {

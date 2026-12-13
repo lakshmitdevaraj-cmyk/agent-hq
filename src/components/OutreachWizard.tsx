@@ -206,7 +206,7 @@ export default function OutreachWizard({ open, onClose, onCreated }: Props) {
           <div className="rounded-xl border border-line bg-inset p-4 flex items-center gap-3">
             <Target size={14} className="text-accent" />
             <span className="text-xs text-fg2">
-              Up to <span className="text-fg font-bold">{preview.maxResults}</span> leads · Apify Google Maps scraper runs in Phase 3
+              Up to <span className="text-fg font-bold">{preview.maxResults}</span> leads from Google Maps
             </span>
           </div>
 

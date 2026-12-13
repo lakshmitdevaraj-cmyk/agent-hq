@@ -33,6 +33,8 @@ const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
 export const SOCIAL = ["all", "sent", "page_not_messaged", "none"] as const;
+/** A website with no saved website check, or one whose last check failed (item 39). */
+const SITE_UNCHECKED = "nullif(btrim(l.website), '') is not null and (l.site_check->>'checked_at' is null or l.site_check->>'error' is not null)";
 export const FACEBOOK = ["any", "unchecked", "real", "gone", "not_fit"] as const;
 export const HAS = ["linkedin", "facebook", "instagram", "whatsapp", "contact_form", "email", "phone"] as const;
 const SORTS = ["gap", "name", "newest", "campaign"] as const;
@@ -78,7 +80,7 @@ export const clearTrackerCache = () => { autoCache = null; };
 
 export type Filters = {
   q: string; status: (typeof STATUSES)[number]; social: (typeof SOCIAL)[number]; campaign: string | null; has: string[]; niche: string | null;
-  highGap: boolean; lastDays: number | null; fbChecked: boolean; facebook: (typeof FACEBOOK)[number]; leadGen: boolean; showTest: boolean;
+  highGap: boolean; lastDays: number | null; fbChecked: boolean; facebook: (typeof FACEBOOK)[number]; leadGen: boolean; showTest: boolean; siteUnchecked: boolean;
   sort: (typeof SORTS)[number]; dir: "asc" | "desc"; limit: number; offset: number; mode: "page" | "ids" | "all"; facets: boolean;
 };
 
@@ -112,7 +114,7 @@ export function checkedFilters(p: Row): Filters {
   if (!(Number.isInteger(offset) && (offset as number) >= 0 && (offset as number) <= 1_000_000)) fail(400, "offset must be a whole number, 0 or more");
   const mode = bool(p.all, "all") ? "all" : bool(p.ids, "ids") ? "ids" : "page";
   return {
-    q: qRaw, status, social, campaign: campaign as string | null, has, niche: niche as string | null, highGap: bool(p.high_gap, "high_gap"), lastDays,
+    q: qRaw, status, social, campaign: campaign as string | null, has, niche: niche as string | null, highGap: bool(p.high_gap, "high_gap"), siteUnchecked: bool(p.site_unchecked, "site_unchecked"), lastDays,
     fbChecked: bool(p.fb_checked, "fb_checked"), facebook, leadGen: bool(p.lead_gen, "lead_gen"), showTest: bool(p.show_test, "show_test"),
     sort, dir, limit: limit as number, offset: offset as number, mode, facets: bool(p.facets, "facets"),
   };
@@ -128,6 +130,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
   if (f.q) where.push(`l.search ilike ${p(likePattern(f.q.toLowerCase()))}`);
   if (f.niche) where.push(`l.category = ${p(f.niche)}`);
   if (f.highGap) where.push("l.gap_score >= 60");
+  if (f.siteUnchecked) where.push(SITE_UNCHECKED);
   if (f.fbChecked) where.push("l.data->>'fb_checked' is not null");
   // Facebook, as a choice: a saved page check by its result, or "has a page, not checked yet" (a Facebook link and no check saved).
   if (f.facebook === "unchecked") where.push("l.data->>'fb_checked' is null and exists (select 1 from lead_social_links fl where fl.lead_id = l.id and fl.kind = 'facebook')");
@@ -182,7 +185,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
           when b.kinds && array['facebook', 'instagram', 'linkedin_company', 'linkedin_person'] then 'page_not_messaged'
           else 'none' end as social_state
       from (
-        select l.id, l.campaign_id, l.name, l.owner_name, l.email, l.phone, l.website, l.gap_score, l.created_at, l.category, l.is_test,
+        select l.id, l.campaign_id, l.name, l.owner_name, l.email, l.phone, l.website, l.gap_score, l.created_at, l.category, l.is_test, (${SITE_UNCHECKED}) as site_unchecked,
           l.stop_state, l.do_not_contact, l.data->>'reply_status' as rs, l.data->>'check_back_on' as check_back_on,
           (l.excluded or l.id = any(${hidden})) as not_fit,
           l.site_check->>'whatsapp_url' as whatsapp_url, l.site_check->>'contact_form_url' as contact_form_url,
@@ -206,7 +209,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
       ${f.mode === "ids"
         ? `(select coalesce(json_agg(x.id), '[]') from (select s.id from f s order by ${order} ${page}) x) as ids, '[]'::json as rows`
         : `'[]'::json as ids, (select coalesce(json_agg(x), '[]') from (
-             select s.id, s.campaign_id, s.campaign_name, s.name, s.owner_name, s.email, s.phone, s.website, s.gap_score, s.created_at, s.is_test,
+             select s.id, s.campaign_id, s.campaign_name, s.name, s.owner_name, s.email, s.phone, s.website, s.gap_score, s.created_at, s.is_test, s.site_unchecked,
                     s.status_key, s.email_step, s.social_state, s.sent_channels, s.rs, s.check_back_on, s.whatsapp_url, s.contact_form_url,
                     greatest(s.email_last_at, s.social_last_at) as last_contact_at,
                     (select coalesce(json_object_agg(k.kind, k.url), '{}'::json) from lead_social_links k where k.lead_id = s.id) as social_links
@@ -235,7 +238,7 @@ function trackerRow(r: Row): Row {
   return {
     id: r.id, campaign_id: r.campaign_id ?? null, campaign_name: r.campaign_name ?? null, name: r.name ?? null, owner_name: r.owner_name ?? null,
     email, phone: (r.phone as string | null) || null, website: all.website, gap_score: r.gap_score === null || r.gap_score === undefined ? null : Number(r.gap_score),
-    is_test: r.is_test === true, created_at: iso(r.created_at),
+    site_unchecked: r.site_unchecked === true, is_test: r.is_test === true, created_at: iso(r.created_at),
     status, status_label: statusLabel(status), email_step: (r.email_step as number | null) ?? null,
     social_state: r.social_state, social_label: socialLabel(String(r.social_state), channels), social_channels: channels,
     links: Object.fromEntries(Object.entries(all).filter(([, v]) => v)),

@@ -40,6 +40,8 @@ export type LeadInfo = {
     via?: "raw" | "browser";
     needs_browser?: boolean;
     needs_browser_reason?: string | null;
+    browser_attempted_at?: string | null;
+    browser_error?: string | null;
     hours_usable?: boolean;
     advertises_emergency?: boolean;
     hours_evidence?: string | null;

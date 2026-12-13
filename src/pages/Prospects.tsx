@@ -13,8 +13,7 @@ import { checkBackText } from "@/lib/ui";
 import {
   FACEBOOK_OPTIONS, HAS_OPTIONS, LAST_CONTACT_OPTIONS, PAGE_SIZES, SOCIAL_OPTIONS, STATUS_OPTIONS, DEFAULT_FILTERS,
   csvName, loadFilters, moreCount, pageCount, pageWindow, rangeText, saveFilters, statusTone, toRequest, trackerCsv, withFilter,
-  type HasValue, type SortValue, type TrackerFilters, type TrackerPage, type TrackerRow,
-} from "@/lib/tracker";
+  type HasValue, type SortValue, type TrackerFilters, type TrackerPage, type TrackerRow, gapText } from "@/lib/tracker";
 
 const TONE = { ok: "ready", warn: "attention", bad: "blocked", info: "info", muted: "neutral" } as const;
 const LINK_LABEL: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", whatsapp: "WhatsApp", contact_form: "Contact form", website: "Website" };
@@ -108,7 +107,7 @@ export default function Prospects() {
     ) },
     { key: "social", width: 150, header: "Social", render: (r) => (r.social_state === "sent" ? <StatusChip status="info">{r.social_label}</StatusChip> : <span className="text-fg2">{r.social_label}</span>) },
     { key: "links", width: 110, header: "Links", render: (r) => <div className="flex flex-wrap gap-1.5"><EmailIcon email={r.email} bounced={r.status === "bounced" || !!r.bounce} size={13} /><LinkIcons items={linkItems(r)} size={13} /></div> },
-    { key: "gap", width: 64, align: "right", header: sortHead("gap", "Gap"), render: (r) => <span className="tabular-nums text-fg">{r.gap_score ?? ""}</span> },
+    { key: "gap", width: 64, align: "right", header: sortHead("gap", "Gap"), render: (r) => <span className={r.site_unchecked ? "text-label font-mono text-muted" : "tabular-nums text-fg"}>{gapText(r)}</span> },
   ];
 
   const filtered = moreCount(filters);
@@ -148,7 +147,7 @@ export default function Prospects() {
             <Select label="Last contact" value={filters.last_contact_days ? String(filters.last_contact_days) : ""} onChange={(e) => change({ last_contact_days: e.target.value ? Number(e.target.value) : null })} options={[{ value: "", label: "Any" }, ...LAST_CONTACT_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))]} />
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {([["high_gap", "High gap (60+)"], ["lead_gen", "Possible lead-gen (check)"], ["show_test", "Include test leads"]] as const).map(([k, label]) => (
+            {([["high_gap", "High gap (60+)"], ["lead_gen", "Possible lead-gen (check)"], ["site_unchecked", "Website not checked"], ["show_test", "Include test leads"]] as const).map(([k, label]) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 text-sm text-fg2"><input type="checkbox" className={checkbox} checked={filters[k]} onChange={(e) => change({ [k]: e.target.checked })} />{label}</label>
             ))}
             <Button variant="quiet" className="ml-auto" onClick={clearFilters}>Clear filters</Button>
