@@ -239,6 +239,8 @@ describe("F42: the runner job browser_check", () => {
       await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID } });
       const a2 = fakeApify([]); await runJob(tx, [], a2);
       assert.equal(a2.calls.start, 0, "not sent to the browser again");
+      // All of this runs in one transaction, so one clock: age the first run's record, as it would be in real use.
+      await tx`update lead_screenshots set saved_at = now() - interval '1 hour' where lead_id = 'p4b-dead'`;
       await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID, lead_id: "p4b-dead" } });
       const a3 = fakeApify([]); await runJob(tx, [], a3);
       assert.equal(a3.calls.start, 1, "Try again still works");
