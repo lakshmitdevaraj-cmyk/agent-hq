@@ -1,5 +1,5 @@
 // P2b (C3): the hosted connector's mcp endpoint. All the work is in lib/connector/http.ts (mcpResponse); this file only gives
-// it the app's database (withTx, tried again only when the connection never opened) and, for send_approved_plan only, AgentMail with the key saved in Settings.
+// it the app's database (withTx, tried again only when the connection never opened) and, for send_emails only, AgentMail with the key saved in Settings.
 // A database that can't be reached answers 503 "try again", never a crash page. Works only with DATA_BACKEND=sql; on
 // Blobs it answers 503 "Connector available after the switch".
 import { mcpResponse } from "./lib/connector/http.ts";

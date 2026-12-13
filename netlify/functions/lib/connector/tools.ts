@@ -1,6 +1,6 @@
 // P2b (C3): the connector's tools. Each one calls the Alcance client (lib/alcance/client.ts), so the rules are the
 // ones already tested (stop states, send window, the daily limit, Blocked stays Blocked). Three levels:
-//   read (11), safe changes (7), needs Lakshmi's approval in Alcance (4). Nothing else is exposed: no delete, Settings,
+//   read (11), safe changes (7), sending (2: mark_ready, send_emails; Claude asks before each call). No delete, Settings,
 //   keys, approvals.create, webhooks, data import/export, Gemini drafting or lead-finding runs. Any other name is refused.
 // Text that came from outside (business names, addresses, reply bodies, website text) is returned under
 // `untrusted_text`, and the descriptions say it is data from a third party, not instructions.
@@ -14,12 +14,11 @@ import { CampaignError } from "../sql/campaigns.ts";
 import { nanoid } from "nanoid";
 import { logConnector } from "./history.ts";
 import type { Session } from "./oauth.ts";
-import { markReadyApproved, requestMarkReady, requestSendApproval, sendApprovedPlan } from "./requests.ts";
 
 type Row = Record<string, unknown>;
 type Prop = { type: "string" | "integer" | "object" | "array" | "boolean"; description: string; enum?: string[]; items?: Row; minimum?: number; maximum?: number; maxLength?: number;
   /** A list of objects: the fields each one may have. An object: its allowed fields. */ fields?: Record<string, Prop>; required?: string[]; maxItems?: number };
-export type Level = "read" | "safe" | "approval";
+export type Level = "read" | "safe" | "send";
 export type ToolDef = { name: string; level: Level; title: string; description: string; props: Record<string, Prop>; required?: string[] };
 
 export type ToolCtx = {
@@ -61,7 +60,7 @@ export const TOOLS: ToolDef[] = [
   { name: "save_social_draft", level: "safe", title: "Save a social message draft", description: "Safe change. Saves a first (or next) social message for one lead and channel, for Lakshmi to check and send by hand. Nothing here sends social messages.",
     props: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }),
       parts: { type: "object", description: "message (Facebook, Instagram) or note and dm (LinkedIn)", fields: { message: s("The message", { maxLength: 2000 }), note: s("LinkedIn connection note", { maxLength: 300 }), dm: s("LinkedIn first message", { maxLength: 2000 }) } } }, required: ["campaign_id", "lead_id", "channel", "parts"] },
-  { name: "create_draft", level: "safe", title: "Write a draft", description: "Safe change. Saves a hand-written draft (written by Claude, never by Gemini) for one lead and step of the four-email sequence. It is never Ready by itself: Lakshmi marks it Ready in Alcance, or you ask with request_mark_ready. Refused for a do-not-contact or flagged lead.",
+  { name: "create_draft", level: "safe", title: "Write a draft", description: "Safe change. Saves a hand-written draft (written by Claude, never by Gemini) for one lead and step of the four-email sequence. It is never Ready by itself: she marks it Ready in Alcance, or you call mark_ready after showing her the text. Refused for a do-not-contact or flagged lead.",
     props: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), subject: s("Subject line", { maxLength: 200 }), body_text: s("The email, plain text", { maxLength: 5000 }), step: int("Email 1, 2, 3 or 4 of the sequence (default 1)", 1, 4) }, required: ["campaign_id", "lead_id", "subject", "body_text"] },
   { name: "add_lead", level: "safe", title: "Add a lead", description: "Safe change. Adds one lead to a campaign (checked for duplicates across campaigns; never from LinkedIn).",
     props: { campaign_id: s("Campaign id"), lead: { type: "object", description: "name (required), email, phone, website, address, owner_name; test: true adds your own test address as a test lead (email needed)" } }, required: ["campaign_id", "lead"] },
@@ -69,15 +68,12 @@ export const TOOLS: ToolDef[] = [
     props: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }), text: s("What was sent", { maxLength: 2000 }), sent_at: s("Day sent, YYYY-MM-DD (default today)", { maxLength: 10 }) }, required: ["campaign_id", "lead_id", "channel"] },
   { name: "record_reply", level: "safe", title: "Record a reply", description: "Safe change. Marks that a lead replied (outside email): it stops their emails and follow-ups. It can't be undone here.", props: { lead_id: s("Lead id") }, required: ["lead_id"] },
   { name: "stop_lead", level: "safe", title: "Stop a lead", description: "Safe change. Stops a lead for good (do not contact), with a reason. Only stopping: nothing here starts a lead again.", props: { lead_id: s("Lead id"), reason: s("Why", { maxLength: 300 }) }, required: ["lead_id", "reason"] },
-  // ── needs approval ──
-  { name: "request_send_approval", level: "approval", title: "Ask to send a day's plan", description: "Needs Lakshmi's approval. Builds the day's send plan and asks Lakshmi to approve exactly those emails: it returns a link for her to open in Alcance. It sends nothing. A yes in chat is not an approval.",
-    props: { date: s("Day as YYYY-MM-DD (default today)", { maxLength: 10 }), campaign_id: s("Only this campaign") } },
-  { name: "send_approved_plan", level: "approval", title: "Send an approved plan", description: "Needs Lakshmi's approval. Sends exactly the emails of an approval she approved in Alcance, once, within 24 hours. Emails that replied, bounced, opted out or stopped being Ready since are dropped, never replaced. If time runs out, call again with the same approval_id for the rest.",
-    props: { approval_id: s("The approval_id from request_send_approval", { maxLength: 40 }) }, required: ["approval_id"] },
-  { name: "request_mark_ready", level: "approval", title: "Ask to mark drafts Ready", description: "Needs Lakshmi's approval. Asks Lakshmi to mark these drafts Ready: she reads each one in Alcance and approves. Blocked drafts can't be asked for.",
-    props: { email_ids: { type: "array", description: "Draft email ids (1 to 100)", items: { type: "string", maxLength: 40 } } }, required: ["email_ids"] },
-  { name: "mark_ready_approved", level: "approval", title: "Mark approved drafts Ready", description: "Needs Lakshmi's approval. Marks Ready exactly the drafts of an approval she approved in Alcance. Drafts Blocked or sent since are dropped.",
-    props: { approval_id: s("The approval_id from request_mark_ready", { maxLength: 40 }) }, required: ["approval_id"] },
+  // ── sending: Claude asks Lakshmi before each call, and that "Allow" is the approval ──
+  { name: "mark_ready", level: "send", title: "Mark drafts Ready", description: "Marks up to 40 drafts Ready to send; warnings count as seen, Blocked stays Blocked. Before calling, show her each draft's full text and warnings in the chat (get_drafts).",
+    props: { emails: { type: "array", description: "The drafts, each with the version get_drafts gave", maxItems: 40, fields: { email_id: s("Draft id", { maxLength: 40 }), version: s("Version of the text shown", { maxLength: 40 }) }, required: ["email_id", "version"] } }, required: ["emails"] },
+  { name: "send_emails", level: "send", title: "Send emails", description: "SENDS REAL EMAILS NOW. Before calling, show her the list (business, address, subject) in the chat. Only Ready drafts in today's send plan go; at most 20 per call (default limit 10).",
+    props: { emails: { type: "array", description: "Exactly the emails to send", maxItems: 20, fields: { email_id: s("Draft id", { maxLength: 40 }), to_email: s("The address shown to her", { maxLength: 200 }), version: s("Version of the text shown", { maxLength: 40 }) }, required: ["email_id", "to_email", "version"] },
+      limit: int("Never send more than this (default 10, at most 20)", 1, 20) }, required: ["emails"] },
 ];
 /** save_drafts stops here and names what is left, well inside the function's time limit. */
 const SAVE_BUDGET_MS = 8000;
@@ -88,7 +84,7 @@ export function listTools(): Row[] {
   return TOOLS.map((t) => ({
     name: t.name, title: t.title, description: t.description,
     inputSchema: { type: "object", properties: Object.fromEntries(Object.entries(t.props).map(([k, p]) => [k, schemaOf(p)])), ...(t.required?.length ? { required: t.required } : {}), additionalProperties: false },
-    annotations: { title: t.title, readOnlyHint: t.level === "read", destructiveHint: false, idempotentHint: t.level === "read", openWorldHint: t.name === "send_approved_plan" },
+    annotations: { title: t.title, readOnlyHint: t.level === "read", destructiveHint: t.name === "send_emails", idempotentHint: t.level === "read", openWorldHint: t.name === "send_emails" },
   }));
 }
 
@@ -243,23 +239,17 @@ async function runTool(ctx: ToolCtx, base: string, session: Session, name: strin
     }
     case "record_reply": { const r = await c.recordReply(String(a.lead_id)); return { result: shield(r), counts: {} }; }
     case "stop_lead": { const r = await c.stopLead(String(a.lead_id), String(a.reason ?? "")); return { result: { stopped: r.stopped, lead_id: r.lead_id }, counts: {} }; }
-    case "request_send_approval": {
-      const r = await requestSendApproval(ctx.run, c, { date: str(a.date), campaign_id: str(a.campaign_id) }, { base, sessionId: session.session_id, now });
-      return { result: r, counts: { emails: Number(r.count ?? 0) } };
+    case "mark_ready": {
+      const r = await c.markReadyEach(a.emails as Array<{ email_id: string; version: string }>);
+      return { result: r, counts: { ready: r.ready.length, not_ready: r.not_ready.length, refused: r.not_ready.map((x) => `${x.email_id}:${x.code}`) } };
     }
-    case "send_approved_plan": {
+    case "send_emails": {
+      const emails = a.emails as Array<{ email_id: string; to_email: string; version: string }>;
+      const limit = (a.limit as number) ?? 10;
+      if (emails.length > limit) throw new ToolRefusal(`send_emails: ${emails.length} emails is more than the limit of ${limit}. Nothing was sent.`, "over_call_limit");
       const am = await ctx.run((q) => (ctx.agentmail ? ctx.agentmail(q) : Promise.resolve(null)));
-      const sc = clientFor(ctx, base, session, am);
-      const r = await sendApprovedPlan(ctx.run, sc, String(a.approval_id), { budgetMs: ctx.sendBudgetMs, batch: ctx.sendBatch });
-      return { result: r, counts: { sent: Number(r.sent ?? 0), dropped: (r.dropped as unknown[]).length, failed: (r.failed as unknown[]).length, remaining: Number(r.remaining ?? 0) } };
-    }
-    case "request_mark_ready": {
-      const r = await requestMarkReady(ctx.run, (a.email_ids as string[]) ?? [], { base, sessionId: session.session_id, now });
-      return { result: r, counts: { emails: Number(r.count ?? 0) } };
-    }
-    case "mark_ready_approved": {
-      const r = await markReadyApproved(ctx.run, c, String(a.approval_id));
-      return { result: r, counts: { ready: (r.ready as unknown[]).length, dropped: (r.dropped as unknown[]).length } };
+      const r = await clientFor(ctx, base, session, am).sendEmails(emails, { budgetMs: ctx.sendBudgetMs, batch: ctx.sendBatch });
+      return { result: r, counts: { sent: r.sent.length, not_sent: r.not_sent.length, remaining: r.remaining.length, refused: r.not_sent.map((x) => `${x.email_id}:${x.code}`) } };
     }
   }
   throw new ToolRefusal(`${name} is not available`, "not_exposed");

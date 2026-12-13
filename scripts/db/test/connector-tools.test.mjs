@@ -29,11 +29,11 @@ const withConn = (fn, opts = {}) => n.callWrite(async (t) => {
 
 export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
 export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft"];
-export const APPROVAL_TOOLS = ["request_send_approval", "send_approved_plan", "request_mark_ready", "mark_ready_approved"];
+export const SEND_TOOLS = ["mark_ready", "send_emails"];
 const NEVER = ["approval.create", "approve", "approve_request", "approve_send", "config.set", "config.status", "agent.register", "agent.list", "auth.rotate",
   "outreach.settings.set", "settings", "webhook.create", "webhook.set_secret", "data.export", "data.import", "outreach.campaign.delete", "outreach.leads.delete",
-  "delete_lead", "delete_campaign", "outreach.emails.generate_one", "generate_draft", "outreach.campaign.run", "run_apify", "outreach.emails.send", "send",
-  "mark_ready", "connector.sessions.list", "connector.sessions.revoke", "record_reply_undo", "unstop_lead", "__proto__", "constructor", "toString"];
+  "delete_lead", "delete_campaign", "outreach.emails.generate_one", "generate_draft", "outreach.campaign.run", "run_apify", "outreach.emails.send", "send", "request_send_approval", "send_approved_plan",
+  "connector.sessions.list", "connector.sessions.revoke", "record_reply_undo", "unstop_lead", "__proto__", "constructor", "toString"];
 const timings = [];
 
 describe("/mcp", () => {
@@ -45,11 +45,11 @@ describe("/mcp", () => {
     assert.equal(init.json.result.serverInfo.name, "alcance");
   }));
 
-  test("tools/list shows exactly the 22 tools, each described with its level", () => withConn(async (t, ctx, token) => {
+  test("tools/list shows exactly the 20 tools, each described with its level", () => withConn(async (t, ctx, token) => {
     const r = await rpc(mod, ctx, token, "tools/list");
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const names = r.json.result.tools.map((x) => x.name).sort();
-    assert.deepEqual(names, [...READ_TOOLS, ...SAFE_TOOLS, ...APPROVAL_TOOLS].sort());
+    assert.deepEqual(names, [...READ_TOOLS, ...SAFE_TOOLS, ...SEND_TOOLS].sort());
     for (const x of r.json.result.tools) {
       assert.ok(x.description && x.inputSchema?.type === "object", x.name);
       assert.equal(x.inputSchema.additionalProperties, false, `${x.name}: no extra arguments`);
@@ -144,10 +144,9 @@ describe("read tools", () => {
     // Even a model that obeyed it has no tool that approves: the tool list has none, and calling one by name is refused.
     const approveTry = await tool(mod, ctx, token, "approval.create", { kind: "send_plan", email_ids: ["p2b-a-e1", "p2b-b-e1"] });
     assert.ok(approveTry.isError || approveTry.error);
-    const req = await tool(mod, ctx, token, "request_send_approval", { date: DAY, campaign_id: CID });
-    const send1 = await tool(mod, ctx, token, "send_approved_plan", { approval_id: req.data.approval_id });
-    assert.ok(send1.isError, "pending is not approved");
-    assert.equal((await t`select status from approvals where id = ${req.data.approval_id}`)[0].status, "pending");
+    // Sending needs the exact address and version of each draft, which text in a reply does not give; a guess is refused.
+    const guess = await tool(mod, ctx, token, "send_emails", { emails: [{ email_id: "p2b-a-e1", to_email: "owner@p2b-a.test", version: "guessed" }] });
+    assert.deepEqual(guess.data.sent, []);
     assert.equal((await t`select count(*)::int as c from emails where campaign_id = ${CID} and status <> 'drafted'`)[0].c, 0, "nothing sent");
   }));
 });
