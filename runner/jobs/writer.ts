@@ -189,9 +189,9 @@ async function generateCampaign(ctx: Parameters<Handler>[0], o: WriterOpts, camp
     const deps = { aiAvailable: async () => true, writeDraft: (input: Parameters<typeof writeEmail>[0]) => writeEmail(input, { gemini: counted, rules, inputs }) };
     // Leads this job wrote for but could not review yet (it was paused or stopped), then leads that still lack an email.
     const from = since(ctx.job);
-    const unreviewed = async (leadId: string | null) => (from ? await q`select * from emails where campaign_id = ${campaignId} and status = 'drafted' and not is_duplicate and framework = 'four-step' and written_by = 'gemini'
-        and created_at >= ${from} and (reviewed_by is null or reviewed_by = 'code checks') and (${leadId}::text is null or lead_id = ${leadId}) order by lead_id, step` : []);
-    const waiting = (await unreviewed(null)).map((e) => e.lead_id as string);
+    const unreviewed = async () => (from ? await q`select * from emails where campaign_id = ${campaignId} and status = 'drafted' and not is_duplicate and framework = 'four-step' and written_by = 'gemini'
+        and created_at >= ${from} and (reviewed_by is null or reviewed_by = 'code checks') order by lead_id, step` : []);
+    const waiting = (await unreviewed()).map((e) => e.lead_id as string);
     const plan = await planDraftPairs(q, campaignId, "four-step");
     const toWrite = new Map(plan.pairs.map((p) => [p.lead.id, p.lead]));
     const leads = [...new Set([...waiting, ...toWrite.keys()])];
@@ -224,7 +224,7 @@ async function generateCampaign(ctx: Parameters<Handler>[0], o: WriterOpts, camp
         }
       }
       // Whatever this job wrote for the lead and no AI has seen: reviewed now, so clean drafts become Ready.
-      const rows = from ? await unreviewed(leadId) : await q`select * from emails where campaign_id = ${campaignId} and lead_id = ${leadId} and status = 'drafted' and not is_duplicate and framework = 'four-step' and written_by = 'gemini' and reviewed_by = 'code checks' order by step`;
+      const rows = await q`select * from emails where campaign_id = ${campaignId} and lead_id = ${leadId} and status = 'drafted' and not is_duplicate and framework = 'four-step' and written_by = 'gemini' and (reviewed_by is null or reviewed_by = 'code checks') order by step`;
       if (rows.length) await reviewInJob(q, campaignId, rows.map(emailRecord), o, settings, stats);
       done++;
       await report();

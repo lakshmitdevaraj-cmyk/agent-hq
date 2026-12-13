@@ -622,10 +622,12 @@ export async function draftStart(sql: Q, params: Row, deps: EmailDeps): Promise<
   const { campaign_id, framework } = params;
   if (typeof campaign_id !== "string" || !campaign_id) fail(400, "campaign_id required");
   if (!(await need(deps, "aiAvailable")())) fail(400, "Gemini key not configured");
-  if (!(await campaignOf(sql, campaign_id as string))) fail(404, "campaign not found");
+  const campaign = (await campaignOf(sql, campaign_id as string)) ?? fail(404, "campaign not found");
   await refuseIfJobRunning(sql, campaign_id as string);
   const plan = await planDraftPairs(sql, campaign_id as string, framework);
   if (plan.pairs.length === 0) fail(400, "Nothing to draft: every eligible lead already has a draft, or all were skipped.");
+  // The job holds ids only, so what was typed in the dialog is saved on the campaign, where the runner reads it.
+  await rememberDefaults(sql, campaign_id as string, campaign, { sender_name: params.sender_name, sender_company: params.sender_company, sender_offer: params.sender_offer, framework: plan.fw, total: plan.totalSteps });
   const started_at = await startJob(sql, campaign_id as string, "generate", { total: plan.pairs.length, made: 0, ...(plan.fw === "four-step" ? { unit: "leads", emails_per_lead: 4 } : {}) });
   return { total: plan.pairs.length, started_at };
 }

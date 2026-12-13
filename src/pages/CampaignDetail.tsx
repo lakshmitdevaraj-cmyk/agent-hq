@@ -41,10 +41,10 @@ import GlassCard from "@/components/GlassCard";
 import Modal, { FormField, PrimaryButton, TextInput, TextArea } from "@/components/Modal";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { sendTodayText } from "@/lib/sendToday";
-import { call, callBackground, resumeJob } from "@/lib/api";
+import { call, resumeJob } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { useJob } from "@/lib/useJob";
-import { queueJob } from "@/lib/runnerJobs";
+import { queueJob, startAiJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
 import { timeAgo } from "@/lib/utils";
@@ -532,7 +532,7 @@ export default function CampaignDetail() {
     setErr(null);
     try {
       await call("outreach.emails.review.start", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) });
-      await callBackground("review", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) });
+      await startAiJob(call, "review_drafts", { campaign_id: id, ...(emailIds ? { email_ids: emailIds } : {}) });
       await refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the review");
@@ -1950,11 +1950,6 @@ const FRAMEWORK_OPTIONS: Array<{ value: Framework; label: string; desc: string; 
     stepLabels: ["Observation + free offer", "New angle + another free thing", "Proof + yes/no offer", "Last email: right person"],
   },
   {
-    value: "one-off",
-    label: "One-off",
-    desc: "Single email per lead. Fast, no follow-ups.",
-  },
-  {
     value: "pas",
     hidden: true,
     label: "PAS · 3 emails",
@@ -2038,7 +2033,7 @@ function GenerateEmailsModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const totalSteps = framework === "one-off" ? 1 : framework === "four-step" ? 4 : 3;
+  const totalSteps = framework === "four-step" ? 4 : 3;
   const currentFramework = FRAMEWORK_OPTIONS.find((f) => f.value === framework)!;
 
   // Leads with an email are eligible. For sequences, we check per-(lead, step)
@@ -2070,20 +2065,16 @@ function GenerateEmailsModal({
     setLocalErr(null);
     setErr(null);
     try {
-      // The server validates, records the job and returns at once; the slow work then runs in the
-      // background function (no browser tab needs to stay open, no gateway timeout). Progress
-      // ("3 of 6 drafts") is read from the campaign job by the banner.
-      const jobParams = {
+      // The server validates, saves the sender details on the campaign and records the job; a runner then writes and reviews
+      // (no tab needs to stay open). Progress is read from the campaign job by the banner.
+      const started = await call<{ total: number; started_at: string }>("outreach.draft.start", {
         campaign_id: campaignId,
         sender_name: senderName,
         sender_company: senderCompany,
         sender_offer: senderOffer,
         framework,
-        // Fallback for leads the server's list cannot see yet (no bulky raw data).
-        leads: leads.map((l) => ({ ...l, raw: undefined, excluded: !!l.excluded })),
-      };
-      const started = await call<{ total: number; started_at: string }>("outreach.draft.start", jobParams);
-      await callBackground("draft", jobParams);
+      });
+      await startAiJob(call, "write_email", { campaign_id: campaignId });
       setProgress({ done: 0, total: started.total });
       onComplete();
       onClose();
@@ -2101,7 +2092,7 @@ function GenerateEmailsModal({
       open={open}
       onClose={onClose}
       title="Generate emails"
-      description="Gemini drafts personalised emails per lead. Alcance 4-step writes four emails per lead (day 0, 3, 8, 15) in one go; or keep it to a single first-touch."
+      description="Gemini drafts personalised emails per lead. Alcance 4-step writes four emails per lead (day 0, 3, 8, 15) in one go, then reviews them."
       maxWidth="max-w-2xl"
     >
       <form onSubmit={submit} className="space-y-4">

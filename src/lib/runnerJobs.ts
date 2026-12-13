@@ -8,6 +8,21 @@ export async function queueJob(call: Call, kind: string, payload: Record<string,
   return r.job;
 }
 
+/** Starts a campaign-wide AI job (Generate, Review). The same job left paused by the daily limit is resumed, not queued twice. */
+export async function startAiJob(call: Call, kind: string, payload: Record<string, unknown>): Promise<Job> {
+  const job = await queueJob(call, kind, payload);
+  if (job.status === "paused") await call("outreach.runner.resume", { id: job.id });
+  return job;
+}
+
+/** The runner job that continues a paused campaign job of the old kinds; null for what still runs elsewhere. */
+export function resumeAs(task: string, params: Record<string, unknown>): [string, Record<string, unknown>] | null {
+  const ids = Array.isArray(params.email_ids) ? { email_ids: params.email_ids } : {};
+  if (task === "draft") return ["write_email", { campaign_id: params.campaign_id }];
+  if (task === "review") return ["review_drafts", { campaign_id: params.campaign_id, ...ids }];
+  return null;
+}
+
 export const POLL_MS = 3000;
 export const MAX_POLLS = 200; // 10 minutes: past that the screen stops asking; the job carries on and the next page open shows its state
 

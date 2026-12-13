@@ -1,3 +1,4 @@
+import { resumeAs, startAiJob } from "@/lib/runnerJobs";
 const API_KEY_STORAGE = "agent_hq_api_key";
 
 export function getApiKey(): string | null {
@@ -180,7 +181,9 @@ export async function callBackground(task: "draft" | "preview" | "browsercheck" 
 /** Continue a job that paused on Gemini's daily limit. `force` = the "Resume now" button; otherwise only when the reset time has passed. */
 export async function resumeJob(campaignId: string, force = false): Promise<void> {
   const r = await call<{ task: "draft" | "review" | "social"; params: Record<string, unknown> }>("outreach.job.resume", { campaign_id: campaignId, force });
-  await callBackground(r.task, r.params);
+  const job = resumeAs(r.task, r.params);
+  if (job) await startAiJob((action, p) => call(action, p), job[0], job[1]);
+  else await callBackground(r.task, r.params);
 }
 
 /** Dashboard-open resume: paused jobs whose reset time has passed continue by themselves (no scheduled function, so no idle Netlify cost). */

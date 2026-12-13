@@ -89,7 +89,7 @@ describe("Generate emails as one job per campaign", () => {
     assert.equal(j.status, "paused");
     assert.ok(j.data.resume_at);
     assert.deepEqual(j.data.resume_params, { campaign_id: CID });
-    await tx`update runner_jobs set paused_until = now() - interval '1 minute'`;
+    await tx`update runner_jobs set paused_until = now() - interval '1 minute' where payload->>'campaign_id' = ${CID}`;
     const gemini = fake();
     assert.equal((await generate(tx, gemini)).status, "done");
     assert.equal((await rows(tx)).length, 8);
@@ -102,7 +102,7 @@ describe("Generate emails as one job per campaign", () => {
     await enq(tx, "write_email");
     const r = await generate(tx, fake(() => Object.assign(new Error("no"), { kind: "auth" })));
     assert.equal(r.status, "failed");
-    assert.equal((await tx`select error from runner_jobs`)[0].error, "gemini_key_refused");
+    assert.equal((await tx`select error from runner_jobs where payload->>'campaign_id' = ${CID}`)[0].error, "gemini_key_refused");
     assert.equal((await jobRow(tx, "generate")).status, "stopped");
   }));
 
