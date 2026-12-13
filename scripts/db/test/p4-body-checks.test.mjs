@@ -57,7 +57,9 @@ describe("the social writer prompt follows writing-rules v3, and a Gemini-shaped
     const p = sq.socialSeqSystemPrompt(readFileSync("docs/writing-rules.md", "utf8"));
     for (const t of [/NEVER state their rating/, /NEVER open with or use "I noticed"/, /the offer, word for word/, /A simple no is fine\./, /who handles new customer calls/, /refers back/]) assert.match(p, t);
     assert.doesNotMatch(p, /State their rating or review count only/);
-    assert.doesNotMatch(p, /my agency|never "my own website"/);
+    assert.doesNotMatch(p, /never "my own website"/);
+    // v3.4 names the old proof lines only to say they are retired.
+    for (const line of p.split("\n").filter((l) => /my agency/.test(l))) assert.match(line, /Old text to replace|retired/);
   });
   test("a Gemini-shaped answer that states a rating (and says I noticed) is flagged", () => {
     const bad = { ...GOOD, message: "Hi there, I noticed Made-up Plumbing has a 5.0 rating from 85 Google reviews. When the crew is out the phone goes to voicemail. Does that happen to you?" };

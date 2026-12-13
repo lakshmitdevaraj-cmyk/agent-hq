@@ -105,7 +105,8 @@ describe("the writers use Settings", () => {
     assert.ok(rules.includes("Would you like a number you can call to hear an AI receptionist answer for yourself?"));
     assert.ok(rules.includes(PROOF));
     assert.ok(rules.includes("Want a short recording of it answering a call for [Business]?"));
-    assert.ok(!rules.includes("my own website"));
+    // v3.4 quotes the old website line only as retired or as a lesson.
+    for (const line of rules.split("\n").filter((l) => l.includes("my own website"))) assert.match(line, /Old text to replace|retired|^- 9 Dec/);
   });
 });
 

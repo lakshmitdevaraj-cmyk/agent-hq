@@ -67,7 +67,7 @@ describe("D1: rules, Gemini client, checks", () => {
     assert.match(rules, /Writing rules for outreach/);
     const p = W.rules.systemPrompt(rules);
     assert.ok(p.includes("Would you like a number you can call to hear an AI receptionist answer for yourself?"), "email 2 offer comes from the file");
-    const changed = W.rules.systemPrompt(rules.replace("Would you like a number you can call", "Want a number to call"));
+    const changed = W.rules.systemPrompt(rules.replaceAll("Would you like a number you can call", "Want a number to call"));
     assert.ok(changed.includes("Want a number to call") && !changed.includes("Would you like a number you can call"));
     assert.match(W.rules.stepRow(rules, 3), /Would it help if I made a short recording/);
     assert.match(W.rules.stepRow(rules, 4), /No offer/);
