@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { compare, describe as describeDiff } from "../equiv/compare.mjs";
+import { savedFactKnown } from "../equiv/saved-fact.mjs";
 
 const EXPORT = join(homedir(), "agent-hq-backups", "p1-2026-11-26");
 const skip = !existsSync(join(EXPORT, "manifest.json")) && "P1 export folder not found";
@@ -121,17 +122,16 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
     for (const [i, [label, p]] of steps.entries()) {
       // Intended: after an edit the SQL path stamps the rules version its check just used; the old path keeps the older number
       // (and re-checks the draft again later). Hidden until RULES_VERSION 5, because the export and the code were both at 4.
-      // Intended (5b, SQL path only): an address on another domain than the website adds the F35 "Check this" reason, from that step on (the address stays).
-      const f35 = { path: /\.body\.data\.review_reasons(\.length|\[\d+\])$/, why: "5b F35: the new address is not on the website's domain (Check this)" };
       const stamp = { path: /\.body\.data\.rules_version$/, when: (d) => d.old === 4 && d.new >= 5, why: "SQL stamps the rules version an edit was checked with" };
-      same(`update ${label}`, await old.call("outreach.emails.update", { campaign_id, email_id, ...p }), n[i], { known: [...cs.emailKnown("\\$\\.body\\.data", { moved, merged }), stamp, ...(i >= steps.findIndex(([l]) => l === "address") ? [f35] : [])] });
+      const o = await old.call("outreach.emails.update", { campaign_id, email_id, ...p });
+      same(`update ${label}`, o, n[i], { known: [...cs.emailKnown("\\$\\.body\\.data", { moved, merged }), stamp, savedFactKnown("body.data", o.body?.data, n[i].body?.data)] });
     }
     same("update a sent email", await old.call("outreach.emails.update", { campaign_id: sent.campaign_id, email_id: sent.id, subject: "x" }), n[steps.length]);
     const oldRow = (await old.call("outreach.emails.list", { campaign_id, limit: 100000 })).body.data.find((e) => e.id === email_id);
     const newRow = n[steps.length + 1].body.data.find((e) => e.id === email_id);
     // RULES_VERSION 6 (7 Dec): the old copy of the rules restamps an edited row with the current version (6); the row the new path finished on keeps the stamp it was imported with (5). Version number only, no content.
       const lag = { path: /^\$\.rules_version$/, when: (d) => typeof d.old === "number" && typeof d.new === "number" && d.old > d.new, why: "the new path's last step does not restamp; the old copy of the rules stamps the current version" };
-      same("update → list row", oldRow, newRow, { known: [...cs.emailKnown("\\$", { moved, merged }), lag] });
+      same("update → list row", oldRow, newRow, { known: [...cs.emailKnown("\\$", { moved, merged }), lag, savedFactKnown("", oldRow, newRow)] });
     assert.equal(newRow.review_status, "ready");
   });
 
