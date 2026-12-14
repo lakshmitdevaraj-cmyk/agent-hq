@@ -81,7 +81,8 @@ console.log(`run-suite: ${files.length} files. Expected time: ${args.length ? "a
 const results = [];
 const children = new Set();
 let timedOut = false;
-const fileTimes = (text) => [...text.matchAll(/^\s*(?:not )?ok \d+ - (\S+\.test\.mjs)\s*\n(?:[^\n]*\n)*?\s*duration_ms: ([\d.]+)/gm)].map((m) => [m[1], Number(m[2])]);
+// Each test process prints "time <file>: <ms>" as it exits (test/bytes.mjs); in the TAP it shows as a "#" comment line.
+const fileTimes = (text) => [...text.matchAll(/^\s*(?:# )?time (\S+\.test\.mjs): (\d+)/gm)].map((m) => [m[1], Number(m[2])]);
 // The limit is read off the clock: a timer alone counts only the time the machine was running, so a paused box was never stopped (12 Dec).
 const started = Date.now();
 const limit = setInterval(() => {
@@ -93,6 +94,9 @@ const limit = setInterval(() => {
   rows.sort((a, b) => b[1] - a[1]);
   console.error(`\nrun-suite: STOPPED at ${maxMin} minutes (the whole suite should take about 45 to 55). Do not start it again the slow way: find the slow file.`);
   console.error(`Slowest finished files so far:\n${rows.slice(0, 10).map(([f, ms]) => `  ${(ms / 1000).toFixed(0).padStart(6)} s  ${f}`).join("\n") || "  (none had finished)"}`);
+  const done = new Set(rows.map(([f]) => f));
+  const open = files.filter((f) => !done.has(f.split("/").pop()));
+  console.error(`Not reported as finished (${open.length}): ${open.slice(0, 30).join(", ") || "-"}${open.length > 30 ? ", ..." : ""}`);
   console.error(`Still running: ${liveGroups.filter((g) => !g.done).map((g) => g.name).join(", ") || "-"}. Logs in ${out}. Stopped runs can leave committed rows on dev: if the next run fails on a duplicate key, run access-sql alone.`);
   for (const c of children) c.kill("SIGTERM");
   setTimeout(() => process.exit(3), 1500).unref();

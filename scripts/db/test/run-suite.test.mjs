@@ -71,3 +71,18 @@ test("the whole suite refuses to run on the Mac (no InstaBox marker) and points 
   const few = run("--out", dir, quick);
   assert.equal(few.status, 0, "test:area style runs are not refused");
 });
+
+// 13 Dec final run: stopped at 60 minutes with "(none had finished)", and the totals had no "slowest files", because the runner looked for
+// lines the TAP never contains. Each test process now prints its own running time when it exits.
+test("a finished run lists each file's time under slowest files", () => {
+  const r = run("--out", dir, quick);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /slowest files:\n\s+\d+ s\s+quick\.test\.mjs/);
+});
+
+test("a stopped run lists what finished with its time and names what did not", () => {
+  const r = run("--serial", "--max-minutes", "0.1", "--out", dir, quick, slow);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /Slowest finished files so far:\n\s+\d+ s\s+quick\.test\.mjs/);
+  assert.match(r.stderr, /Not reported as finished \(1\): \S*slow\.test\.mjs/);
+});
