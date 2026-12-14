@@ -146,3 +146,4 @@
 - 11 Dec (email 2 offer): readers often see only the newest email, so "hear it answer" did not say what "it" was. Every email names the receptionist before calling it "it". When a saved wording changes, raise RULES_VERSION or old drafts are never checked again.
 - 13 Dec: the local preview (`alcance-dev`, `scripts/ui/dev-app.mjs`) runs `netlify dev`; it was started while netlify commands were ruled out. Read what a launch config runs before starting it.
 - 13 Dec: a step 6 import broke 7 screen tests that no area run included. After any change under `src/`, run all of `scripts/ui/test/` (no database, safe on the Mac).
+- 14 Dec: InstaBox pauses a machine 30 idle minutes after the last API call even with a suite running: hold an activity lease for long runs (test:box now does), and check the machine's settings before blaming a slow test.
