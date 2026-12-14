@@ -268,11 +268,14 @@ describe("A2: through the real form-submit.ts handler on dev (DATA_BACKEND=sql)"
         const subs = (await tx`select id from form_submissions where form_slug = ${SLUG}`).map((r) => r.id);
         await tx`delete from outbox where payload->>'submission_id' = any(${subs})`;
         await tx`delete from activity where details->>'submission_id' = any(${subs})`;
+        await tx`delete from activity where summary like ${`%${LEAD}%`}`; // the reply-status entry names the lead and carries no submission id
         await tx`delete from form_submissions where form_slug = ${SLUG}`;
         await tx`delete from follow_ups where lead_id = ${LEAD}`;
         await tx`delete from lead_forms where slug = ${SLUG}`;
         await tx`delete from leads where id = ${LEAD}`;
       });
+      const left = await n.call((tx) => tx`select summary from activity where summary like ${`%${LEAD}%`} or details->>'lead_id' = ${LEAD}`);
+      assert.equal(left.length, 0, "the handler test leaves no activity behind");
     }
   });
 });
