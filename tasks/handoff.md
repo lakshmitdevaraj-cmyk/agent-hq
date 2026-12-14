@@ -618,3 +618,4 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 - Step 12 (e8efc4f): items 23, 24, 25, 27, 29, 30, 32, 39. Fixed a step 6 regression in `src/lib/api.ts` (7 `api-keyrace` tests).
 - Step 13 (af268fa): items 33a to 33e. Item 37: go-live runbook text (address, rollback by publishing the previous deploy, InstaBox env file).
 - Next: `npx tsc -b` and `netlify build --offline --context production` on the Mac, then stop. No merge, no deploy. Full suite only on "final run".
+- 13/14 Dec, the first final run did not finish: InstaBox paused it (idle 30 minutes, even with the suite running). Fixed: `test:box` takes a one-hour activity lease (`scripts/db/boxlease.mjs`; the free plan also pauses after 120 minutes running, so a full run needs 70 left); the runner lists each file's time; `emails-equiv` declares the saved-fact warning; `forms-sql` cleans its activity entry. Then the full suite again.
