@@ -30,3 +30,14 @@ test("it works for a row too (no body around it), and missing reasons are not ex
   assert.equal(row({ review_reasons: [] }, { review_reasons: [FACT] }), true);
   assert.equal(row({ review_reasons: [EDITED] }, {}), false);
 });
+
+// The "hard hit" step writes a body without the saved offer, so the per-step offer check (writing rules v3) speaks too.
+test("a step may name one more expected warning; it must be there exactly once, and nothing else", () => {
+  const OFFER = "The offer does not match this step. Made-up rest.";
+  const step = (a, b) => compare({ review_reasons: a }, { review_reasons: b }, { known: [savedFactKnown("", { review_reasons: a }, { review_reasons: b }, ["The offer does not match this step"])] }).same;
+  assert.equal(step([OPENER], [OPENER, OFFER, FACT]), true);
+  assert.equal(step([OPENER], [OPENER, FACT]), false, "the named one is missing");
+  assert.equal(step([OPENER], [OPENER, OFFER, OFFER, FACT]), false);
+  assert.equal(step([OPENER], [OPENER, OFFER, FACT, "Made-up: something unexpected."]), false);
+  assert.equal(check([OPENER], [OPENER, OFFER, FACT]), false, "not allowed where it was not named");
+});

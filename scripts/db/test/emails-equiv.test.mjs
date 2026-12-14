@@ -124,7 +124,7 @@ describe("chunk 5 email actions: old vs new", { skip }, () => {
       // (and re-checks the draft again later). Hidden until RULES_VERSION 5, because the export and the code were both at 4.
       const stamp = { path: /\.body\.data\.rules_version$/, when: (d) => d.old === 4 && d.new >= 5, why: "SQL stamps the rules version an edit was checked with" };
       const o = await old.call("outreach.emails.update", { campaign_id, email_id, ...p });
-      same(`update ${label}`, o, n[i], { known: [...cs.emailKnown("\\$\\.body\\.data", { moved, merged }), stamp, savedFactKnown("body.data", o.body?.data, n[i].body?.data)] });
+      same(`update ${label}`, o, n[i], { known: [...cs.emailKnown("\\$\\.body\\.data", { moved, merged }), stamp, savedFactKnown("body.data", o.body?.data, n[i].body?.data, label === "hard hit" ? ["The offer does not match this step"] : [])] });
     }
     same("update a sent email", await old.call("outreach.emails.update", { campaign_id: sent.campaign_id, email_id: sent.id, subject: "x" }), n[steps.length]);
     const oldRow = (await old.call("outreach.emails.list", { campaign_id, limit: 100000 })).body.data.find((e) => e.id === email_id);
