@@ -17,7 +17,8 @@ import { execFileSync } from "node:child_process";
 import { LEADS, routes } from "./p4-sites.mjs";
 // The reference is command.ts as it was BEFORE P4 merged the copy into lib/sitecheckrun.ts (its own private functions).
 const REFERENCE = "5e0fadf";
-const referenceText = () => execFileSync("git", ["show", `${REFERENCE}:netlify/functions/command.ts`], { encoding: "utf8", maxBuffer: 20_000_000 });
+// lib/socialseq.ts no longer exports the old social prompt (11 Dec); the old file only names it in an import, which is dropped here.
+const referenceText = () => execFileSync("git", ["show", `${REFERENCE}:netlify/functions/command.ts`], { encoding: "utf8", maxBuffer: 20_000_000 }).replace(/\bSOCIAL_SEQ_SYSTEM_PROMPT,\s*|,\s*SOCIAL_SEQ_SYSTEM_PROMPT\b/, "");
 
 describe("runner site check vs command.ts, same fixtures", { skip }, () => {
   let priv, mine, loadError;

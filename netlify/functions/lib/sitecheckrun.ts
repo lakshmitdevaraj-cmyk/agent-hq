@@ -7,7 +7,7 @@ import https from "node:https";
 import { isGovEduEmail, extractEmailsFromHtml } from "./outreach";
 import {
   SITE_CHECK_PATHS, detectSignals, detectFormPlugin, extractSocial, findOwner, gapScore, pageText, siteHoursWording, fitFlags, needsBrowserCheck,
-  looksLikeLeadGenListing, realTrade, businessDetails, siteHours, websiteFacts, type SiteFact, type Page, type Owner,
+  looksLikeLeadGenListing, realTrade, realBusiness, businessDetails, siteHours, websiteFacts, type SiteFact, type Page, type Owner,
 } from "./sitecheck";
 import { cityOf } from "./angle";
 import { answeringService, locationsCount, templateBuilder } from "./sitefacts";
@@ -75,7 +75,7 @@ export async function analyzeSite(lead: Record<string, unknown>, pages: Page[], 
 
   // P4 C4 (F32): three plain-code facts that only raise a flag (lib/sql/fitflags.ts). A plain re-check keeps what an earlier check saw on other pages.
   const loc = locationsCount(pages), ans = answeringService(pages), tpl = templateBuilder(pages);
-  const pr = (lead.site_check ?? {}) as { locations_count?: number | null; answering_service?: string | null; template_builder?: string | null };
+  const pr = (lead.site_check ?? {}) as { locations_count?: number | null; answering_service?: string | null; template_builder?: string | null; real_business?: unknown };
   // The browser check opens only a few pages: a fact the plain check read on another page stays.
   const keep = via === "browser";
   const wording = siteHoursWording(pages);
@@ -108,6 +108,9 @@ export async function analyzeSite(lead: Record<string, unknown>, pages: Page[], 
       mentions_24_7: wording.mentions_24_7,
       real_trade: tradeNow,
       details: businessDetails(pages),
+      real_business: realBusiness(pages, cityOf(typeof lead.address === "string" ? lead.address : "")) ?? (keep ? pr.real_business ?? null : null),
+      // false = the chat on the page says it is not there (item 6); null = nothing says so.
+      chat_live: pages.some((p) => /live chat is (?:currently )?(?:unavailable|offline)/i.test(pageText(p.html))) ? false : null,
       site_hours: siteHours(pages),
       hours_evidence: wording.evidence,
       needs_browser: nb.needs,
@@ -124,6 +127,9 @@ export async function analyzeSite(lead: Record<string, unknown>, pages: Page[], 
   // An owner the user typed in is never overwritten by a re-check.
   if (lead.owner_source !== "manual") {
     if (owner) {
+      // The site may give only the first name; the surname saved earlier (from Google or elsewhere) is the same person's.
+      const saved = typeof lead.owner_name === "string" ? lead.owner_name.trim() : "";
+      if (!owner.name.includes(" ") && saved.split(/\s+/)[0]?.toLowerCase() === owner.name.toLowerCase()) owner.name = saved;
       Object.assign(fields, { owner_name: owner.name, owner_source_url: owner.source_url, owner_confidence: owner.confidence, owner_source: owner.how, owner_evidence: owner.evidence });
       // Only a high-confidence owner is used to greet the lead ("Hi Dana").
       fields.contact_name = owner.confidence === "high" ? owner.name : null;

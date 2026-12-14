@@ -7,7 +7,7 @@ import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 import { changeNumber, enqueue, list, resume } from "./runnerjobs.ts";
 import { RULES_VERSION } from "../messagerules.ts";
-import { startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
+import { callFunction, startRunner, watchJobs, type WakeDeps } from "../runnerwake.ts";
 import { cycleOf, SERVICES, usageRows, type Counts, type Limits, type Reads } from "../usageview.ts";
 import { usageDay } from "../usage.ts";
 
@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 export type RunnerAction = "outreach.runner.enqueue" | "outreach.runner.jobs" | "outreach.runner.resume" | "outreach.emails.recheck_status" | "outreach.changes" | "outreach.usage.read" | "outreach.usage.set_limit";
 export const RUNNER_ACTIONS: RunnerAction[] = ["outreach.runner.enqueue", "outreach.runner.jobs", "outreach.runner.resume", "outreach.emails.recheck_status", "outreach.changes", "outreach.usage.read", "outreach.usage.set_limit"];
 /** The kinds a runner can do (runner/kinds.ts). A new kind is added in both places. */
-export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts", "browser_check", "screenshot_cleanup", "write_email", "write_reply", "write_social"];
+export const RUNNER_KINDS = ["ping", "site_check_campaign", "recheck_drafts", "browser_check", "screenshot_cleanup", "write_email", "write_reply", "write_social", "review_drafts", "lead_import"];
 export const MAX_WAITING_JOBS = 50;
 const MAX_IDS = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -41,6 +41,13 @@ async function readApify(q: Q, f: typeof fetch): Promise<Reads["apify"] | null> 
   } catch { return null; }
 }
 
+/** A runner for a job now waiting: InstaBox, plus the watcher that brings in GitHub and then Netlify with no page open. */
+async function wakeFor(q: Q, id: string, deps: WakeDeps): Promise<unknown> {
+  await callFunction("runner-watch-background", id, deps);
+  // Do not wait long for InstaBox (it may be waking a paused machine); the watcher covers a lost wake.
+  return Promise.race([startRunner(q, id, deps), new Promise<{ pending: true }>((r) => setTimeout(() => r({ pending: true }), WAKE_WAIT_MS))]);
+}
+
 export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: WakeDeps & { now?: () => Date } = {}): Promise<unknown> {
   switch (action) {
     case "outreach.runner.enqueue": {
@@ -54,9 +61,7 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
       const [{ c }] = await q`select count(*)::int as c from runner_jobs where status in ('queued', 'running', 'paused')`;
       if ((c as number) >= MAX_WAITING_JOBS) return fail(429, "too many jobs are waiting", "too_many_jobs");
       const job = await enqueue(q, { kind, payload });
-      // Do not wait long for InstaBox (it may be waking a paused machine); the 2-minute GitHub backup covers a lost wake.
-      const wake = await Promise.race([startRunner(q, job.id as string, deps), new Promise<{ pending: true }>((r) => setTimeout(() => r({ pending: true }), WAKE_WAIT_MS))]);
-      return { job, wake };
+      return { job, wake: await wakeFor(q, job.id as string, deps) };
     }
     case "outreach.runner.jobs": {
       const ids = Array.isArray(p.ids) ? p.ids : [];
@@ -118,6 +123,7 @@ export async function runRunnerAction(q: Q, action: RunnerAction, p: Row, deps: 
     case "outreach.runner.resume": {
       const id = typeof p.id === "string" && UUID.test(p.id) ? p.id : fail(400, "id must be a job id", "bad_ids");
       await resume(q, id);
+      await wakeFor(q, id, deps);
       return { job: (await list(q, { ids: [id] }))[0] };
     }
   }

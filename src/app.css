@@ -13,9 +13,9 @@
   --card: 255 255 255;     /* #FFFFFF */
   --inset: 241 243 247;    /* fields and code blocks */
   --line: 226 229 235;     /* #E2E5EB */
-  --fg: 28 32 48;          /* #1C2030 */
-  --fg2: 58 64 80;        /* #3A4050 (at least 7:1; #555C6C was hard to read) */
-  --muted: 72 79 95;     /* #484F5F (at least 7:1; #606775 was hard to read) */
+  --fg: 14 17 28;          /* #0E111C */
+  --fg2: 33 38 52;        /* #212634 (at least 11:1; #3A4050 was still light to read) */
+  --muted: 50 56 71;     /* #323847 (at least 9:1) */
   --primary: 47 91 211;    /* #2F5BD3 */
   --on-solid: 255 255 255; /* text on a solid colour */
   /* Text colours for use on tinted backgrounds: a little darker than the solid colours so they pass 4.5:1 */
@@ -40,9 +40,9 @@
     --card: 22 25 34;      /* #161922 */
     --inset: 11 13 18;
     --line: 38 42 53;      /* #262A35 */
-    --fg: 236 237 241;     /* #ECEDF1 */
-    --fg2: 200 204 214;    /* #C8CCD6 */
-    --muted: 178 183 196;  /* #B2B7C4 */
+    --fg: 250 250 252;     /* #FAFAFC */
+    --fg2: 228 231 238;    /* #E4E7EE */
+    --muted: 208 212 223;  /* #D0D4DF */
     --primary: 157 184 245; /* #9DB8F5 */
     --on-solid: 15 17 23;  /* #0F1117 */
     --primary-ink: 157 184 245;
@@ -63,9 +63,9 @@
   --card: 22 25 34;      /* #161922 */
   --inset: 11 13 18;
   --line: 38 42 53;      /* #262A35 */
-  --fg: 236 237 241;     /* #ECEDF1 */
-  --fg2: 200 204 214;    /* #C8CCD6 */
-  --muted: 178 183 196;  /* #B2B7C4 */
+  --fg: 250 250 252;     /* #FAFAFC */
+  --fg2: 228 231 238;    /* #E4E7EE */
+  --muted: 208 212 223;  /* #D0D4DF */
   --primary: 157 184 245; /* #9DB8F5 */
   --on-solid: 15 17 23;  /* #0F1117 */
   --primary-ink: 157 184 245;
@@ -99,7 +99,7 @@ html {
 body {
   font-family: "IBM Plex Sans", system-ui, sans-serif;
   font-size: var(--fs-body);
-  font-weight: 400;
+  font-weight: 500;
   color: rgb(var(--fg));
   background: rgb(var(--page));
   -webkit-font-smoothing: antialiased;

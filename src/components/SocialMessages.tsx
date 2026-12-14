@@ -1,5 +1,8 @@
 import { socialWarning } from "../lib/socialWarning";
 import { useEffect, useRef, useState } from "react";
+import { KIND_CLASS } from "@/lib/buttonKinds";
+import { channelNext } from "@/lib/leadChips";
+import JobStrip from "@/components/JobStrip";
 import { jobText, queueJob, watchJob, type Job } from "@/lib/runnerJobs";
 import { call, callBackground } from "@/lib/api";
 import { Button, PopUp, StatusChip, type Status } from "@/components/ui";
@@ -21,7 +24,7 @@ export type SocialRow = {
   sent_at?: string | null;
   type?: "first" | "follow_up_email" | "follow_up_channel" | "sequence";
 };
-type TouchState = { touches: Touch[]; summary: TouchSummary; touch_id?: string; emails_running?: boolean };
+type TouchState = { touches: Touch[]; summary: TouchSummary; touch_id?: string; emails_running?: boolean; paused_until?: string };
 
 type LeadRef = LeadInfo & { id: string; campaign_id?: string | null; email?: string | null };
 
@@ -90,6 +93,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
   const [sentOn, setSentOn] = useState<Record<string, string>>({});
   const [last, setLast] = useState<{ channel: string; touch_id: string } | null>(null);
   const [writing, setWriting] = useState(false);
+  const [live, setLive] = useState<{ job: Job; what: string; step: [number, number] } | null>(null);
   const [type, setType] = useState<"first" | "follow_up_email">("first");
   const [hand, setHand] = useState<{ channel: string; text: string; date: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -116,7 +120,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
     } catch { /* leave what we have */ }
   }
   function tell(r: SocialRow[], s: TouchState) { onChanged?.({ summary: s.summary, social_drafts: r.filter((x) => x.status === "drafted").map((x) => ({ channel: x.channel, review_status: x.review_status, type: x.type ?? "first" })) }); }
-  useEffect(() => { setRows([]); setState(null); setErr(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows([]); setState(null); setErr(null); setLive(null); setEditing(null); setHand(null); setLast(null); setCompose(null); setAdded({}); setLinkText({}); void load(); return () => { if (timer.current) clearTimeout(timer.current); }; }, [lead.id, campaignId, jobSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byChannel = new Map(rows.map((r) => [r.channel, r]));
   // A row on Today or Follow-ups opened the panel on this channel: bring its card into view once the messages are there.
@@ -140,13 +144,15 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
       const channels = o.channel ? [o.channel] : pages.map((p) => p.channel);
       if (!channels.length) { setWriting(false); setErr("This lead has no Facebook, Instagram or LinkedIn page to write to."); return; }
       let last: Job | null = null;
-      for (const channel of channels) {
+      const what = `Writing ${channels.map((c) => LABEL[c] ?? c).join(" and ")} messages`;
+      for (const [i, channel] of channels.entries()) {
         const first = await queueJob((a, p) => call(a, p), "write_social", { campaign_id: campaignId, lead_id: lead.id, channel, type });
-        last = await watchJob({ call: (a, p) => call(a, p), wait: (ms) => new Promise<void>((r) => { timer.current = setTimeout(r, ms); }), onJob: () => undefined }, first);
+        last = await watchJob({ call: (a, p) => call(a, p), wait: (ms) => new Promise<void>((r) => { timer.current = setTimeout(r, ms); }), onJob: (job) => setLive({ job, what, step: [i + 1, channels.length] }) }, first);
         if (last.status !== "done") break;
       }
       setWriting(false);
-      if (last && last.status !== "done") setErr(jobText(last));
+      if (last?.status !== "done" && last) setErr(jobText(last));
+      if (last?.status === "done" && last.taken_by !== "netlify") setLive(null); // the Netlify notice stays up
       await refreshAfter();
     } catch (e) {
       setWriting(false);
@@ -240,6 +246,7 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
   }
 
   const drafts = rows.filter((r) => r.status === "drafted" || r.status === "sent");
+  const paused = state?.paused_until; // "Not now": nothing new is written until then (item 33a)
   const writingNow = writing || !!busy;
   return (
     <div className="rounded-lg bg-fg/[0.03] border border-line p-3 space-y-3" data-testid="social-section">
@@ -255,16 +262,18 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
                 <option value="follow_up_email">Follow-up (mention my email)</option>
               </select>
             )}
-            <button onClick={() => void write(rows.some((r) => r.status === "drafted"))} disabled={writingNow} className="px-2.5 py-1 rounded-md bg-primary/20 border border-primary/40 text-primary text-label font-bold disabled:opacity-50">
+            <button onClick={() => void write(rows.some((r) => r.status === "drafted"))} disabled={writingNow || !!paused} data-kind="ai" className={`px-2.5 py-1 rounded-md border text-label font-bold disabled:opacity-50 ${KIND_CLASS.ai}`}>
               {writingNow ? "Writing…" : rows.some((r) => r.status === "drafted") ? "Rewrite" : sentChannels.size > 0 && pages.some((p) => sentChannels.has(p.channel)) ? "Write a follow-up" : "Write social messages"}
             </button>
           </>
         )}
       </div>
+      {paused && <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-label text-amber-300">Paused until {shortDate(paused)}: they said not now. A message you sent yourself can still be recorded.</p>}
+      {live && live.job.status !== "failed" && <JobStrip job={live.job} what={live.what} step={live.step} />}
       {pages.length > 0 && !checked && hasFb && (
         <p className="text-label text-amber-200">
           The website check is not finished, so Alcance will not write for this lead on its own.{" "}
-          <button className="underline" disabled={writingNow} onClick={() => void write(false, { channel: "facebook", manual: true })}>Write a Facebook first message anyway</button>
+          <button className="underline" disabled={writingNow || !!paused} onClick={() => void write(false, { channel: "facebook", manual: true })}>Write a Facebook first message anyway</button>
           {" "}(you start it by hand; it is checked like any other message).
         </p>
       )}
@@ -277,12 +286,13 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
         const url = pages.find((p) => p.channel === channel)?.url;
         const r = byChannel.get(channel);
         if (!r) {
+          const next = channelNext(state?.touches ?? [], channel);
           return (
             <div key={channel} {...cardProps(channel, "rounded-md border border-line bg-inset p-2.5 min-w-0 flex items-center gap-2 flex-wrap")}>
               <span className="text-sm font-semibold text-fg">{LABEL[channel]}</span>
-              <span className="text-label text-muted">No message yet.</span>
+              <span className="text-label text-muted">{paused ? `Paused until ${shortDate(paused)}.` : next.text}</span>
               <div className="flex-1" />
-              <Button variant="secondary" className="!h-8 !px-3" onClick={() => { setComposeErr(null); setCompose({ channel, text: "" }); }}>Write message</Button>
+              <Button variant="secondary" className="!h-8 !px-3" disabled={!!paused} onClick={() => { setComposeErr(null); setCompose({ channel, text: "" }); }}>{next.button}</Button>
               {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={btn}>Open their page</a> : linkField(channel)}
             </div>
           );

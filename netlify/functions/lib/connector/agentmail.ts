@@ -1,4 +1,4 @@
-// P2b (C3): the AgentMail adapter for send_approved_plan (the AgentMail shape lib/sql/send.ts expects).
+// P2b (C3): the AgentMail adapter for send_emails (the AgentMail shape lib/sql/send.ts expects).
 // NOTE: a copy of command.ts's agentmailFetch / getOrCreateCampaignInbox / ensureInboxDisplayName, which are private to
 // that file. The clean version moves them to lib/agentmail.ts and command.ts imports them (an edit to command.ts that
 // removes lines, so it waits for Lakshmi's OK). Keep the two copies the same until then.

@@ -15,7 +15,7 @@ test("defaults: All good leads, any social, all campaigns, newest gap first, 50 
 
 test("the Status and Social choices are the agreed ones, in order", () => {
   assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.label), ["All good leads", "Not emailed yet", "Emailed, no reply", "All 4 emails sent, no reply", "Interested", "Not now", "Replied", "Bounced", "Do not contact", "No email address", "Not a fit"]);
-  assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.value), ["all_good", "not_emailed", "emailed_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"]);
+  assert.deepEqual(t.STATUS_OPTIONS.map((o) => o.value), ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"]);
   assert.deepEqual(t.SOCIAL_OPTIONS.map((o) => o.label), ["All", "Message sent", "Has a page, not messaged yet", "No social page"]);
   assert.deepEqual(t.HAS_OPTIONS.map((o) => o.label), ["LinkedIn", "Facebook", "Instagram", "WhatsApp", "Contact form", "Email", "Phone"]);
   assert.deepEqual(t.LAST_CONTACT_OPTIONS.map((o) => o.value), [3, 7, 14, 30]);
@@ -92,7 +92,7 @@ test("the export: leads-<date>.csv, the 7 columns plus contact details, formulas
   assert.ok(csv.startsWith("﻿"));
   const lines = csv.slice(1).split("\r\n");
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^"Business","Owner","Campaign","Email status","Social","Gap"/);
+  assert.match(lines[0], /^"Business","Owner","Campaign","Status","Social","Gap"/);
   assert.match(lines[1], /"'=Sample Plumbing"/);
   assert.match(lines[2], /"Say ""hi"", Co"/);
   assert.match(lines[2], /"2027-03-04"/);

@@ -43,6 +43,8 @@ export type SendDeps = {
   ownAddresses: string[];
   newId: () => string;
   createdBy?: string | null;
+  /** An extra check the connector adds (lib/alcance/sendgate.ts), run in the claiming transaction. The app passes none. */
+  gate?: (q: Q, ids: string[]) => Promise<Map<string, { code: string; reason: string }>>;
 };
 
 const fail = (status: number, message: string, code?: string): never => { throw new CampaignError(status, message, code ? { code } : {}); };
@@ -112,6 +114,8 @@ async function send(run: Runner, params: Row, deps: SendDeps) {
     if (!campaign) fail(404, "campaign not found");
     // P3 run H fixes: an archived campaign is paused. Opening it and sending by hand is refused before anything is claimed or sent.
     if (campaign.archived_at) fail(409, "This campaign is archived. Unarchive it to send.", "campaign_archived");
+    // Before the drafts are read: the gate takes its lock first, so what is read below includes any send that just committed.
+    const gated = deps.gate && selectedIds ? await deps.gate(q, [...selectedIds]) : null;
     const settings = await readSettings(q);
     const postal = String(settings.postal_address ?? "").trim();
     // A failed row goes again only when she names it.
@@ -155,6 +159,8 @@ async function send(run: Runner, params: Row, deps: SendDeps) {
     if (selectedIds) for (const e of drafts.filter((x) => selectedIds.has(x.id) && !sendable(x))) notSent.push({ email_id: e.id, to_email: e.to_email, step: e.step, ...whyNot(e)! });
     const eligible = candidates.filter((e) => {
       const w = whyNot(e);
+      const g = w ? undefined : gated?.get(e.id);
+      if (g) { notSent.push({ email_id: e.id, to_email: e.to_email, step: e.step, ...g }); return false; }
       if (w) { if (selectedIds || w.code === "replied" || w.code === "blocked" || w.code === "bounced") notSent.push({ email_id: e.id, to_email: e.to_email, step: e.step, ...w }); return false; }
       return true;
     });

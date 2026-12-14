@@ -19,7 +19,7 @@ export type LeadGenLead = {
   address?: string | null;
   phone?: string | null;
   reviews_count?: number | null;
-  site_check?: { lead_gen_listing?: string | null } | null;
+  site_check?: { lead_gen_listing?: string | null; real_business?: unknown } | null;
 };
 
 const compact = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -74,7 +74,7 @@ export function leadGenSigns(l: LeadGenLead): LeadGenSign[] {
   const host = l.website ? hostOf(l.website) : "";
   const city = cityOf(l.address ?? "");
   if (host) {
-    if (keywordDomain(host, "") || (city.length >= 4 && keywordDomain(host, city))) add({ code: "domain_keyword", text: `The website name "${host}" is only trade words and the town, with no company name` });
+    if (!l.site_check?.real_business && (keywordDomain(host, "") || (city.length >= 4 && keywordDomain(host, city)))) add({ code: "domain_keyword", text: `The website name "${host}" is only trade words and the town, with no company name` });
     if (THROWAWAY_TLD.test(host) && hasTrade(host)) add({ code: "throwaway_domain", text: `The website name "${host}" is a trade keyword on a throwaway domain ending` });
     if (/(?:^|\.)sites\.google\.com$/i.test(host)) add({ code: "google_sites", text: "The website is a free Google Sites page" });
     let path = "";

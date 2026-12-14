@@ -3,7 +3,7 @@
 // The same code runs on InstaBox, GitHub Actions and the Mac.
 // It prints through `logEvent` only (ids, kinds, counts, timings, codes). Handlers may only throw: an Error's message is
 // NEVER printed or stored, only its short `code` (or "handler_failed").
-import { claim, ensureDailyCleanup, fail, finish, pause, progress, touch, type Runner } from "../netlify/functions/lib/sql/runnerjobs.ts";
+import { claim, ensureDailyCleanup, fail, finish, pause, progress, requeue, saveState, touch, type Runner } from "../netlify/functions/lib/sql/runnerjobs.ts";
 import type { Q } from "../netlify/functions/lib/sql/leads.ts";
 import { logEvent, stdout, type Out } from "./log.ts";
 import { loadServiceKeys } from "./keys.ts";
@@ -17,9 +17,18 @@ export class PauseJob extends Error {
   constructor(until: Date, note: string) { super("pause"); this.until = until; this.note = note; }
 }
 
-export type Ctx = { job: Row; payload: Row; q: Q; by: Runner; progress: (p: { done: number; total: number; note?: string | null }) => Promise<void> };
+/** Thrown by `checkTime` when the run's time is nearly up: the job goes back in the queue and carries on where it stopped. */
+export class Requeue extends Error {
+  constructor() { super("requeue"); }
+}
+
+export type Ctx = {
+  job: Row; payload: Row; q: Q; by: Runner; progress: (p: { done: number; total: number; note?: string | null }) => Promise<void>;
+  /** Kept on the job between runs. */ state: Row; saveState: (patch: Row) => Promise<void>;
+  /** Call at a point where stopping loses nothing. Only a run with a deadline (Netlify) ever stops here. */ checkTime: () => void;
+};
 export type Handler = (ctx: Ctx) => Promise<void>;
-export type RunOpts = { by: Runner; handlers: Record<string, Handler>; kinds?: string[]; out?: Out; heartbeatMs?: number; /** Tests only: replaces the real timer, so a test can fire a beat by hand instead of waiting for time. */ schedule?: (tick: () => Promise<void>, ms: number) => () => void };
+export type RunOpts = { by: Runner; handlers: Record<string, Handler>; kinds?: string[]; id?: string; deadlineMs?: number; out?: Out; heartbeatMs?: number; /** Tests only: replaces the real timer, so a test can fire a beat by hand instead of waiting for time. */ schedule?: (tick: () => Promise<void>, ms: number) => () => void };
 /** The job is written to at least this often while its handler runs, even inside one long outside call (the stale limit is 10 minutes). */
 export const HEARTBEAT_MS = 60_000;
 
@@ -27,7 +36,7 @@ const CODE_RE = /^[a-z0-9_]{1,60}$/;
 
 export async function runOnce(q: Q, o: RunOpts): Promise<{ ran: boolean; status?: string }> {
   const out = o.out ?? stdout;
-  const job = await claim(q, { by: o.by, kinds: o.kinds });
+  const job = await claim(q, { by: o.by, kinds: o.kinds, id: o.id });
   if (!job) { logEvent(out, "no_job", { by: o.by }); return { ran: false }; }
   const id = job.id as string, kind = job.kind as string, t0 = Date.now();
   logEvent(out, "job_started", { job: id, kind, by: o.by });
@@ -41,7 +50,10 @@ export async function runOnce(q: Q, o: RunOpts): Promise<{ ran: boolean; status?
   const stopBeat = (o.schedule ?? ((t, ms) => { const h = setInterval(t, ms); return () => clearInterval(h); }))(tick, o.heartbeatMs ?? HEARTBEAT_MS);
   try {
     if (!handler) throw Object.assign(new Error("unknown"), { code: "unknown_kind" });
-    await handler({ job, payload: (job.payload ?? {}) as Row, q, by: o.by, progress: (p) => progress(q, id, p) });
+    const deadline = o.deadlineMs === undefined ? Infinity : t0 + o.deadlineMs;
+    const state = { ...((job.state ?? {}) as Row) };
+    await handler({ job, payload: (job.payload ?? {}) as Row, q, by: o.by, progress: (p) => progress(q, id, p),
+      state, saveState: async (patch) => { Object.assign(state, patch); await saveState(q, id, patch); }, checkTime: () => { if (Date.now() > deadline) throw new Requeue(); } });
     stopBeat();
     if (lost) { logEvent(out, "job_lost", { job: id, kind, ms: Date.now() - t0 }); return { ran: true, status: "lost" }; }
     await finish(q, id);
@@ -50,6 +62,11 @@ export async function runOnce(q: Q, o: RunOpts): Promise<{ ran: boolean; status?
   } catch (e) {
     stopBeat();
     if (lost) { logEvent(out, "job_lost", { job: id, kind, ms: Date.now() - t0 }); return { ran: true, status: "lost" }; }
+    if (e instanceof Requeue) {
+      await requeue(q, id);
+      logEvent(out, "job_requeued", { job: id, kind, ms: Date.now() - t0 });
+      return { ran: true, status: "requeued" };
+    }
     if (e instanceof PauseJob) {
       await pause(q, id, { until: e.until, note: e.note });
       logEvent(out, "job_paused", { job: id, kind, note: e.note, ms: Date.now() - t0 });

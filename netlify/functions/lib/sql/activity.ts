@@ -10,6 +10,9 @@ import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
+/** The connector's read-only tools (a test checks they match lib/connector/tools.ts). */
+export const CONNECTOR_READS: readonly string[] = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
+
 export type ActivityAction = "activity.log" | "activity.list";
 export const ACTIVITY_ACTIONS: ActivityAction[] = ["activity.log", "activity.list"];
 export type ActivityDeps = { newId: () => string; agentId?: string | null };
@@ -57,8 +60,11 @@ export async function runActivityAction(q: Q, action: ActivityAction, p: Record<
         return new Date(Date.parse(`${v}T00:00:00Z`) + (end ? 86400000 : 0)).toISOString();
       };
       const from = dayEdge(p.from, "from", false), to = dayEdge(p.to, "to", true);
+      // Item 29: the connector's reads are left out unless the Connector filter or "Show connector reads" asks for them.
+      const reads = p.show_reads === true || category === "connector";
       const rows = await q`select id, created_at, agent_id, category, summary, details from activity
         where (${category}::text is null or category = ${category}::text)
+          and (${reads}::boolean or not (category = 'connector' and coalesce(details->>'tool', '') = any(${CONNECTOR_READS as string[]}::text[]) and coalesce(details->>'ok', 'true') = 'true'))
           and (${campaignId}::text is null or details->>'campaign_id' = ${campaignId}::text)
           and (${search}::text is null or summary ilike ${search}::text)
           and (${from}::timestamptz is null or created_at >= ${from}::timestamptz)

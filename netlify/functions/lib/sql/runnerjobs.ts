@@ -7,7 +7,7 @@ import { CampaignError } from "./campaigns.ts";
 import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
-export const RUNNERS = ["instabox", "github", "mac"] as const;
+export const RUNNERS = ["instabox", "github", "mac", "netlify"] as const;
 export type Runner = (typeof RUNNERS)[number];
 /** A running job whose heartbeat is older than this was left by a runner that died. */
 export const STALE_MINUTES = 10;
@@ -50,20 +50,21 @@ export async function enqueue(q: Q, p: { kind: string; payload?: Row }): Promise
 }
 
 /** Takes the oldest queued job (or one left by a dead runner). Returns it with its payload, or null when there is none. */
-export async function claim(q: Q, p: { by: string; kinds?: string[] }): Promise<Row | null> {
-  const by = (RUNNERS as readonly string[]).includes(p.by) ? p.by : fail(400, "by must be instabox, github or mac", "bad_runner");
+export async function claim(q: Q, p: { by: string; kinds?: string[]; id?: string }): Promise<Row | null> {
+  const by = (RUNNERS as readonly string[]).includes(p.by) ? p.by : fail(400, "by must be instabox, github, mac or netlify", "bad_runner");
   const kinds = p.kinds ?? [];
   await wakePaused(q);
   // A dead runner's job that has already been tried too often is not tried again.
   await q`update runner_jobs set status = 'failed', error = 'too_many_attempts', finished_at = now(), updated_at = now()
           where status = 'running' and heartbeat_at < now() - make_interval(mins => ${STALE_MINUTES}) and attempts >= ${MAX_ATTEMPTS}`;
   const [r] = await q`update runner_jobs set status = 'running', taken_by = ${by}, attempts = attempts + 1, started_at = coalesce(started_at, now()),
-      heartbeat_at = now(), updated_at = now(), error = null
+      heartbeat_at = now(), updated_at = now(), error = null, state = state - 'netlify_continue'
     where id = (select id from runner_jobs
                 where (status = 'queued' or (status = 'running' and heartbeat_at < now() - make_interval(mins => ${STALE_MINUTES})))
                   and (${kinds.length === 0} or kind = any(${kinds}::text[]))
+                  and (${p.id ?? null}::uuid is null or id = ${p.id ?? null}::uuid)
                 order by created_at for update skip locked limit 1)
-    returning id, kind, payload, status, taken_by, attempts, started_at, heartbeat_at`;
+    returning id, kind, payload, status, taken_by, attempts, started_at, heartbeat_at, state`;
   return (r as Row) ?? null;
 }
 
@@ -102,8 +103,21 @@ export async function pause(q: Q, id: string, p: { until: Date; note: string }):
 
 /** The Resume button. Only a paused job can be resumed. */
 export async function resume(q: Q, id: string): Promise<void> {
-  const r = await q`update runner_jobs set status = 'queued', paused_until = null, updated_at = now() where id = ${id} and status = 'paused' returning id`;
+  // The wait for a runner starts again: InstaBox and GitHub get their turn before Netlify (item 14).
+  const r = await q`update runner_jobs set status = 'queued', paused_until = null, updated_at = now(), wake_state = wake_state - 'github' - 'instabox',
+      state = (state - 'netlify_continue') || jsonb_build_object('queued_at', now())
+    where id = ${id} and status = 'paused' returning id`;
   if (r.length === 0) fail(409, "only a paused job can be resumed", "not_paused");
+}
+
+/** Where a long job is, kept for whoever takes it next (a browser check's Apify run). Ids and counts only. */
+export async function saveState(q: Q, id: string, patch: Row): Promise<void> {
+  await q`update runner_jobs set state = state || ${q.json(patch as never)}, updated_at = now() where id = ${id}`;
+}
+
+/** A job that stops before a time limit and carries on in a new run: queued again, and Netlify may take it at once. */
+export async function requeue(q: Q, id: string): Promise<void> {
+  await q`update runner_jobs set status = 'queued', state = state || '{"netlify_continue": true}'::jsonb, updated_at = now() where id = ${id} and status = 'running'`;
 }
 
 /** What a screen shows: no payload. */

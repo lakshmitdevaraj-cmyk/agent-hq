@@ -249,7 +249,7 @@ describe("chunk 8 social and touches on SQL", () => {
 
   test("offerText (F41): campaign offer, then the Settings offer, then the default the email reviewer uses", async () => {
     need();
-    const src = readFileSync(new URL("../../../netlify/functions/command.ts", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../../../netlify/functions/lib/writer/review.ts", import.meta.url), "utf8");
     const def = /const DEFAULT_OFFER = "([^"]+)";/.exec(src)[1];
     assert.equal(so.DEFAULT_OFFER, def);
     await n.callWrite(async (tx) => {
@@ -321,6 +321,20 @@ describe("chunk 8 social and touches on SQL", () => {
                on conflict (lead_id, kind) do update set url = excluded.url, source = excluded.source`;
       const [l] = await tx`select url, source from lead_social_links where lead_id = 's8-lead' and kind = 'facebook'`;
       assert.deepEqual({ ...l }, { url: "https://www.facebook.com/madeup-own-page", source: "manual" });
+    });
+  });
+
+  test("item 33a: Not now pauses new messages until the check-back date; a message sent by hand is still recorded", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      await seed(tx, { stop: "replied", leadData: { reply_status: "not_now", check_back_on: "2027-03-01" } });
+      const write = { campaign_id: CID, lead_id: "s8-lead", channel: "linkedin", parts: { note: "A made-up note." } };
+      await refused(act(tx, "outreach.social.create", write), 409, "paused");
+      const hand = await act(tx, "outreach.social.record_hand", { campaign_id: CID, lead_id: "s8-lead", channel: "linkedin", text: "A made-up message sent by hand.", sent_on: "2026-11-25" });
+      assert.equal(hand.paused_until, "2027-03-01");
+      await tx`update leads set data = data || '{"check_back_on":"2026-11-01"}' where id = 's8-lead'`;
+      const made = await act(tx, "outreach.social.create", write);
+      assert.equal(made.channel, "linkedin", "the date has passed: writing is on again");
     });
   });
 });

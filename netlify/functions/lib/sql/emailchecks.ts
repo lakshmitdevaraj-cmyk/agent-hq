@@ -7,6 +7,7 @@
 //     other emails are NOT read, only the earlier steps).
 //   - recheckStaleDrafts changes only drafted rows whose rules_version is not RULES_VERSION: a hard hit makes the
 //     draft Blocked (reasons saved, reviewed_by "code checks"); otherwise the row is only stamped with the version.
+import { factHits } from "../writer/evidence.ts";
 import type { Sql, Tx } from "../db/client.ts";
 import { scanBanned, checkStep, checkSubject, statusOf, mentionsRating, RULES_VERSION, type Hit } from "../messagerules.ts";
 import { resolveInputs } from "../fourstep.ts";
@@ -32,7 +33,7 @@ const hitLine = (h: Hit): string => `${h.label}${h.excerpt ? ` ("${h.excerpt}")`
  * Has another message to this lead on a social channel already stated the rating or review count? (SQL twin of
  * leadRatingUsed with `skip.emails`, which is the only way codeCheckSavedEmail calls it.)
  */
-async function socialRatingUsed(sql: Q, campaignId: string, leadId: string, businessName?: string | null): Promise<boolean> {
+export async function socialRatingUsed(sql: Q, campaignId: string, leadId: string, businessName?: string | null): Promise<boolean> {
   const rows = await sql`select body from social_messages where lead_id = ${leadId} and campaign_id = ${campaignId} and not is_duplicate`;
   return rows.some((r) => mentionsRating(String(r.body ?? ""), businessName));
 }
@@ -69,6 +70,8 @@ export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<
   hits = [...hits, ...subjectHits.filter((h) => !hits.some((x) => x.id === h.id))];
   // P4: the offer must match the step and a follow-up refers back, whoever wrote the draft. Soft ("Check this", never Blocked): Settings can change the offer wording.
   if (four) hits = [...hits, ...[...offerHits(pos, body, inp.offers), ...referBackHits(pos, body)].map((h): Hit => ({ ...h, level: "soft" }))];
+  // Item 34 (13 Dec): email 1 uses something saved about them ("Check this" only).
+  if (lead && pos === 1) hits = [...hits, ...factHits(body, lead)];
   // 5b: every framework gets the lead-aware checks (a wrong recipient matters for any email).
   if (lead) hits = [...hits, ...messageChecks(kinds[four ? pos - 1 : 0], body, lead as MsgLead, (row.to_email as string | null | undefined) ?? null)];
   const st = statusOf(hits);

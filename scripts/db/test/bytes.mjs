@@ -20,3 +20,6 @@ if (!globalThis.__bytesPatched) {
   };
 }
 process.on("exit", () => { if (globalThis.__capHit) return; if (process.env.TEST_BYTES !== "0") process.stderr.write(`bytes ${process.argv[1]?.split("/").pop()}: ${total}\n`); });
+
+// Each test file's running time, for run-suite's "slowest files" list. uptime() does not count time the machine was paused.
+process.on("exit", () => { const file = process.argv[1]?.split("/").pop(); if (file?.endsWith(".test.mjs")) process.stderr.write(`time ${file}: ${Math.round(process.uptime() * 1000)}\n`); });

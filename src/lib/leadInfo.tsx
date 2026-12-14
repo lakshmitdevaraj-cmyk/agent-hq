@@ -5,6 +5,8 @@ import { emailIconState } from "@/lib/emailIcon";
 
 /** What the website check stores on a lead (all optional: older leads have none of it). */
 export type LeadInfo = {
+  fit_flags?: Array<{ code: string; detail: string }> | null;
+  not_fit_kept?: boolean | null;
   website?: string | null;
   maps_url?: string | null;
   email?: string | null;
@@ -38,6 +40,8 @@ export type LeadInfo = {
     via?: "raw" | "browser";
     needs_browser?: boolean;
     needs_browser_reason?: string | null;
+    browser_attempted_at?: string | null;
+    browser_error?: string | null;
     hours_usable?: boolean;
     advertises_emergency?: boolean;
     hours_evidence?: string | null;

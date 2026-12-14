@@ -19,6 +19,9 @@ import { runSocialAction } from "../sql/social.ts";
 import { addLeads } from "../sql/addlead.ts";
 import { searchAll } from "../sql/search.ts";
 import { leadRecord } from "../sql/leads.ts";
+import { addTest } from "../sql/leadgen.ts";
+import { draftVersion } from "./version.ts";
+import { sendGate, type Shown } from "./sendgate.ts";
 
 type Row = Record<string, unknown>;
 export type ClientDeps = { agentmail: AgentMail | null; baseUrl: string; ownAddresses: string[]; newId: () => string; agentId?: string | null; now?: () => Date };
@@ -59,6 +62,74 @@ export function alcance(run: Runner, deps: ClientDeps) {
       return { sent, total, errors, not_sent, campaigns: byCampaign.size };
     },
 
+    /**
+     * Sends these drafts now (the connector's send_emails: the "Allow" box is the approval). The normal send, with the gate
+     * (lib/alcance/sendgate.ts) on top. In batches while time allows; what was not tried comes back in `remaining`.
+     */
+    async sendEmails(asked: Array<{ email_id: string } & Shown>, o: { budgetMs?: number; batch?: number } = {}): Promise<{ sent: string[]; not_sent: Array<{ email_id: string; code: string; reason: string }>; remaining: string[] }> {
+      const shown = new Map<string, Shown>();
+      for (const a of asked) if (!shown.has(a.email_id)) shown.set(a.email_id, a);
+      const order = [...shown.keys()];
+      const budget = o.budgetMs ?? 7000, size = Math.max(1, o.batch ?? 5), t0 = Date.now();
+      const rows = await tx((q) => q`select id, campaign_id from emails where id = any(${order})`);
+      const campaignOf = new Map(rows.map((r) => [String(r.id), String(r.campaign_id)]));
+      const sent: string[] = [], not_sent: Array<{ email_id: string; code: string; reason: string }> = [];
+      for (const id of order) if (!campaignOf.has(id)) not_sent.push({ email_id: id, code: "not_found", reason: "There is no such draft" });
+      const todo = order.filter((id) => campaignOf.has(id));
+      const gated = { ...sendDeps, gate: sendGate(shown, { now: deps.now?.() ?? new Date(), ownAddresses: deps.ownAddresses }) };
+      let i = 0, stopped = false;
+      while (i < todo.length && !stopped) {
+        if (i > 0 && Date.now() - t0 >= budget) break;
+        const part = todo.slice(i, i + size);
+        i += part.length;
+        for (const campaign_id of new Set(part.map((id) => campaignOf.get(id)!))) {
+          const ids = part.filter((id) => campaignOf.get(id) === campaign_id);
+          const why = new Map<string, { code: string; reason: string }>();
+          try {
+            const r = (await runSendAction(run, "outreach.emails.send", { campaign_id, email_ids: ids, limit: ids.length }, gated)) as Row;
+            for (const x of (r.not_sent as Array<{ email_id: string; code: string; reason: string }>) ?? []) why.set(x.email_id, { code: x.code, reason: x.reason });
+            for (const x of (r.errors as Array<{ email_id: string; error: string }>) ?? []) why.set(x.email_id, { code: "send_failed", reason: x.error });
+          } catch (e) {
+            // A refusal of the whole group (archived, no postal address, no inbox) or a failure part-way: say so, and stop after this batch.
+            const err = e as Error & { code?: string };
+            for (const id of ids) why.set(id, { code: err.code ?? "send_failed", reason: err.message.slice(0, 300) });
+            stopped = !(e instanceof CampaignError);
+          }
+          // What went out is what the database says, whatever happened above.
+          const went = new Set((await tx((q) => q`select id from emails where id = any(${ids}) and status not in ('drafted', 'failed', 'sending') and sent_at is not null`)).map((r) => String(r.id)));
+          for (const id of ids) {
+            const w = why.get(id);
+            if (w && !(went.has(id) && w.code === "send_failed")) not_sent.push({ email_id: id, ...w });
+            else if (went.has(id)) sent.push(id);
+            else not_sent.push({ email_id: id, code: "send_failed", reason: "It did not go out" });
+          }
+        }
+      }
+      const at = (id: string) => order.indexOf(id);
+      return { sent: sent.sort((a, b) => at(a) - at(b)), not_sent: not_sent.sort((a, b) => at(a.email_id) - at(b.email_id)), remaining: todo.slice(i) };
+    },
+
+    /** Makes drafts Ready one at a time (the connector's mark_ready), so one that can't be does not hold the others back. Warnings count as seen; Blocked stays Blocked. */
+    async markReadyEach(asked: Array<{ email_id: string; version: string }>): Promise<{ ready: string[]; not_ready: Array<{ email_id: string; code: string; reason: string }> }> {
+      const ready: string[] = [], not_ready: Array<{ email_id: string; code: string; reason: string }> = [];
+      for (const a of asked) {
+        const no = await tx(async (q): Promise<{ code: string; reason: string } | null> => {
+          const [e] = await q`select * from emails where id = ${a.email_id} and not is_duplicate for update`;
+          if (!e) return { code: "not_found", reason: "There is no such draft" };
+          if (e.status !== "drafted") return { code: "not_draft", reason: `Not an unsent draft any more (${String(e.status)})` };
+          if (draftVersion(e) !== a.version) return { code: "changed", reason: "The draft was edited after it was shown: read it again" };
+          try { await updateEmail(q, { campaign_id: e.campaign_id, email_id: e.id, review_status: "ready", acknowledge: true }); }
+          catch (x) {
+            if (!(x instanceof CampaignError)) throw x;
+            return { code: "blocked", reason: x.message.slice(0, 300) }; // returned, not thrown: the "Blocked" mark it saved is kept
+          }
+          return null;
+        });
+        if (no) not_ready.push({ email_id: a.email_id, ...no }); else ready.push(a.email_id);
+      }
+      return { ready, not_ready };
+    },
+
     /** Replies from people received after `since` (ISO time), newest first. */
     repliesSince: (since: string, limit = 100) => tx(async (q) => {
       if (Number.isNaN(Date.parse(since))) fail(400, "since must be a date and time");
@@ -90,8 +161,12 @@ export function alcance(run: Runner, deps: ClientDeps) {
     /** Marks a lead as having replied by hand (stops it); `undo` puts the old stop back. */
     recordReply: (leadId: string, o: { undo?: boolean } = {}) => tx((q) => runFollowupAction(q, "followups.replied", { lead_id: leadId, ...(o.undo ? { undo: true } : {}) }, { now: deps.now })),
 
-    /** A hand-written draft (one per lead and step). Never calls an AI. */
-    createDraft: (p: Row) => tx((q) => createEmail(q, p, { newId: deps.newId, isAgent: true, createdBy: deps.agentId ?? null })),
+    /** A hand-written draft (one per lead and step) of the four-email sequence. Never calls an AI. Follow-ups are planned from
+     *  email 1 only for the four-step sequence, so every connector draft belongs to it (batch 13 Dec, item 10). */
+    createDraft: (p: Row) => tx(async (q) => {
+      if (typeof p.sequence_position === "number" && p.sequence_position > 4) fail(400, "The sequence has four emails: step must be 1, 2, 3 or 4.", "bad_step");
+      return createEmail(q, { ...p, framework: "four-step", sequence_total: 4 }, { newId: deps.newId, isAgent: true, createdBy: deps.agentId ?? null, keepCampaignDefaults: true });
+    }),
 
     /** Marks drafts ready, only with Lakshmi's mark_ready approval covering all of them (used once). A Blocked draft stays Blocked. */
     markReady: (ids: string[], approvalId: unknown) => tx(async (q) => {
@@ -104,6 +179,50 @@ export function alcance(run: Runner, deps: ClientDeps) {
 
     /** Adds one lead (duplicate check across campaigns). */
     addLead: (campaignId: string, lead: Row) => tx((q) => addLeads(q, { campaign_id: campaignId, format: "single", lead }, { newId: deps.newId })),
+
+    /** A test lead (your own address): may be emailed again and stays out of reports. */
+    addTestLead: (campaignId: string, lead: Row) => tx((q) => addTest(q, { campaign_id: campaignId, name: lead.name, email: lead.email, notes: lead.notes }, { newId: deps.newId, createdBy: deps.agentId ?? null })),
+
+    /** The text of unsent email drafts (and social messages not yet sent) of one lead or one campaign, a page at a time. */
+    getDrafts: (p: { lead_id?: string; campaign_id?: string; limit: number; offset: number }) => tx(async (q) => {
+      const lead = p.lead_id ?? null, camp = p.campaign_id ?? null;
+      const rows = await q`select e.id, e.campaign_id, e.lead_id, e.step, e.to_email, e.subject, e.body_text, e.sender_name, e.review_status, e.review_reasons, l.name
+        from emails e join leads l on l.id = e.lead_id
+        where (${lead}::text is null or e.lead_id = ${lead}) and (${camp}::text is null or e.campaign_id = ${camp}) and e.status = 'drafted' and not e.is_duplicate and l.merged_into is null
+        order by e.campaign_id, e.lead_id, e.step, e.id limit ${p.limit + 1} offset ${p.offset}`;
+      const social = await q`select s.record_id, s.campaign_id, s.lead_id, s.channel, s.step_key, s.body, s.status, s.review_status, s.review_reasons
+        from social_messages s join leads l on l.id = s.lead_id
+        where (${lead}::text is null or s.lead_id = ${lead}) and (${camp}::text is null or s.campaign_id = ${camp}) and s.status = 'drafted' and not s.is_duplicate and l.merged_into is null
+        order by s.campaign_id, s.lead_id, s.channel, s.step limit ${p.limit + 1} offset ${p.offset}`;
+      return {
+        drafts: rows.slice(0, p.limit).map((r) => ({ email_id: String(r.id), campaign_id: r.campaign_id, lead_id: r.lead_id, step: r.step, to_email: r.to_email, subject: r.subject, body_text: r.body_text,
+          review_status: r.review_status, review_reasons: r.review_reasons ?? [], version: draftVersion(r), untrusted_text: { business: r.name ?? null } })),
+        social: social.slice(0, p.limit).map((r) => ({ message_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, part: r.step_key, text: r.body, state: r.status,
+          review_status: r.review_status, review_reasons: r.review_reasons ?? [] })),
+        more: rows.length > p.limit || social.length > p.limit,
+      };
+    }),
+
+    /** A social message written by Claude for Lakshmi to send by hand: code-checked, always "Check this". */
+    saveSocialDraft: (p: { campaign_id: string; lead_id: string; channel: string; parts: Row }) =>
+      tx((q) => runSocialAction(q, "outreach.social.create", p, { newId: deps.newId, now: deps.now, agent: true })),
+
+    /** A campaign's leads, a page at a time, each with its stop state, fit flags and where each email step stands. */
+    listCampaignLeads: (campaignId: string, limit: number, offset: number) => tx(async (q) => {
+      const [c] = await q`select id from campaigns where id = ${campaignId}`;
+      if (!c) fail(404, "campaign not found");
+      const rows = await q`select * from leads where campaign_id = ${campaignId} and merged_into is null order by created_at, id limit ${limit + 1} offset ${offset}`;
+      const page = rows.slice(0, limit);
+      const emails = page.length ? await q`select lead_id, step, status, review_status from emails where lead_id = any(${page.map((l) => String(l.id))}) and not is_duplicate order by step, created_at` : [];
+      return {
+        leads: page.map((r) => {
+          const l = leadRecord(r);
+          return { lead_id: String(l.id), email: l.email ?? null, stop_state: l.stop_state ?? null, do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, fit_flags: l.fit_flags ?? null,
+            drafts: Object.fromEntries(emails.filter((e) => e.lead_id === l.id).map((e) => [String(e.step), e.status === "drafted" ? e.review_status : e.status])), untrusted_text: { name: l.name ?? null } };
+        }),
+        more: rows.length > limit,
+      };
+    }),
 
     /** Adds leads from CSV text or pasted lines (duplicate check across campaigns). */
     importLeads: (campaignId: string, src: { csv?: string; text?: string }) =>

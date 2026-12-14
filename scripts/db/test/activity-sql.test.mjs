@@ -126,3 +126,25 @@ describe("chunk 11 activity on SQL", () => {
     });
   });
 });
+
+describe("connector reads (13 Dec, item 29)", () => {
+  test("hidden in the default list; shown with the Connector filter or show_reads; refusals and changes always show", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      const put = (id, tool, ok) => tx`insert into activity (id, blob_key, agent_id, category, summary, details, created_at, data)
+        values (${id}, ${id}, 'connector', 'connector', ${`zz-conn ${tool}`}, ${tx.json({ tool, ok })}, now(), '{}')`;
+      await put("zz-c-read", "get_lead", true);
+      await put("zz-c-refused", "get_lead", false);
+      await put("zz-c-send", "send_emails", true);
+      const got = async (p) => (await act(tx, "activity.list", { search: "zz-conn", ...p })).map((r) => r.id).sort();
+      assert.deepEqual(await got({}), ["zz-c-refused", "zz-c-send"]);
+      assert.deepEqual(await got({ category: "connector" }), ["zz-c-read", "zz-c-refused", "zz-c-send"]);
+      assert.deepEqual(await got({ show_reads: true }), ["zz-c-read", "zz-c-refused", "zz-c-send"]);
+    });
+  });
+
+  test("the hidden names are exactly the connector's read tools", async () => {
+    const { TOOLS } = await import("../../../netlify/functions/lib/connector/tools.ts");
+    assert.deepEqual([...ac.CONNECTOR_READS].sort(), TOOLS.filter((t) => t.level === "read").map((t) => t.name).sort());
+  });
+});

@@ -10,7 +10,7 @@
 import type { Sql, Tx } from "../db/client.ts";
 import { CampaignError } from "./campaigns.ts";
 import { leadSkipReason, cleanEmail, isJunkEmail, isGovEduEmail, emailKey } from "../outreach.ts";
-import { contactBlock, emptyContacts, type Contacts } from "../contacts.ts";
+import { contactBlock, emptyContacts, type Contacts } from "../contactrules.ts";
 import { campaignSkipCtx, withoutJunkEmail, NOT_FIT_REASONS } from "./leadrules.ts";
 import { leadFlags } from "./fitflags.ts";
 import { WHY_TEXT } from "./screenshots.ts";
@@ -201,7 +201,7 @@ async function savePage(sql: Q, leadId: string, p: TypedPage): Promise<void> {
 
 /** outreach.leads.update: the per-lead things you control, plus `email` (F16). Only the given fields change. */
 export async function update(sql: Q, params: Row): Promise<Row> {
-  const { campaign_id, lead_id, excluded, trade_override, owner_name, delete_drafts, excluded_reason, excluded_note, not_fit_kept, email } = params;
+  const { campaign_id, lead_id, excluded, trade_override, owner_name, delete_drafts, excluded_reason, excluded_note, not_fit_kept, email, category, city, note } = params;
   const pages = typedPages(params);
   if (typeof campaign_id !== "string" || !campaign_id || typeof lead_id !== "string" || !lead_id) fail(400, "campaign_id and lead_id required");
   if (excluded !== undefined && typeof excluded !== "boolean") fail(400, "excluded must be true or false");
@@ -210,12 +210,18 @@ export async function update(sql: Q, params: Row): Promise<Row> {
   if (not_fit_kept !== undefined && typeof not_fit_kept !== "boolean") fail(400, "not_fit_kept must be true or false");
   if (excluded_reason !== undefined && excluded_reason !== null && !NOT_FIT_REASONS.includes(excluded_reason as string)) fail(400, `excluded_reason must be one of: ${NOT_FIT_REASONS.join(", ")}`);
   if (excluded_note !== undefined && excluded_note !== null && typeof excluded_note !== "string") fail(400, "excluded_note must be text");
-  if (excluded === undefined && trade_override === undefined && owner_name === undefined && excluded_reason === undefined && excluded_note === undefined && not_fit_kept === undefined && email === undefined && !pages.length) fail(400, "nothing to update");
+  for (const [k, v] of Object.entries({ category, city, note })) if (v !== undefined && typeof v !== "string") fail(400, `${k} must be text`);
+  if (category === undefined && city === undefined && note === undefined && excluded === undefined && trade_override === undefined && owner_name === undefined && excluded_reason === undefined && excluded_note === undefined && not_fit_kept === undefined && email === undefined && !pages.length) fail(400, "nothing to update");
   const next = email === undefined ? undefined : checkedEmail(email);
   const lead = await lockedLead(sql, campaign_id as string, lead_id as string);
   const now = new Date();
   const cols: Row = { updated_at: now };
   const data: Row = {};
+  // "Edit details" (item 33d): empty text clears. City is a column and, for leads added by hand, also in `data`.
+  const clean = (v: unknown, max: number) => String(v).replace(/\s+/g, " ").trim().slice(0, max) || null;
+  if (category !== undefined) cols.category = clean(category, 80);
+  if (city !== undefined) { cols.city = clean(city, 80); data.city = cols.city; }
+  if (note !== undefined) data.note = clean(note, 500);
   if (excluded !== undefined) Object.assign(cols, { excluded, excluded_at: excluded ? now : null });
   if (not_fit_kept !== undefined) cols.not_fit_kept = not_fit_kept;
   if (excluded_reason !== undefined) cols.excluded_reason = excluded_reason;

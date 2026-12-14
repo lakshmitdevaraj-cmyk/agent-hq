@@ -10,23 +10,28 @@ export function useJob(onDone?: () => void) {
   const done = useRef(onDone); done.current = onDone;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-  const follow = useCallback(async (first: Job) => {
+  const track = useCallback(async (first: Job) => {
     const last = await watchJob({ call: (a, p) => call(a, p), wait, cancelled: () => !alive.current, onJob: (j) => { if (alive.current) setJob(j); } }, first);
     if (alive.current && last.status === "done") done.current?.();
   }, []);
+  /** Watches a job another button already queued (import, generate, review, website check). */
+  const follow = useCallback(async (first: Job) => {
+    setError(null);
+    try { await track(first); } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "Could not read the job"); }
+  }, [track]);
   const start = useCallback(async (kind: string, payload: Record<string, unknown>) => {
     setError(null);
-    try { await follow(await queueJob((a, p) => call(a, p), kind, payload)); }
+    try { await track(await queueJob((a, p) => call(a, p), kind, payload)); }
     catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "Could not start"); }
-  }, [follow]);
+  }, [track]);
   const resume = useCallback(async () => {
     if (!job) return;
     setError(null);
     try {
       const r = await call<{ job: Job }>("outreach.runner.resume", { id: job.id });
-      await follow(r.job);
+      await track(r.job);
     } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "Could not resume"); }
-  }, [job, follow]);
+  }, [job, track]);
   const running = job?.status === "queued" || job?.status === "running";
-  return { job, running, text: error ?? (job ? jobText(job) : null), error, start, resume, paused: job?.status === "paused" };
+  return { job, running, text: error ?? (job ? jobText(job) : null), error, follow, start, resume, paused: job?.status === "paused" };
 }

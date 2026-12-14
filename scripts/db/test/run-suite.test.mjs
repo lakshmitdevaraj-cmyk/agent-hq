@@ -52,6 +52,16 @@ test("a run that passes the limit is stopped with a clear message and exit 3", (
   assert.match(r.stderr, /Slowest finished files/);
 });
 
+// 12 Dec final run: 43 min 44 s against a 42 minute stop, and no stop. A timer counts only the time the machine was running;
+// a box that pauses loses minutes. The limit is now read off the clock. Here the clock jumps 10 minutes after half a second.
+test("the limit is measured on the clock, so a paused machine is still stopped", () => {
+  const jump = join(dir, "jump.mjs");
+  writeFileSync(jump, "const real = Date.now, t0 = real(); Date.now = () => real() + (real() - t0 > 500 ? 600000 : 0);");
+  const r = spawnSync(process.execPath, ["--import", jump, "scripts/db/run-suite.mjs", "--max-minutes", "5", "--out", dir, slow], { encoding: "utf8", timeout: 60000, env });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /STOPPED at 5 minutes/);
+});
+
 test("the whole suite refuses to run on the Mac (no InstaBox marker) and points to test:box; a few files are still allowed", () => {
   const r = run();
   assert.equal(r.status, 2);
@@ -60,4 +70,19 @@ test("the whole suite refuses to run on the Mac (no InstaBox marker) and points 
   assert.ok(!/Expected time/.test(r.stdout), "nothing started");
   const few = run("--out", dir, quick);
   assert.equal(few.status, 0, "test:area style runs are not refused");
+});
+
+// 13 Dec final run: stopped at 60 minutes with "(none had finished)", and the totals had no "slowest files", because the runner looked for
+// lines the TAP never contains. Each test process now prints its own running time when it exits.
+test("a finished run lists each file's time under slowest files", () => {
+  const r = run("--out", dir, quick);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /slowest files:\n\s+\d+ s\s+quick\.test\.mjs/);
+});
+
+test("a stopped run lists what finished with its time and names what did not", () => {
+  const r = run("--serial", "--max-minutes", "0.1", "--out", dir, quick, slow);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /Slowest finished files so far:\n\s+\d+ s\s+quick\.test\.mjs/);
+  assert.match(r.stderr, /Not reported as finished \(1\): \S*slow\.test\.mjs/);
 });

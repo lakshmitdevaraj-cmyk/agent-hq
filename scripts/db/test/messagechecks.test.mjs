@@ -22,13 +22,12 @@ const ids = (body, lead = LEAD, kind = "email1", to) => mc.messageChecks(kind, b
 const B = (greet, rest = "Calls come in while the crew is out. Want me to send a short recording?") => `${greet}\n\n${rest}`;
 
 describe("5b lead-aware checks", () => {
-  test("F35 domain: another business's domain is Check this; near-misses: same site, a mail sub-domain, free mail", () => {
-    assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "rob@madeup-other-test.com" }), ["recipient-domain:soft"]);
+  test("13 Dec (item 11): an address on another domain than the website is no longer warned about", () => {
+    assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "rob@madeup-other-test.com" }), []);
     assert.deepEqual(ids(B("Hi there,")), []);
     assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "office@mail.madeupplumbing-test.com" }), []);
     assert.deepEqual(ids(B("Hi there,"), { ...LEAD, email: "madeupplumbing@gmail.com" }), []);
-    // The draft's own address wins over the lead's (an edited recipient is what gets sent).
-    assert.deepEqual(ids(B("Hi there,"), LEAD, "email1", "pat@madeup-other-test.com"), ["recipient-domain:soft"]);
+    assert.deepEqual(ids(B("Hi there,"), LEAD, "email1", "pat@madeup-other-test.com"), []);
   });
 
   test("F35 greeting: \"Hi Dana\" to someone else's personal address is Check this; near-misses: her address, initial + surname, a shared mailbox", () => {
@@ -90,8 +89,9 @@ describe("5b on save and on re-check (dev, rolled back)", () => {
   };
 
   test("codeCheckDraft runs the lead-aware checks on save (any framework)", async () => {
-    const ck = await n.callWrite(async (tx) => checks.codeCheckDraft(tx, await seed(tx, B("Hi there,"))));
-    assert.ok(ck.hits.some((h) => h.id === "recipient-domain"), JSON.stringify(ck.hits.map((h) => h.id)));
+    const ck = await n.callWrite(async (tx) => checks.codeCheckDraft(tx, await seed(tx, B("Hi Dana,"))));
+    assert.ok(ck.hits.some((h) => h.id === "greeting-recipient"), JSON.stringify(ck.hits.map((h) => h.id)));
+    assert.ok(!ck.hits.some((h) => h.id === "recipient-domain"));
     assert.equal(ck.status, "check");
   });
 
@@ -126,7 +126,11 @@ describe("5b named cases on their real drafts (dev, read only)", { skip: !exists
       const rows = await n.call((tx) => tx`select e.* from emails e join leads l on l.id = e.lead_id where lower(l.name) like ${`%${c.name_like}%`} and l.merged_into is null and e.status = 'drafted' and not e.is_duplicate order by e.step`);
       assert.ok(rows.length > 0, `named case ${checked + 1} has drafts on dev`);
       for (const r of rows) {
-        if (c.expect_hit) {
+        // 13 Dec (item 11): the website-domain warning was removed; a named case that expected it now must not get it.
+        if (c.expect_hit === "recipient-domain") {
+          const ck = await n.call((tx) => checks.codeCheckDraft(tx, r));
+          assert.ok(!ck.hits.some((h) => h.id === "recipient-domain"), `named case ${checked + 1} step ${r.step}: the removed warning`);
+        } else if (c.expect_hit) {
           const ck = await n.call((tx) => checks.codeCheckDraft(tx, r));
           assert.ok(ck.hits.some((h) => h.id === c.expect_hit), `named case ${checked + 1} step ${r.step}: expected ${c.expect_hit}, got ${ck.hits.map((h) => h.id)}`);
           assert.notEqual(ck.status, "ready", `named case ${checked + 1} step ${r.step} is not ready`);

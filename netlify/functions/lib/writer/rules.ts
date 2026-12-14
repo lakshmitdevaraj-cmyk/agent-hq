@@ -37,6 +37,6 @@ export function socialRow(rules: string, step: number): string {
 
 /** The agreed proof line (section 5, quoted in the rules file), so the checks know "books a discussion call" there is the proof, not an ask. */
 export function proofLine(rules: string): string {
-  const m = /Proof line\*\*[^"\n]*"([^"\n]+)"/.exec(rules);
+  const m = /Proof line[^*\n]*\*\*[^"\n]*"([^"\n]+)"/.exec(rules);
   return m ? m[1].trim() : "";
 }

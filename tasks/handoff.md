@@ -602,5 +602,21 @@ Area tests only, all on the box; the only failure left in the files run is email
 
 ## 12 Dec: Sunday deploy batch (5fe4453..259c1f6, NOT merged, NOT deployed)
 - A1: `INSTABOX_RUNNER_PROJECT` (alcance-test | alcance-live) with `INSTABOX_RUNNER_DIR`; alcance-live only from its own folder. A2: a runner takes queued jobs up to 25 or 20 minutes. A3: Apify / Gemini keys from Settings when the environment has none (`runner/keys.ts`). B1 "Test passed at"; B2 "Change signing secret".
-- InstaBox: `/data/home/alcance-live` (main, npm ci done) with `db/local/.env.live` holding the marker and an EMPTY address. Waiting on Lakshmi: fill it, add the two Netlify variables, then her "go" to merge and deploy. Steps: `p4-reports/sunday-batch-report.md`.
+- InstaBox: `/data/home/alcance-live` (main, npm ci done) with `db/local/.env.live` holding the marker and an EMPTY address. Done since (13 Dec): the address is filled in and the app is live at https://shiftforge-hq.netlify.app. Steps: `p4-reports/sunday-batch-report.md`.
 - Area tests only: 52/52 on the box, screen test 4/4, tsc clean, two-job proof on alcance-test (`scripts/runner/prove-drain.mjs`). No full suite.
+
+## 13 Dec: go-live fix batch (branch `rebuild/p3-screens`, base b793212; NOT merged, NOT deployed)
+Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/batch-13dec-report.md`. Area tests only: `npm run test:box -- --area <files>`; the full suite only on "final run".
+- Step 1, old tests (016a238). Step 2, migration 0033 on alcance-test only (84d9fa0). Step 3, site checks (4d6bd7e). Step 4, owner / Keep anyway / domain warning, rules version 15 (eecf6ea). Step 5, connector drafts are four-step (2a24489, f5bece0).
+- Waiting for Lakshmi's go AFTER the deploy: `node scripts/db/fix-connector-oneoff.mjs --project alcance-live --apply` (dry run first). Migration 0033 is also needed on alcance-live at deploy.
+- Step 6 (b9e2d4e..a746830): Generate, Review and Resume are runner jobs; the reviewer is `lib/writer/review.ts`; models from Settings. Step 7 (a3ab7ac): Check websites and lead import are jobs.
+- Added by Lakshmi: item 39 (tracker "not checked" column and filter), build in step 12; text is in the report.
+- Step 8 (0f4d5bf): InstaBox, GitHub at 2 min, Netlify at 5 min (`runner-watch-background`, `runner-run-background`, `runner/netlify.ts`). 189/189.
+- Step 9 (b4ce69c): get_drafts, list_campaign_leads, save_drafts, save_social_draft, add_lead test. 92/92.
+- Step 10 (d06dfdf): `mark_ready` and `send_emails` (gate in `lib/alcance/sendgate.ts`); the four approval tools are gone. Test leads can't be sent from the connector.
+- Step 11 (e9df056): writing rules v3.4; email 1 and first messages open from a saved fact (warning only). Rules version not bumped.
+- Step 12 (e8efc4f): items 23, 24, 25, 27, 29, 30, 32, 39. Fixed a step 6 regression in `src/lib/api.ts` (7 `api-keyrace` tests).
+- Step 13 (af268fa): items 33a to 33e. Item 37: go-live runbook text (address, rollback by publishing the previous deploy, InstaBox env file).
+- Next: `npx tsc -b` and `netlify build --offline --context production` on the Mac, then stop. No merge, no deploy. Full suite only on "final run".
+- 13/14 Dec, the first final run did not finish: InstaBox paused it (idle 30 minutes, even with the suite running). Fixed: `test:box` takes a one-hour activity lease (`scripts/db/boxlease.mjs`; the free plan also pauses after 120 minutes running, so a full run needs 70 left); the runner lists each file's time; `emails-equiv` declares the saved-fact warning; `forms-sql` cleans its activity entry. Then the full suite again.
+- 14 Dec: final run passed at `d4eba1a`: 1,239/1,239 in 44 min 31 s, 84.2 MB. Next is Lakshmi's call: merge and deploy (see "At deploy" in the batch report: migration 0033 on alcance-live first). Nothing merged or deployed.

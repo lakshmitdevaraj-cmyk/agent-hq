@@ -14,6 +14,7 @@
 // so its ids are worked out once from a slim read and kept for 90 seconds (`deps.cache`); the list query then leaves them out.
 import { CampaignError } from "./campaigns.ts";
 import { leadRecord, type Q } from "./leads.ts";
+import { leadFlags } from "./fitflags.ts";
 import { campaignSkipCtx, autoNotFit } from "./leadrules.ts";
 import { prospectRows } from "./search.ts";
 import { refreshForLeads } from "./followups.ts";
@@ -32,6 +33,8 @@ const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
 export const SOCIAL = ["all", "sent", "page_not_messaged", "none"] as const;
+/** A website with no saved website check, or one whose last check failed (item 39). */
+const SITE_UNCHECKED = "nullif(btrim(l.website), '') is not null and (l.site_check->>'checked_at' is null or l.site_check->>'error' is not null)";
 export const FACEBOOK = ["any", "unchecked", "real", "gone", "not_fit"] as const;
 export const HAS = ["linkedin", "facebook", "instagram", "whatsapp", "contact_form", "email", "phone"] as const;
 const SORTS = ["gap", "name", "newest", "campaign"] as const;
@@ -77,7 +80,7 @@ export const clearTrackerCache = () => { autoCache = null; };
 
 export type Filters = {
   q: string; status: (typeof STATUSES)[number]; social: (typeof SOCIAL)[number]; campaign: string | null; has: string[]; niche: string | null;
-  highGap: boolean; lastDays: number | null; fbChecked: boolean; facebook: (typeof FACEBOOK)[number]; leadGen: boolean; showTest: boolean;
+  highGap: boolean; lastDays: number | null; fbChecked: boolean; facebook: (typeof FACEBOOK)[number]; leadGen: boolean; showTest: boolean; siteUnchecked: boolean;
   sort: (typeof SORTS)[number]; dir: "asc" | "desc"; limit: number; offset: number; mode: "page" | "ids" | "all"; facets: boolean;
 };
 
@@ -111,7 +114,7 @@ export function checkedFilters(p: Row): Filters {
   if (!(Number.isInteger(offset) && (offset as number) >= 0 && (offset as number) <= 1_000_000)) fail(400, "offset must be a whole number, 0 or more");
   const mode = bool(p.all, "all") ? "all" : bool(p.ids, "ids") ? "ids" : "page";
   return {
-    q: qRaw, status, social, campaign: campaign as string | null, has, niche: niche as string | null, highGap: bool(p.high_gap, "high_gap"), lastDays,
+    q: qRaw, status, social, campaign: campaign as string | null, has, niche: niche as string | null, highGap: bool(p.high_gap, "high_gap"), siteUnchecked: bool(p.site_unchecked, "site_unchecked"), lastDays,
     fbChecked: bool(p.fb_checked, "fb_checked"), facebook, leadGen: bool(p.lead_gen, "lead_gen"), showTest: bool(p.show_test, "show_test"),
     sort, dir, limit: limit as number, offset: offset as number, mode, facets: bool(p.facets, "facets"),
   };
@@ -127,6 +130,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
   if (f.q) where.push(`l.search ilike ${p(likePattern(f.q.toLowerCase()))}`);
   if (f.niche) where.push(`l.category = ${p(f.niche)}`);
   if (f.highGap) where.push("l.gap_score >= 60");
+  if (f.siteUnchecked) where.push(SITE_UNCHECKED);
   if (f.fbChecked) where.push("l.data->>'fb_checked' is not null");
   // Facebook, as a choice: a saved page check by its result, or "has a page, not checked yet" (a Facebook link and no check saved).
   if (f.facebook === "unchecked") where.push("l.data->>'fb_checked' is null and exists (select 1 from lead_social_links fl where fl.lead_id = l.id and fl.kind = 'facebook')");
@@ -181,8 +185,9 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
           when b.kinds && array['facebook', 'instagram', 'linkedin_company', 'linkedin_person'] then 'page_not_messaged'
           else 'none' end as social_state
       from (
-        select l.id, l.campaign_id, l.name, l.owner_name, l.email, l.phone, l.website, l.gap_score, l.created_at, l.category, l.is_test,
+        select l.id, l.campaign_id, l.name, l.owner_name, l.email, l.phone, l.website, l.gap_score, l.created_at, l.category, l.is_test, (${SITE_UNCHECKED}) as site_unchecked,
           l.stop_state, l.do_not_contact, l.data->>'reply_status' as rs, l.data->>'check_back_on' as check_back_on,
+          l.stopped_at, l.do_not_contact_at, l.data->>'stop_channel' as stop_channel, l.data->>'stop_note' as stop_note, sc.dated as sent_dated,
           (l.excluded or l.id = any(${hidden})) as not_fit,
           l.site_check->>'whatsapp_url' as whatsapp_url, l.site_check->>'contact_form_url' as contact_form_url,
           c.name as campaign_name,
@@ -193,9 +198,10 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
         left join campaigns c on c.id = l.campaign_id
         left join (select lead_id, max(step) filter (where status = any(${p(SENT, "::text[]")})) as step, max(sent_at) filter (where status = any(${p(SENT, "::text[]")})) as last_at
                    from emails where not is_duplicate group by lead_id) e on e.lead_id = l.id
-        left join (select lead_id, array_agg(distinct channel) as channels, max(at) as last_at from (
+        left join (select lead_id, array_agg(channel order by channel) as channels, max(at) as last_at, json_object_agg(channel, at) as dated from (
+                   select lead_id, channel, max(at) as at from (
                      select lead_id, channel, sent_at as at from social_messages where status = 'sent' and not is_duplicate and channel = any(${p(SOCIAL_CHANNELS, "::text[]")})
-                     union all select lead_id, channel, sent_at as at from touches where channel = any(${p(SOCIAL_CHANNELS, "::text[]")})) x group by lead_id) sc on sc.lead_id = l.id
+                     union all select lead_id, channel, sent_at as at from touches where channel = any(${p(SOCIAL_CHANNELS, "::text[]")})) x group by lead_id, channel) y group by lead_id) sc on sc.lead_id = l.id
         left join (select lead_id, array_agg(kind) as kinds from lead_social_links group by lead_id) k on k.lead_id = l.id
         where ${where.join(" and ")}
       ) b
@@ -205,8 +211,8 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
       ${f.mode === "ids"
         ? `(select coalesce(json_agg(x.id), '[]') from (select s.id from f s order by ${order} ${page}) x) as ids, '[]'::json as rows`
         : `'[]'::json as ids, (select coalesce(json_agg(x), '[]') from (
-             select s.id, s.campaign_id, s.campaign_name, s.name, s.owner_name, s.email, s.phone, s.website, s.gap_score, s.created_at, s.is_test,
-                    s.status_key, s.email_step, s.social_state, s.sent_channels, s.rs, s.check_back_on, s.whatsapp_url, s.contact_form_url,
+             select s.id, s.campaign_id, s.campaign_name, s.name, s.owner_name, s.email, s.phone, s.website, s.gap_score, s.created_at, s.is_test, s.site_unchecked,
+                    s.status_key, s.email_step, s.social_state, s.sent_channels, s.rs, s.check_back_on, s.stop_state, s.stopped_at, s.do_not_contact_at, s.stop_channel, s.stop_note, s.sent_dated, s.email_last_at, s.whatsapp_url, s.contact_form_url,
                     greatest(s.email_last_at, s.social_last_at) as last_contact_at,
                     (select coalesce(json_object_agg(k.kind, k.url), '{}'::json) from lead_social_links k where k.lead_id = s.id) as social_links
              from f s order by ${order} ${page}) x) as rows`}`;
@@ -222,6 +228,19 @@ export const statusLabel = (key: string): string => (key.startsWith("emailed_") 
 const socialLabel = (state: string, channels: string[]): string =>
   state === "sent" ? `${channels.map((c) => CHANNEL_NAME[c] ?? c).sort().join(" + ")} sent` : state === "page_not_messaged" ? "Has page, not messaged" : "No social page";
 
+const day = (v: unknown): string => new Date(String(v)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** A stopped lead in one line, in date order (item 33b): "Facebook sent 10 Dec · Do not contact 12 Dec". */
+function stopLine(r: Row, status: string): string | null {
+  if (!r.stop_state || r.stop_state === "none") return null;
+  const stoppedAt = r.stop_state === "do_not_contact" ? r.do_not_contact_at ?? r.stopped_at : r.stopped_at;
+  if (!stoppedAt) return null;
+  const events: Array<{ at: unknown; what: string }> = Object.entries((r.sent_dated as Row | null) ?? {}).map(([c, at]) => ({ at, what: `${CHANNEL_NAME[c] ?? c} sent` }));
+  if (r.email_step !== null && r.email_step !== undefined && r.email_last_at) events.push({ at: r.email_last_at, what: `Email ${r.email_step} sent` });
+  const sorted = events.sort((a, b) => Date.parse(String(a.at)) - Date.parse(String(b.at)));
+  return [...sorted, { at: stoppedAt, what: statusLabel(status) }].map((e) => `${e.what} ${day(e.at)}`).join(" · ");
+}
+
 function trackerRow(r: Row): Row {
   const links = { ...((r.social_links as Row) ?? {}) } as Record<string, string>;
   const all: Record<string, string | null> = {
@@ -234,13 +253,15 @@ function trackerRow(r: Row): Row {
   return {
     id: r.id, campaign_id: r.campaign_id ?? null, campaign_name: r.campaign_name ?? null, name: r.name ?? null, owner_name: r.owner_name ?? null,
     email, phone: (r.phone as string | null) || null, website: all.website, gap_score: r.gap_score === null || r.gap_score === undefined ? null : Number(r.gap_score),
-    is_test: r.is_test === true, created_at: iso(r.created_at),
+    site_unchecked: r.site_unchecked === true, is_test: r.is_test === true, created_at: iso(r.created_at),
     status, status_label: statusLabel(status), email_step: (r.email_step as number | null) ?? null,
     social_state: r.social_state, social_label: socialLabel(String(r.social_state), channels), social_channels: channels,
     links: Object.fromEntries(Object.entries(all).filter(([, v]) => v)),
     reply_status: status === "interested" || status === "not_now" ? status : status === "replied" ? "replied" : status === "do_not_contact" ? "do_not_contact" : null,
     check_back_on: status === "not_now" ? (r.check_back_on as string | null) ?? null : null,
     last_contact_at: iso(r.last_contact_at),
+    stop_line: stopLine(r, status),
+    ...(status === "do_not_contact" ? { stop_channel: (r.stop_channel as string | null) ?? null, stop_note: (r.stop_note as string | null) ?? null, stop_date: iso(r.do_not_contact_at ?? r.stopped_at) } : {}),
   };
 }
 
@@ -303,8 +324,11 @@ export async function lead(q: Q, params: Row): Promise<Row> {
   if (!row) fail(404, "lead not found");
   const [pr] = await prospectRows(q, [row]);
   const bounce = row.stop_state === "bounced" ? (await bounceInfo(q, [id as string])).get(id as string) ?? null : null;
-  return { ...pr, ...replyStatusOf(row), bounce, ...(bounce ? { status_label: bouncedLabel(bounce) } : {}) };
+  const extra = (row.data as Row | null) ?? {};
+  return { ...pr, category: row.category ?? null, city: row.city ?? extra.city ?? null, note: extra.note ?? null, fit_flags: leadFlags(leadRecord(row)), ...replyStatusOf(row), bounce, ...(bounce ? { status_label: bouncedLabel(bounce) } : {}) };
 }
+
+const STOP_CHANNELS = ["email", "facebook", "instagram", "linkedin", "phone"];
 
 // ── Reply status ───────────────────────────────────────────────────────────
 
@@ -315,6 +339,11 @@ export async function setReplyStatus(q: Q, params: Row, deps: TrackerDeps = {}):
   if (!(REPLY_STATUSES as readonly unknown[]).includes(status)) fail(400, `status must be one of: ${REPLY_STATUSES.join(", ")}`);
   const st = status as ReplyStatus;
   const now = deps.now?.() ?? new Date();
+  // Where they said no (item 33e): kept with the lead, shown on its row. It changes nothing about who is blocked.
+  const channel = params.stop_channel === undefined || params.stop_channel === "" ? null : params.stop_channel;
+  if (channel !== null && !STOP_CHANNELS.includes(channel as string)) fail(400, `stop_channel must be one of: ${STOP_CHANNELS.join(", ")}`);
+  const note = typeof params.stop_note === "string" ? params.stop_note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  const where = { ...(channel ? { stop_channel: channel as string } : {}), ...(note ? { stop_note: note } : {}) };
   let back: string | null = null;
   if (st === "not_now") {
     const [{ today }] = await q`select (now() at time zone settings_time_zone())::date::text as today`;
@@ -328,7 +357,7 @@ export async function setReplyStatus(q: Q, params: Row, deps: TrackerDeps = {}):
     // The same as an opt-out reply: this lead and every lead on its address, unsent drafts removed (sent emails stay).
     const hit = await q`update leads set do_not_contact = true, status = 'do_not_contact', do_not_contact_at = ${now}, do_not_contact_reason = 'marked by hand',
                           stop_state = 'do_not_contact', stop_reason = coalesce(nullif(stop_reason, ''), 'marked by hand'), stopped_at = coalesce(stopped_at, ${now}),
-                          data = (data - 'reply_status' - 'check_back_on'), updated_at = ${now}
+                          data = (data - 'reply_status' - 'check_back_on' - 'stop_channel' - 'stop_note') || ${q.json(where as never)}, updated_at = ${now}
                         where id = ${lead_id} or (${lead.email_key as string | null}::text is not null and email_key = ${lead.email_key as string | null}) returning id`;
     const ids = hit.map((r) => String(r.id));
     draftsRemoved = ids.length ? (await q`delete from emails where lead_id = any(${ids}::text[]) and status = 'drafted' returning 1`).length : 0;
@@ -339,7 +368,7 @@ export async function setReplyStatus(q: Q, params: Row, deps: TrackerDeps = {}):
               status = case when status = 'do_not_contact' then null else status end,
               stop_state = 'replied', stop_reason = case when stop_state = 'replied' then stop_reason else 'sorted by hand' end,
               stopped_at = coalesce(stopped_at, ${now}),
-              data = ((data - 'reply_status' - 'check_back_on' - 'do_not_contact_reply_id') || ${q.json(extra as never)}), updated_at = ${now}
+              data = ((data - 'reply_status' - 'check_back_on' - 'do_not_contact_reply_id' - 'stop_channel' - 'stop_note') || ${q.json(extra as never)}), updated_at = ${now}
             where id = ${lead_id}`;
   }
   await q`insert into activity (id, blob_key, agent_id, category, summary, details, created_at) values (${`rs-${lead_id}-${now.getTime()}`}, ${`${now.toISOString()}-rs-${lead_id}`}, null, 'outreach', ${`Marked lead ${lead_id} as ${st.replace(/_/g, " ")}`}, '{}', ${now})`;

@@ -34,7 +34,7 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
     const cap = Math.max(1, Math.min(200, typeof capSetting === "number" ? capSetting : DEFAULT_CAP));
     const rows = await ctx.q`select l.*, (s.saved_at >= ${startedAt}) as shot_done from leads l left join lead_screenshots s on s.campaign_id = l.campaign_id and s.lead_id = l.id
       where l.campaign_id = ${campaignId} and l.merged_into is null and l.website is not null and btrim(l.website) <> ''
-        and ${forced ? ctx.q`l.id = ${forced}` : ctx.q`(not l.excluded and not l.is_test and l.stop_state not in ('do_not_contact') and l.site_check->>'needs_browser' = 'true' and coalesce(l.site_check->>'via', '') <> 'browser')`}
+        and ${forced ? ctx.q`l.id = ${forced}` : ctx.q`(not l.excluded and not l.is_test and l.stop_state not in ('do_not_contact') and l.site_check->>'needs_browser' = 'true' and coalesce(l.site_check->>'via', '') <> 'browser' and l.site_check->>'browser_attempted_at' is null)`}
       order by (case when l.email is not null and btrim(l.email) <> '' then 0 else 1 end), l.created_at, l.id`;
     // New leads count against the cap; one already browser-checked in this campaign can be re-checked for free.
     let room = Math.max(0, cap - checked.size);
@@ -50,10 +50,16 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
     if (sites.length === 0) { await ctx.progress({ done, total, note: "browser_check" }); return; }
 
     const apify = o.apify ?? realApify(process.env, fetch, { onStart: () => { void countUsage(ctx.q, "apify", { source: "runner" }); } });
-    const { runId } = await apify.start(browserInput(sites));
+    // The run's id is kept on the job: a run taken over (or put back before a time limit) reads it instead of paying again.
+    let runId = typeof ctx.state.apify_run_id === "string" ? ctx.state.apify_run_id : "";
+    if (!runId) {
+      ({ runId } = await apify.start(browserInput(sites)));
+      await ctx.saveState({ apify_run_id: runId });
+    }
     const t0 = Date.now();
     let status = "RUNNING", datasetId: string | null = null;
     while (Date.now() - t0 < MAX_WAIT_MS) {
+      ctx.checkTime();
       await new Promise((r) => setTimeout(r, o.pollMs ?? 7000));
       const st = await apify.status(runId);
       status = st.status; datasetId = st.datasetId ?? datasetId;
