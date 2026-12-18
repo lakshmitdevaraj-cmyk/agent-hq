@@ -28,7 +28,7 @@ const withConn = (fn, opts = {}) => n.callWrite(async (t) => {
 });
 
 export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads", "ready_to_send", "due_not_ready", "lead_history"];
-export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft"];
+export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft", "set_lead_email", "save_lead_link", "add_lead_fact", "edit_social_draft", "delete_social_draft"];
 export const SEND_TOOLS = ["mark_ready", "send_emails"];
 const NEVER = ["approval.create", "approve", "approve_request", "approve_send", "config.set", "config.status", "agent.register", "agent.list", "auth.rotate",
   "outreach.settings.set", "settings", "webhook.create", "webhook.set_secret", "data.export", "data.import", "outreach.campaign.delete", "outreach.leads.delete",

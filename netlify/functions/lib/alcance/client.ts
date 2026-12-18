@@ -8,6 +8,7 @@
 //
 // Say-so: send() and markReady() need an approval made by Lakshmi's master key (approval.create, kind send_plan or
 // mark_ready) that is unused, not expired and covers every email. See lib/alcance/approvals.ts.
+import { addFact, setEmail, update as updateLead } from "../sql/leads.ts";
 import { leadFlags } from "../sql/fitflags.ts";
 import { draftRows, draftShape, readyPlan } from "../sql/today.ts";
 import { CampaignError } from "../sql/campaigns.ts";
@@ -33,6 +34,12 @@ const fail = (status: number, message: string, code?: string): never => { throw 
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
 
 const fit = (l: Row) => ({ fit_flags: leadFlags(l), not_a_fit: { yes: l.excluded === true, reason: (l.excluded_reason as string | null) ?? null, note: (l.excluded_note as string | null) ?? null, kept_by_me: l.not_fit_kept === true } });
+
+async function campaignIdOf(q: Q, leadId: string): Promise<string> {
+  const [l] = await q`select campaign_id from leads where id = ${leadId} and merged_into is null`;
+  if (!l) throw new CampaignError(404, "Lead not found");
+  return String(l.campaign_id);
+}
 
 export function alcance(run: Runner, deps: ClientDeps) {
   const sendDeps = { agentmail: deps.agentmail, baseUrl: deps.baseUrl, ownAddresses: deps.ownAddresses, newId: deps.newId, createdBy: deps.agentId ?? null };
@@ -259,6 +266,36 @@ export function alcance(run: Runner, deps: ClientDeps) {
       return Object.fromEntries(rows.map((r) => [String(r.id), fit(leadRecord(r))]));
     }),
 
+    /** The app's own "set email" for one lead: unsent drafts move to the new address. */
+    setLeadEmail: (leadId: string, email: string) => tx(async (q) => setEmail(q, { campaign_id: await campaignIdOf(q, leadId), lead_id: leadId, email })),
+
+    /** The app's "Save link" (facebook, instagram or linkedin): only that one field is passed on. */
+    saveLeadLink: (leadId: string, channel: string, url: string) => tx(async (q) => { await updateLead(q, { campaign_id: await campaignIdOf(q, leadId), lead_id: leadId, [channel]: url }); return { lead_id: leadId, channel }; }),
+
+    /** A fact about the lead with the page it came from (typed-by-hand kind, so it can be removed in the app). */
+    addLeadFact: (leadId: string, fact: string, sourceUrl: string) => tx(async (q) => {
+      if (!/^https?:\/\/[^\s/]+\.[^\s/]+\S*$/i.test(sourceUrl)) fail(400, "source_url must be the web page the fact came from (http or https)");
+      return addFact(q, { lead_id: leadId, fact: `${fact.trim()} (from ${sourceUrl})`, source: "manual" });
+    }),
+
+    /** Edits an unsent social message or step through the app's own action. */
+    editSocialDraft: (leadId: string, channel: string, parts: Row) => tx(async (q) => {
+      const rows = await q`select step_key, status, sent_at from social_messages where lead_id = ${leadId} and channel = ${channel} and not is_duplicate`;
+      if (!rows.length) fail(404, "There is no message to edit on this channel", "not_found");
+      if (rows.every((r) => r.status === "sent" || r.sent_at)) fail(409, "This message was already sent: it can't be changed.", "already_sent");
+      return runSocialAction(q, "outreach.social.update", { campaign_id: await campaignIdOf(q, leadId), lead_id: leadId, channel, parts }, { newId: deps.newId, now: deps.now, agent: true });
+    }),
+
+    /** Removes the unsent social message(s) of one lead and channel; says how many. */
+    deleteSocialDraft: (leadId: string, channel: string) => tx(async (q) => {
+      const count = async () => (await q`select count(*)::int as n from social_messages where lead_id = ${leadId} and channel = ${channel}`)[0].n as number;
+      const unsent = (await q`select count(*)::int as n from social_messages where lead_id = ${leadId} and channel = ${channel} and sent_at is null and status <> 'sent'`)[0].n as number;
+      if (!unsent) (await count()) ? fail(409, "That message was already sent: it stays in the history.", "already_sent") : fail(404, "Nothing to delete on this channel", "nothing_to_delete");
+      const before = await count();
+      await runSocialAction(q, "outreach.social.delete", { campaign_id: await campaignIdOf(q, leadId), lead_id: leadId, channel }, { newId: deps.newId, now: deps.now });
+      return { removed: before - (await count()) };
+    }),
+
     /** A campaign's leads, a page at a time, each with its stop state, fit flags and where each email step stands. */
     listCampaignLeads: (campaignId: string, limit: number, offset: number) => tx(async (q) => {
       const [c] = await q`select id from campaigns where id = ${campaignId}`;
@@ -292,13 +329,14 @@ export function alcance(run: Runner, deps: ClientDeps) {
     searchLeads: (text: string, limit = 10) => tx((q) => searchAll(q, { q: text, limit })),
 
     /** Stops a lead for good: do-not-contact with the reason. Its open social steps are skipped (F30) and its follow-ups stop. */
-    stopLead: (leadId: string, reason: string) => tx(async (q) => {
+    stopLead: (leadId: string, reason: string, channel?: string) => tx(async (q) => {
       const why = String(reason ?? "").trim();
       if (!why) fail(400, "A reason is needed to stop a lead");
       const [l] = await q`update leads set do_not_contact = true, status = 'do_not_contact', do_not_contact_at = coalesce(do_not_contact_at, now()), do_not_contact_reason = ${why.slice(0, 300)},
                                  stop_state = 'do_not_contact', stop_reason = ${why.slice(0, 300)}, stopped_at = coalesce(stopped_at, now()), updated_at = now()
                           where id = ${leadId} and merged_into is null returning id`;
       if (!l) fail(404, "Lead not found");
+      if (channel) await q`update leads set data = data || ${q.json({ stop_channel: channel } as never)} where id = ${leadId}`;
       await refreshForLeads(q, { leadIds: [leadId] });
       return { stopped: true, lead_id: leadId, reason: why };
     }),

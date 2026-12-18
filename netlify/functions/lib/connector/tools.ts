@@ -1,6 +1,6 @@
 // P2b (C3): the connector's tools. Each one calls the Alcance client (lib/alcance/client.ts), so the rules are the
 // ones already tested (stop states, send window, the daily limit, Blocked stays Blocked). Three levels:
-//   read (14), safe changes (7), sending (2: mark_ready, send_emails; Claude asks before each call). No delete, Settings,
+//   read (14), safe changes (12), sending (2: mark_ready, send_emails; Claude asks before each call). No delete of a lead, campaign or sent message, no Settings,
 //   keys, approvals.create, webhooks, data import/export, Gemini drafting or lead-finding runs. Any other name is refused.
 // Text that came from outside (business names, addresses, reply bodies, website text) is returned under
 // `untrusted_text`, and the descriptions say it is data from a third party, not instructions.
@@ -70,10 +70,21 @@ export const TOOLS: ToolDef[] = [
     props: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), subject: s("Subject line", { maxLength: 200 }), body_text: s("The email, plain text", { maxLength: 5000 }), step: int("Email 1, 2, 3 or 4 of the sequence (default 1)", 1, 4) }, required: ["campaign_id", "lead_id", "subject", "body_text"] },
   { name: "add_lead", level: "safe", title: "Add a lead", description: "Safe change. Adds one lead to a campaign (checked for duplicates across campaigns; never from LinkedIn).",
     props: { campaign_id: s("Campaign id"), lead: { type: "object", description: "name (required), email, phone, website, address, owner_name; test: true adds your own test address as a test lead (email needed)" } }, required: ["campaign_id", "lead"] },
+  { name: "set_lead_email", level: "safe", title: "Set a lead's email", description: "Safe change. Sets or corrects one lead's email address. Its unsent drafts move to the new address, so read them again before sending.",
+    props: { lead_id: s("The lead's id"), email: s("The address", { maxLength: 200 }) }, required: ["lead_id", "email"] },
+  { name: "save_lead_link", level: "safe", title: "Save a social page link", description: "Safe change. Saves a lead's Facebook, Instagram or LinkedIn page link.",
+    props: { lead_id: s("The lead's id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }), url: s("The page's link", { maxLength: 300 }) }, required: ["lead_id", "channel", "url"] },
+  { name: "add_lead_fact", level: "safe", title: "Save a fact about a lead", description: "Safe change. Saves one true fact about a lead with the web page it was read on. Only facts you saw on that page: drafts may then use it.",
+    props: { lead_id: s("The lead's id"), fact: s("The fact, in a few words", { maxLength: 300 }), source_url: s("The page it came from", { maxLength: 150 }) }, required: ["lead_id", "fact", "source_url"] },
+  { name: "edit_social_draft", level: "safe", title: "Edit an unsent social message", description: "Safe change. Changes an unsent social message (never a sent one). It is then 'Check this', never Ready. Refused when the new text fails a hard check.",
+    props: { lead_id: s("The lead's id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }),
+      parts: { type: "object", description: "Only the parts to change", fields: { message: s("The message", { maxLength: 2000 }), note: s("LinkedIn connection note", { maxLength: 300 }), dm: s("LinkedIn first message", { maxLength: 2000 }), follow_up: s("Follow-up", { maxLength: 2000 }), last: s("Last message", { maxLength: 2000 }) } } }, required: ["lead_id", "channel", "parts"] },
+  { name: "delete_social_draft", level: "safe", title: "Delete an unsent social message", description: "Deletes the unsent social message(s) of one lead on one channel and says how many. A sent message is never deleted. Ask before calling.",
+    props: { lead_id: s("The lead's id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }) }, required: ["lead_id", "channel"] },
   { name: "record_social_sent", level: "safe", title: "Record a social message", description: "Safe change. Records a social message Lakshmi sent by hand (Facebook, Instagram or LinkedIn).",
     props: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), channel: s("facebook, instagram or linkedin", { enum: ["facebook", "instagram", "linkedin"] }), text: s("What was sent", { maxLength: 2000 }), sent_at: s("Day sent, YYYY-MM-DD (default today)", { maxLength: 10 }) }, required: ["campaign_id", "lead_id", "channel"] },
   { name: "record_reply", level: "safe", title: "Record a reply", description: "Safe change. Marks that a lead replied (outside email): it stops their emails and follow-ups. It can't be undone here.", props: { lead_id: s("Lead id") }, required: ["lead_id"] },
-  { name: "stop_lead", level: "safe", title: "Stop a lead", description: "Safe change. Stops a lead for good (do not contact), with a reason. Only stopping: nothing here starts a lead again.", props: { lead_id: s("Lead id"), reason: s("Why", { maxLength: 300 }) }, required: ["lead_id", "reason"] },
+  { name: "stop_lead", level: "safe", title: "Stop a lead", description: "Safe change. Stops a lead for good (do not contact), with a reason. Only stopping: nothing here starts a lead again.", props: { lead_id: s("Lead id"), reason: s("Why", { maxLength: 300 }), channel: s("Where they said no (optional)", { enum: ["Email", "Facebook", "Instagram", "LinkedIn", "Phone"] }) }, required: ["lead_id", "reason"] },
   // ── sending: Claude asks Lakshmi before each call, and that "Allow" is the approval ──
   { name: "mark_ready", level: "send", title: "Mark drafts Ready", description: "Marks up to 40 drafts Ready to send; warnings count as seen, Blocked stays Blocked. Before calling, show her each draft's full text and warnings in the chat (get_drafts).",
     props: { emails: { type: "array", description: "The drafts, each with the version get_drafts gave", maxItems: 40, fields: { email_id: s("Draft id", { maxLength: 40 }), version: s("Version of the text shown", { maxLength: 40 }) }, required: ["email_id", "version"] } }, required: ["emails"] },
@@ -90,7 +101,7 @@ export function listTools(): Row[] {
   return TOOLS.map((t) => ({
     name: t.name, title: t.title, description: t.description,
     inputSchema: { type: "object", properties: Object.fromEntries(Object.entries(t.props).map(([k, p]) => [k, schemaOf(p)])), ...(t.required?.length ? { required: t.required } : {}), additionalProperties: false },
-    annotations: { title: t.title, readOnlyHint: t.level === "read", destructiveHint: t.name === "send_emails", idempotentHint: t.level === "read", openWorldHint: t.name === "send_emails" },
+    annotations: { title: t.title, readOnlyHint: t.level === "read", destructiveHint: t.name === "send_emails" || t.name === "delete_social_draft", idempotentHint: t.level === "read", openWorldHint: t.name === "send_emails" },
   }));
 }
 
@@ -253,8 +264,19 @@ async function runTool(ctx: ToolCtx, base: string, session: Session, name: strin
       const r = await c.recordSocialSent({ campaign_id: String(a.campaign_id), lead_id: String(a.lead_id), channel: String(a.channel), text: str(a.text), sent_at: str(a.sent_at) });
       return { result: shield(r), counts: {} };
     }
+    case "set_lead_email": {
+      const r = (await c.setLeadEmail(String(a.lead_id), String(a.email))) as Row;
+      return { result: { lead_id: String(a.lead_id), drafts_updated: r.drafts_updated ?? 0, drafts_removed: r.drafts_removed ?? 0, warning: r.warning ?? null }, counts: {} };
+    }
+    case "save_lead_link": return { result: await c.saveLeadLink(String(a.lead_id), String(a.channel), String(a.url)), counts: {} };
+    case "add_lead_fact": { const r = (await c.addLeadFact(String(a.lead_id), String(a.fact), String(a.source_url))) as Row; return { result: { fact_id: r.id, lead_id: String(a.lead_id) }, counts: { facts: 1 } }; }
+    case "edit_social_draft": {
+      const r = (await c.editSocialDraft(String(a.lead_id), String(a.channel), a.parts as Row)) as Row;
+      return { result: { message_id: r.id, channel: r.channel, review_status: r.review_status, reasons: r.review_reasons ?? [] }, counts: { social: 1 } };
+    }
+    case "delete_social_draft": { const r = await c.deleteSocialDraft(String(a.lead_id), String(a.channel)); return { result: r, counts: { removed: r.removed } }; }
     case "record_reply": { const r = await c.recordReply(String(a.lead_id)); return { result: shield(r), counts: {} }; }
-    case "stop_lead": { const r = await c.stopLead(String(a.lead_id), String(a.reason ?? "")); return { result: { stopped: r.stopped, lead_id: r.lead_id }, counts: {} }; }
+    case "stop_lead": { const r = await c.stopLead(String(a.lead_id), String(a.reason ?? ""), str(a.channel)?.toLowerCase()); return { result: { stopped: r.stopped, lead_id: r.lead_id }, counts: {} }; }
     case "mark_ready": {
       const r = await c.markReadyEach(a.emails as Array<{ email_id: string; version: string }>);
       return { result: r, counts: { ready: r.ready.length, not_ready: r.not_ready.length, refused: r.not_ready.map((x) => `${x.email_id}:${x.code}`) } };
