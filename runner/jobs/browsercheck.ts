@@ -4,9 +4,11 @@
 // Same eligibility and cap as the app's plan (leads the plain check marked "needs browser", the campaign's browser check limit).
 // Resumable: a lead whose picture/reason was saved since the job first started is left out. Prints nothing itself; counts go to the job row.
 import { browserInput, pagesByLead, screenshotErrorsByLead, screenshotsByLead } from "../../netlify/functions/lib/browsercheck.ts";
-import { analyzeSite, siteBase } from "../../netlify/functions/lib/sitecheckrun.ts";
+import { analyzeSite, pickBestEmail, siteBase } from "../../netlify/functions/lib/sitecheckrun.ts";
+import { campaignSkipCtx } from "../../netlify/functions/lib/sql/leadrules.ts";
+import { isJunkEmail, leadSkipReason } from "../../netlify/functions/lib/outreach.ts";
 import { writeSiteFields } from "../../netlify/functions/lib/sql/leadgen.ts";
-import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
+import { campaignCtxRecord, leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { saveNoScreenshot, saveScreenshot, type WhyCode } from "../../netlify/functions/lib/sql/screenshots.ts";
 import type { Handler } from "../run.ts";
 import { countUsage } from "../../netlify/functions/lib/usage.ts";
@@ -71,6 +73,7 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
     const items = datasetId ? await apify.items(datasetId) : [];
     const pages = pagesByLead(items), shots = screenshotsByLead(items), shotErrors = screenshotErrorsByLead(items);
     const nowIso = new Date().toISOString();
+    const skipCtx = campaignSkipCtx(await campaignCtxRecord(ctx.q, campaignId));
     const newlyChecked: string[] = [];
     for (const r of todo.filter((x) => sites.some((s) => s.lead_id === x.id))) {
       const id = r.id as string;
@@ -84,7 +87,12 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
         const home = lp[0];
         const blocked = isBlocked(home.html) || (!shots.get(id) && BLOCKED.test(home.html) && home.html.length < 20000);
         const res = await analyzeSite(leadRecord(r), lp, "browser");
-        await writeSiteFields(tx, id, { ...res.fields, browser_checked_at: nowIso });
+        // Item 13: an email seen only on the rendered page is saved, by the plain check's own rules (never over a saved or hand-cleared one).
+        const junk = r.email && isJunkEmail(r.email as string) ? (r.email as string) : null;
+        const skip = leadSkipReason(leadRecord(r) as Parameters<typeof leadSkipReason>[0], skipCtx)?.code;
+        const keep = (!!r.email && !junk) || r.email_source === "manual" || skip === "gov_edu_email" || skip === "chain" || skip === "out_of_state";
+        const email = keep || blocked ? null : pickBestEmail(res.emails);
+        await writeSiteFields(tx, id, { ...res.fields, browser_checked_at: nowIso, ...(email ? { enriched_at: nowIso, enrichment_source: "website_scrape" } : {}) }, { junk: keep ? null : junk, email });
         newlyChecked.push(id);
         const shot = shots.get(id);
         if (shot && !blocked) await saveScreenshot(tx, campaignId, id, shot);
