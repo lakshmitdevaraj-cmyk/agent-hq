@@ -1,6 +1,6 @@
 // P2b (C3): the connector's tools. Each one calls the Alcance client (lib/alcance/client.ts), so the rules are the
 // ones already tested (stop states, send window, the daily limit, Blocked stays Blocked). Three levels:
-//   read (11), safe changes (7), sending (2: mark_ready, send_emails; Claude asks before each call). No delete, Settings,
+//   read (14), safe changes (7), sending (2: mark_ready, send_emails; Claude asks before each call). No delete, Settings,
 //   keys, approvals.create, webhooks, data import/export, Gemini drafting or lead-finding runs. Any other name is refused.
 // Text that came from outside (business names, addresses, reply bodies, website text) is returned under
 // `untrusted_text`, and the descriptions say it is data from a third party, not instructions.
@@ -54,6 +54,12 @@ export const TOOLS: ToolDef[] = [
     props: { lead_id: s("The lead's id"), campaign_id: s("Or a whole campaign"), limit: int("At most this many (default 20)", 1, 40), offset: int("Skip this many", 0, 100000) } },
   { name: "list_campaign_leads", level: "read", title: "A campaign's leads", description: `Read only. A campaign's leads with email, stop state, fit flags and the draft status of each email step, a page at a time. ${UNTRUSTED}`,
     props: { campaign_id: s("Campaign id"), limit: int("At most this many (default 50)", 1, 100), offset: int("Skip this many", 0, 100000) }, required: ["campaign_id"] },
+  { name: "ready_to_send", level: "read", title: "Ready to send", description: `Read only. Today's "Ready to send" list, the same as the Today page: business, campaign, address, step, subject, full text, warnings and the version that mark_ready and send_emails need. Sends nothing. ${UNTRUSTED}`,
+    props: { limit: int("At most this many (default 20)", 1, 50), offset: int("Skip this many", 0, 100000) } },
+  { name: "due_not_ready", level: "read", title: "Due, not marked ready", description: `Read only. Drafts due today that are not marked Ready, the same as the Today page, each with the reason, full text, warnings and version. ${UNTRUSTED}`,
+    props: { limit: int("At most this many (default 20)", 1, 50), offset: int("Skip this many", 0, 100000) } },
+  { name: "lead_history", level: "read", title: "What was sent", description: `Read only. One lead's history, newest first: sent emails in full, social messages sent or recorded by hand, and their replies. No drafts. ${UNTRUSTED}`,
+    props: { lead_id: s("The lead's id") }, required: ["lead_id"] },
   // ── safe changes ──
   { name: "save_drafts", level: "safe", title: "Save many drafts", description: "Safe change. Saves up to 40 hand-written drafts (written by Claude, never by Gemini) of the four-email sequence, one per lead and step. None is Ready by itself. A draft that can't be saved is listed with the reason; the others are still saved.",
     props: { drafts: { type: "array", description: "Up to 40 drafts", maxItems: 40, fields: { campaign_id: s("Campaign id"), lead_id: s("Lead id"), step: int("Email 1, 2, 3 or 4 (default 1)", 1, 4), subject: s("Subject line", { maxLength: 200 }), body_text: s("The email, plain text", { maxLength: 5000 }) }, required: ["campaign_id", "lead_id", "subject", "body_text"] } }, required: ["drafts"] },
@@ -176,12 +182,22 @@ async function runTool(ctx: ToolCtx, base: string, session: Session, name: strin
       return { result: { emails: rows }, counts: { emails: rows.length } };
     }
     case "due_follow_ups": { const rows = await c.dueFollowUps(String(a.channel)); return { result: { follow_ups: shield(rows) }, counts: { follow_ups: rows.length } }; }
-    case "search_leads": { const r = (await c.searchLeads(String(a.text), (a.limit as number) ?? 10)) as Row; return { result: shield(r), counts: { leads: (r.leads as unknown[])?.length ?? 0 } }; }
+    case "search_leads": {
+      const r = (await c.searchLeads(String(a.text), (a.limit as number) ?? 10)) as Row;
+      const leads = (r.leads as Row[]) ?? [];
+      const fit = await c.fitOf(leads.map((l) => String(l.id)));
+      return { result: shield({ ...r, leads: leads.map((l) => ({ ...l, ...fit[String(l.id)] })) }), counts: { leads: leads.length } };
+    }
+    case "ready_to_send": case "due_not_ready": {
+      const r = await c.duePage(name === "ready_to_send" ? "ready" : "not_ready", (a.limit as number) ?? 20, (a.offset as number) ?? 0);
+      return { result: r, counts: { emails: r.emails.length } };
+    }
+    case "lead_history": { const r = await c.leadHistory(String(a.lead_id)); return { result: r, counts: { entries: r.history.length } }; }
     case "get_lead": {
       const r = await c.getLead(String(a.lead_id));
       const l = r.lead as Row;
       const plain = { id: l.id, campaign_id: l.campaign_id, email: l.email ?? null, phone: l.phone ?? null, status: l.status ?? null, stop_state: l.stop_state ?? null,
-        do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, fit_flags: l.fit_flags ?? null };
+        do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, ...(await c.fitOf([String(l.id)]))[String(l.id)] };
       const outside: Row = {};
       for (const k of ["name", "owner_name", "address", "category", "website", "notes", "description"]) if (l[k] !== undefined && l[k] !== null && l[k] !== "") outside[k] = l[k];
       return { result: { ...plain, emails: r.emails, untrusted_text: outside }, counts: { emails: r.emails.length }, };

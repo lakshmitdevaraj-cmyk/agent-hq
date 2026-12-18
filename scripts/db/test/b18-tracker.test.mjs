@@ -1,17 +1,22 @@
 // Batch 18 Dec, item 16: "Finished: no reply" after email 4 when nothing social is left. Made-up data only.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { connect, rollback } from "./_db.mjs";
 
-let pool, c, tr, ctx;
+const ROLLBACK = Symbol("rollback");
+const rollback = async (sql, fn) => { try { await sql.begin(async (t) => { await fn(t); throw ROLLBACK; }); } catch (e) { if (e !== ROLLBACK) throw e; } };
+
+let pool, closeDb, c, tr, ctx;
 before(async () => {
-  pool = await connect();
-  await import("../equiv/ts-ext.mjs");
+  const { localVar } = await import("../env.mjs");
+  process.env.DATABASE_URL = localVar("DEV_DATABASE_URL");
+  const client = await import("../../../netlify/functions/lib/db/client.ts");
+  pool = client.db(); closeDb = client.closeDb;
+  await import("../equiv/new-path.mjs");
   c = await import("../../../netlify/functions/lib/sql/campaigns.ts");
   tr = await import("../../../netlify/functions/lib/sql/tracker.ts");
   ctx = { newId: (() => { let n = 0; return () => `b18t${++n}`; })(), createdBy: null };
 });
-after(async () => { await pool?.end(); });
+after(() => closeDb?.());
 
 describe("item 16: finished, or social still to do", () => {
   test("labels and filters", async () => {

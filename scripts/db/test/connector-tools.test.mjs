@@ -27,7 +27,7 @@ const withConn = (fn, opts = {}) => n.callWrite(async (t) => {
   return fn(t, ctx, s.access);
 });
 
-export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
+export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads", "ready_to_send", "due_not_ready", "lead_history"];
 export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft"];
 export const SEND_TOOLS = ["mark_ready", "send_emails"];
 const NEVER = ["approval.create", "approve", "approve_request", "approve_send", "config.set", "config.status", "agent.register", "agent.list", "auth.rotate",
@@ -45,7 +45,7 @@ describe("/mcp", () => {
     assert.equal(init.json.result.serverInfo.name, "alcance");
   }));
 
-  test("tools/list shows exactly the 20 tools, each described with its level", () => withConn(async (t, ctx, token) => {
+  test("tools/list shows exactly the listed tools, each described with its level", () => withConn(async (t, ctx, token) => {
     const r = await rpc(mod, ctx, token, "tools/list");
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const names = r.json.result.tools.map((x) => x.name).sort();

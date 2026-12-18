@@ -8,6 +8,8 @@
 //
 // Say-so: send() and markReady() need an approval made by Lakshmi's master key (approval.create, kind send_plan or
 // mark_ready) that is unused, not expired and covers every email. See lib/alcance/approvals.ts.
+import { leadFlags } from "../sql/fitflags.ts";
+import { draftRows, draftShape, readyPlan } from "../sql/today.ts";
 import { CampaignError } from "../sql/campaigns.ts";
 import type { Q } from "../sql/leads.ts";
 import { useApproval } from "./approvals.ts";
@@ -29,6 +31,8 @@ export type Plan = { day?: string; items: Array<{ email_id: string; campaign_id:
 
 const fail = (status: number, message: string, code?: string): never => { throw new CampaignError(status, message, code ? { code } : {}); };
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
+
+const fit = (l: Row) => ({ fit_flags: leadFlags(l), not_a_fit: { yes: l.excluded === true, reason: (l.excluded_reason as string | null) ?? null, note: (l.excluded_note as string | null) ?? null, kept_by_me: l.not_fit_kept === true } });
 
 export function alcance(run: Runner, deps: ClientDeps) {
   const sendDeps = { agentmail: deps.agentmail, baseUrl: deps.baseUrl, ownAddresses: deps.ownAddresses, newId: deps.newId, createdBy: deps.agentId ?? null };
@@ -207,6 +211,54 @@ export function alcance(run: Runner, deps: ClientDeps) {
     saveSocialDraft: (p: { campaign_id: string; lead_id: string; channel: string; parts: Row }) =>
       tx((q) => runSocialAction(q, "outreach.social.create", p, { newId: deps.newId, now: deps.now, agent: true })),
 
+    /** Today's "Ready to send" or "Due, not marked ready", the same rows in the same order, with the full text and a version. */
+    duePage: (kind: "ready" | "not_ready", limit: number, offset: number) => tx(async (q) => {
+      const [z] = await q`select (now() at time zone settings_time_zone())::date::text as d`;
+      let list: Row[], total: number;
+      if (kind === "ready") {
+        const { ready } = await readyPlan(q, z.d as string, deps.ownAddresses);
+        list = ready.slice(offset, offset + limit); total = ready.length;
+      } else {
+        const rows = (await draftRows(q, z.d as string, limit, offset)).filter((r) => r.grp === "not_ready");
+        // A page past the end has no row to carry the total.
+        total = Number(rows[0]?.total ?? (await draftRows(q, z.d as string, 1, 0)).find((r) => r.grp === "not_ready")?.total ?? 0);
+        list = rows.map(draftShape);
+      }
+      const full = list.length ? await q`select id, step, to_email, subject, body_text, sender_name, review_status, review_reasons from emails where id = any(${list.map((r) => String(r.email_id))})` : [];
+      const by = new Map(full.map((e) => [String(e.id), e]));
+      return {
+        emails: list.map((r) => {
+          const e = by.get(String(r.email_id)) as Row;
+          return { email_id: String(r.email_id), campaign_id: r.campaign_id, lead_id: r.lead_id, step: r.step, to_email: e.to_email, subject: e.subject, body_text: e.body_text,
+            warnings: e.review_reasons ?? [], version: draftVersion(e), ...(r.reason ? { reason: r.reason } : {}), untrusted_text: { business: r.business ?? null, campaign_name: r.campaign_name ?? null } };
+        }),
+        total, more: offset + list.length < total,
+      };
+    }),
+
+    /** What was sent to one lead and what came back, newest first. Never a draft. */
+    leadHistory: (leadId: string) => tx(async (q) => {
+      const [l] = await q`select id from leads where id = ${leadId} and merged_into is null`;
+      if (!l) fail(404, "Lead not found");
+      const emails = await q`select step, subject, body_text, sent_at from emails where lead_id = ${leadId} and not is_duplicate and sent_at is not null and status not in ('drafted', 'sending')`;
+      const social = await q`select channel, body as text, sent_at from social_messages where lead_id = ${leadId} and not is_duplicate and status = 'sent'
+        union all select t.channel, t.body as text, t.sent_at from touches t where t.lead_id = ${leadId} and t.channel in ('facebook', 'instagram', 'linkedin')
+          and not exists (select 1 from social_messages m where m.touch_id = t.id)`;
+      const replies = await q`select subject, body_text, received_at from replies where lead_id = ${leadId} and kind = 'person'`;
+      const all = [
+        ...emails.map((e) => ({ kind: "email", at: iso(e.sent_at), step: e.step, subject: e.subject, body_text: e.body_text })),
+        ...social.map((s) => ({ kind: "social", at: iso(s.sent_at), channel: s.channel, text: s.text })),
+        ...replies.map((r) => ({ kind: "reply", at: iso(r.received_at), untrusted_text: { subject: r.subject ?? null, body: typeof r.body_text === "string" ? r.body_text.slice(0, 4000) : null } })),
+      ];
+      return { history: all.sort((a, b) => String(b.at).localeCompare(String(a.at))) };
+    }),
+
+    /** Fit flags and "Not a fit" for some leads (the connector's lists). */
+    fitOf: (leadIds: string[]) => tx(async (q) => {
+      const rows = leadIds.length ? await q`select * from leads where id = any(${leadIds})` : [];
+      return Object.fromEntries(rows.map((r) => [String(r.id), fit(leadRecord(r))]));
+    }),
+
     /** A campaign's leads, a page at a time, each with its stop state, fit flags and where each email step stands. */
     listCampaignLeads: (campaignId: string, limit: number, offset: number) => tx(async (q) => {
       const [c] = await q`select id from campaigns where id = ${campaignId}`;
@@ -217,7 +269,7 @@ export function alcance(run: Runner, deps: ClientDeps) {
       return {
         leads: page.map((r) => {
           const l = leadRecord(r);
-          return { lead_id: String(l.id), email: l.email ?? null, stop_state: l.stop_state ?? null, do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, fit_flags: l.fit_flags ?? null,
+          return { lead_id: String(l.id), email: l.email ?? null, stop_state: l.stop_state ?? null, do_not_contact: l.do_not_contact === true, is_test: l.is_test === true, ...fit(l),
             drafts: Object.fromEntries(emails.filter((e) => e.lead_id === l.id).map((e) => [String(e.step), e.status === "drafted" ? e.review_status : e.status])), untrusted_text: { name: l.name ?? null } };
         }),
         more: rows.length > limit,

@@ -11,7 +11,7 @@ import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
 /** The connector's read-only tools (a test checks they match lib/connector/tools.ts). */
-export const CONNECTOR_READS: readonly string[] = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
+export const CONNECTOR_READS: readonly string[] = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads", "ready_to_send", "due_not_ready", "lead_history"];
 
 export type ActivityAction = "activity.log" | "activity.list";
 export const ACTIVITY_ACTIONS: ActivityAction[] = ["activity.log", "activity.list"];
