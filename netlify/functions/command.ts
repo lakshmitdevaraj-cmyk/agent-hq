@@ -4907,6 +4907,11 @@ export const handler: Handler = async (event) => {
         return ok(rows.slice(0, typeof limit === "number" ? limit : 200).map((r0) => { const r = { ...r0, is_test: isTestReply(r0), system: isSystemReply(r0 as { from?: string | null; subject?: string | null; to?: string[] | null }) }; return r.text && r.text.trim() ? r : { ...r, text: replyBodyText(r) || r.text || null }; }));
       }
 
+      case "outreach.replies.link": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.link", params, identity, "");
+        return fail(501, "Linking a reply needs the database.");
+      }
+
       case "outreach.replies.delete": {
         if (sqlBackend()) return sqlReplyCase("outreach.replies.delete", params, identity, "");
         // Removes one inbound reply from the Inbox. Does not touch the lead,
