@@ -402,10 +402,12 @@ export function leadSkipReason(
 // ── Finding email addresses on a web page ─────────────────────────────
 
 /** Remove parts of a page whose "emails" are never real contacts: forms (placeholders like johndoe@email.com), scripts, styles, comments. */
+const stripBlocks = (html: string): string => html
+  .replace(/<!--[\s\S]*?-->/g, " ")
+  .replace(/<(script|style|noscript|form|textarea|select|option|template)\b[\s\S]*?<\/\1\s*>/gi, " ");
+
 export function stripNonContactHtml(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|form|textarea|select|option|template)\b[\s\S]*?<\/\1\s*>/gi, " ")
+  return stripBlocks(html)
     .replace(/<input\b[^>]*>/gi, " ")
     .replace(/\s(?:placeholder|value|data-[\w-]+|alt|title|content)\s*=\s*(?:"[^"]*"|'[^']*')/gi, " ");
 }
@@ -449,7 +451,19 @@ export function isJunkEmail(email: string | null | undefined): boolean {
   return false;
 }
 
-/** All plausible contact addresses on a page: mailto links first, then visible text. Junk removed, order kept, no duplicates. */
+/**
+ * Cloudflare "email protection": the address sits in data-cfemail="…" or /cdn-cgi/l/email-protection#…, as hex whose
+ * first byte is the key the rest is XORed with. Read BEFORE the data- attributes are stripped.
+ */
+function cloudflareEmails(html: string): string[] {
+  const found = stripBlocks(html).matchAll(/(?:data-cfemail\s*=\s*["']|\/cdn-cgi\/l\/email-protection#)((?:[0-9a-f]{2}){2,})/gi);
+  return [...found].map(([, hex]) => {
+    const [key, ...rest] = hex.match(/../g)!.map((h) => parseInt(h, 16));
+    return String.fromCharCode(...rest.map((b) => b ^ key));
+  });
+}
+
+/** All plausible contact addresses on a page: mailto and Cloudflare-hidden ones first, then visible text. Junk removed, order kept, no duplicates. */
 export function extractEmailsFromHtml(html: string): string[] {
   const body = stripNonContactHtml(html);
   const out: string[] = [];
@@ -458,6 +472,7 @@ export function extractEmailsFromHtml(html: string): string[] {
     if (e && !isJunkEmail(e) && !out.includes(e)) out.push(e);
   };
   for (const m of body.matchAll(/href\s*=\s*["']\s*mailto:([^"'?\s>]+)/gi)) add(m[1]);
+  cloudflareEmails(html).forEach(add);
   const text = body.replace(/<[^>]+>/g, " ");
   for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) add(m[0]);
   return out;
