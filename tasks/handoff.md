@@ -620,3 +620,8 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 - Next: `npx tsc -b` and `netlify build --offline --context production` on the Mac, then stop. No merge, no deploy. Full suite only on "final run".
 - 13/14 Dec, the first final run did not finish: InstaBox paused it (idle 30 minutes, even with the suite running). Fixed: `test:box` takes a one-hour activity lease (`scripts/db/boxlease.mjs`; the free plan also pauses after 120 minutes running, so a full run needs 70 left); the runner lists each file's time; `emails-equiv` declares the saved-fact warning; `forms-sql` cleans its activity entry. Then the full suite again.
 - 14 Dec: final run passed at `d4eba1a`: 1,239/1,239 in 44 min 31 s, 84.2 MB. Next is Lakshmi's call: merge and deploy (see "At deploy" in the batch report: migration 0033 on alcance-live first). Nothing merged or deployed.
+
+## 18 Dec batch (branch `rebuild/batch-18dec`, base 7bfc245; NOT merged, NOT deployed)
+Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"). Order: group 1 (30, 27, 14, 13, 12, 28), then 19 31 20, 26 25 15 16, connector reads 1 2 33, connector changes 3-10, screens 11 34 17 22-24, redesign 21, full suite + report. Tests first; database tests on the box (`npm run test:box -- --area <files>`).
+- D15: InstaBox refuses a lease over 3600 s, so item 28 uses 60 minutes, not 90.
+- Item 30 done: writing rules v3.5. No code blocks or warns on the gap between emails.
