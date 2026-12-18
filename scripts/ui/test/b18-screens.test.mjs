@@ -24,3 +24,18 @@ test("17: a social message that is not Ready has Mark ready", () => {
   assert.match(social, /outreach\.social\.mark_ready/);
   assert.match(social, />Mark ready</);
 });
+
+test("22-24: a site row is just the name and 'Check on the site'; Set limit asks the billing day; Netlify keeps its Billing day link", async () => {
+  await import("../../db/equiv/ts-ext.mjs");
+  const uv = await import("../../../netlify/functions/lib/usageview.ts");
+  const rows = uv.usageRows({}, { netlify: { billing_day: 13 } }, new Date("2026-12-08T10:00:00Z"));
+  const netlify = rows.find((r) => r.key === "netlify");
+  assert.equal(netlify.link_text, "Check on the site");
+  assert.equal(netlify.billing_day, 13);
+  assert.equal(rows.find((r) => r.key === "apify").billing_day, 24);
+  const card = src("pages/settings/UsageCard.tsx");
+  assert.match(card, /r\.source === "site" \? \(/);
+  assert.match(card, />Billing day</);
+  assert.match(card, /label="Billing day \(1-28\)"/);
+  assert.match(card, /billing_day/);
+});

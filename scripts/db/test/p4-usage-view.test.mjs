@@ -28,7 +28,7 @@ describe("F4 usage card rows", () => {
     const rows = uv.usageRows({}, { neon: { limit: 191 } }, NOW);
     for (const k of ["neon", "netlify", "instabox", "github"]) {
       const r = row(rows, k);
-      assert.equal(r.source, "site"); assert.equal(r.used, null); assert.equal(r.link_text, "check on the site"); assert.match(r.url, /^https:\/\//); assert.equal(r.level, "unknown");
+      assert.equal(r.source, "site"); assert.equal(r.used, null); assert.equal(r.link_text, "Check on the site"); assert.match(r.url, /^https:\/\//); assert.equal(r.level, "unknown");
     }
     assert.equal(row(rows, "neon").limit, 191);
   });
