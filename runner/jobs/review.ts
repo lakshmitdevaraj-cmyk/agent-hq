@@ -4,7 +4,7 @@ import { reviewMany, reviewFourStepLead, reviewFields, DEFAULT_OFFER, type Revie
 import { savePatch } from "../../netlify/functions/lib/sql/emails.ts";
 import { codeCheckDraft, socialRatingUsed } from "../../netlify/functions/lib/sql/emailchecks.ts";
 import { leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
-import { resolveInputs, checkSequence, mergeStatus } from "../../netlify/functions/lib/fourstep";
+import { forLead, resolveInputs, checkSequence, mergeStatus } from "../../netlify/functions/lib/fourstep";
 import { dedupeReasons, RULES_VERSION } from "../../netlify/functions/lib/messagerules";
 import type { GeminiCall } from "../../netlify/functions/lib/writer/gemini";
 import { inTx } from "../tx.ts";
@@ -59,7 +59,7 @@ export async function reviewDrafts(q: Q, campaignId: string, rows: Row[], o: { g
       const lead = leadRecord(leadRow) as Row;
       const all = await q`select * from emails where campaign_id = ${campaignId} and lead_id = ${leadId} and framework = 'four-step' and status <> 'failed' and not is_duplicate order by step, created_at`;
       const steps = all.map((e) => ({ step: e.step as 1 | 2 | 3 | 4, subject: String(e.subject ?? ""), body: String(e.body_text ?? "") }));
-      const inputs = resolveInputs(o.settings as Parameters<typeof resolveInputs>[0], String(lead.name ?? ""));
+      const inputs = forLead(resolveInputs(o.settings as Parameters<typeof resolveInputs>[0], String(lead.name ?? "")), lead);
       const checks = checkSequence(steps, inputs, { ratingElsewhere: await socialRatingUsed(q, campaignId, leadId, lead.name as string | null) });
       const rv = await reviewFourStepLead(lead, steps, checks, inputs, r.deps);
       r.stop();

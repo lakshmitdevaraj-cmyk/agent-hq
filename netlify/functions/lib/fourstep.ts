@@ -23,9 +23,35 @@ export const OLD_PROOFS = [
 export const currentProof = (saved: string | undefined): string => (saved === undefined || OLD_PROOFS.includes(saved.trim()) ? DEFAULT_PROOF : saved).trim();
 export const DEFAULT_GAPS = [3, 8, 15];
 
-export type StepInputs = { freeAsset1: string; freeAsset2: string; proofLine: string; namedSources: string; offers: Offers };
+export type StepInputs = { freeAsset1: string; freeAsset2: string; proofLine: string; proofClinic: string; proofRemodeler: string; namedSources: string; offers: Offers };
 
-type SettingsLike = { proof_line?: string; named_sources?: string; offer_email1?: string; offer_email2?: string; offer_email3?: string; offer_social?: string };
+// 18 Dec (item 25): clinics / med spas and remodelers have their own approved proof line (writing rules §4).
+export const DEFAULT_PROOF_CLINIC = "I've built a demo AI receptionist for a local business. It answers the call, takes the caller's details and books the appointment.";
+export const DEFAULT_PROOF_REMODELER = "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the estimate visit.";
+export const REMODELER_EMAIL1 = "ShiftForge AI sets up AI receptionists that answer every call, take the caller's details and book the estimate visit.";
+export const REMODELER_EMAIL4 = "Is there someone else at [Business] who handles new estimate requests? A simple no is fine.";
+type TradeLead = { name?: unknown; category?: unknown };
+export type TradeKind = "clinic" | "remodeler" | null;
+export function tradeKind(lead: TradeLead | null | undefined): TradeKind {
+  const t = `${String(lead?.category ?? "")} ${String(lead?.name ?? "")}`;
+  if (/remodel|renovat/i.test(t)) return "remodeler";
+  if (/\b(?:med(?:ical)?\s?spas?|medspas?|spas?|clinic|aesthetics?|dermatolog\w*|dental|dentist|chiropract\w*)\b/i.test(t) && !/\bpools?\b|hot tub/i.test(t)) return "clinic";
+  return null;
+}
+/** The inputs for one lead: its trade's proof line, else the general one. */
+export function forLead(inp: StepInputs, lead: TradeLead | null | undefined): StepInputs {
+  const k = tradeKind(lead);
+  return k === "clinic" ? { ...inp, proofLine: inp.proofClinic } : k === "remodeler" ? { ...inp, proofLine: inp.proofRemodeler } : inp;
+}
+/** Approved wording the writer is also told for this trade and step ("" when there is none). */
+export function tradeLines(lead: (TradeLead & { name?: unknown }) | null | undefined, step: number): string {
+  if (tradeKind(lead) !== "remodeler") return "";
+  if (step === 1) return `They are remodelers: say what you do in exactly these words: "${REMODELER_EMAIL1}"`;
+  if (step === 4) return `They are remodelers: the question in this email is exactly: "${REMODELER_EMAIL4.replace("[Business]", String(lead?.name ?? "").trim() || "your business")}"`;
+  return "";
+}
+
+type SettingsLike = { proof_line?: string; proof_line_clinic?: string; proof_line_remodeler?: string; named_sources?: string; offer_email1?: string; offer_email2?: string; offer_email3?: string; offer_social?: string };
 
 /** A field never saved gets the default; one the user cleared stays empty (the writer then refuses rather than inventing one). */
 export function resolveInputs(s: SettingsLike, businessName: string): StepInputs {
@@ -33,7 +59,7 @@ export function resolveInputs(s: SettingsLike, businessName: string): StepInputs
   const fill = (t: string) => (t ? fillOffer(t, businessName) : "");
   const offers: Offers = { email1: fill(o.email1), email2: fill(o.email2), email3: fill(o.email3), social: fill(o.social) };
   // freeAsset1/2 = what emails 1 and 2 offer (the older writer and the checks read these names).
-  return { freeAsset1: offers.email1, freeAsset2: offers.email2, proofLine: currentProof(s.proof_line), namedSources: (s.named_sources ?? "").trim(), offers: o };
+  return { freeAsset1: offers.email1, freeAsset2: offers.email2, proofLine: currentProof(s.proof_line), proofClinic: (s.proof_line_clinic ?? DEFAULT_PROOF_CLINIC).trim(), proofRemodeler: (s.proof_line_remodeler ?? DEFAULT_PROOF_REMODELER).trim(), namedSources: (s.named_sources ?? "").trim(), offers: o };
 }
 
 /** Follow-up gaps in days after the first message: "3, 8, 15" or an array -> [3, 8, 15]. Invalid input gives the defaults. */

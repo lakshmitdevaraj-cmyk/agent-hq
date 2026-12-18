@@ -10,7 +10,7 @@
 import { factHits } from "../writer/evidence.ts";
 import type { Sql, Tx } from "../db/client.ts";
 import { scanBanned, checkStep, checkSubject, statusOf, mentionsRating, RULES_VERSION, type Hit } from "../messagerules.ts";
-import { resolveInputs } from "../fourstep.ts";
+import { forLead, resolveInputs } from "../fourstep.ts";
 import { messageChecks, type MsgLead } from "./messagechecks.ts";
 import { offerHits, referBackHits } from "../writer/checks.ts";
 
@@ -45,7 +45,7 @@ export async function socialRatingUsed(sql: Q, campaignId: string, leadId: strin
  * Pass `settings` when checking many rows, so Settings is read once.
  */
 export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<CheckResult> {
-  const inp = resolveInputs((settings ?? (await readSettings(sql))) as Parameters<typeof resolveInputs>[0], String(row.to_name ?? ""));
+  const settingsInp = resolveInputs((settings ?? (await readSettings(sql))) as Parameters<typeof resolveInputs>[0], String(row.to_name ?? ""));
   const four = row.framework === "four-step";
   const pos = Math.min(4, Math.max(1, Number(row.sequence_position ?? row.step ?? 1)));
   const campaignId = String(row.campaign_id ?? "");
@@ -58,7 +58,8 @@ export async function codeCheckDraft(sql: Q, row: Row, settings?: Row): Promise<
   const body = String(row.body_text ?? "");
   const subject = String(row.subject ?? "");
   // 5b: the lead, for the business name (F38) and the lead-aware checks (F35–F37, F40).
-  const [lead] = row.lead_id ? await sql`select name, email, website, owner_name, contact_name, site_check, data->'raw' as raw from leads where id = ${leadId}` : [];
+  const [lead] = row.lead_id ? await sql`select name, category, email, website, owner_name, contact_name, site_check, data->'raw' as raw, (select array_agg(f.fact) from lead_facts f where f.lead_id = leads.id) as saved_facts from leads where id = ${leadId}` : [];
+  const inp = forLead(settingsInp, lead);
   const businessName = (lead?.name as string | null | undefined) ?? (row.to_name as string | null | undefined) ?? null;
   const earlierTexts = earlier.map((e) => String(e.body_text ?? ""));
   const ratingAlready = (row.lead_id ? await socialRatingUsed(sql, campaignId, leadId, businessName) : false) || earlierTexts.some((t) => mentionsRating(t, businessName));

@@ -7,6 +7,7 @@ import { checkEmail, mustFix } from "./checks";
 import { greeting, leadEvidence, openingLines } from "./evidence";
 import { GeminiError, type GeminiCall } from "./gemini";
 import { proofLine, stepRow, systemPrompt } from "./rules";
+import { forLead, tradeLines } from "../fourstep";
 import type { StepInputs } from "../fourstep";
 import { DEFAULT_OFFERS, fillOffer, type Offers } from "../offers";
 
@@ -28,6 +29,7 @@ function userPrompt(input: WriteInput, rules: string, proof: string, offers: Off
     `Business: ${str(lead.name) || "this business"}`,
     ...(town ? [`Town: ${town}`] : []),
     ...(n === 1 ? openingLines(lead) : []),
+    ...(tradeLines(lead, n) ? [tradeLines(lead, n)] : []),
     "Saved facts about them (use only these; never claim anything else about this business):",
     ...(leadEvidence(lead).length ? leadEvidence(lead).map((e) => `- ${e}`) : ["- (none)"]),
   ];
@@ -52,7 +54,7 @@ const reasons = (hits: Hit[]) => hits.map((h) => `- ${h.label}${h.excerpt ? ` ("
 
 export async function writeEmail(input: WriteInput, deps: WriterDeps): Promise<Written> {
   const system = systemPrompt(deps.rules);
-  const proof = deps.inputs?.proofLine ?? proofLine(deps.rules);
+  const proof = (deps.inputs && forLead(deps.inputs, input.lead as Record<string, unknown>).proofLine) ?? proofLine(deps.rules);
   const offers = deps.inputs?.offers ?? DEFAULT_OFFERS;
   const user = userPrompt(input, deps.rules, proof, offers);
   const lead = input.lead as Record<string, unknown>;
