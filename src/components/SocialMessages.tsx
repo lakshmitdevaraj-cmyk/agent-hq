@@ -189,6 +189,13 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
       await refreshAfter();
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not undo"); } finally { setBusyKey(null); }
   }
+  async function markReady(r: SocialRow) {
+    try {
+      await call("outreach.social.mark_ready", { campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel });
+      setErr(null);
+      await refreshAfter();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not mark it ready"); }
+  }
   async function saveEdit(r: SocialRow) {
     try {
       const parts = Object.fromEntries(r.parts.map((p) => [p.key, draft[`${r.channel}-${p.key}`] ?? p.text]));
@@ -352,7 +359,10 @@ export function SocialMessages({ focusChannel, lead, emailedOn, busy, jobSeq, on
                   <button onClick={() => { setEditing(null); setDraft({}); }} className={btn}>Cancel</button>
                 </>
               ) : (
-                <button onClick={() => setEditing(channel)} className={btn}>Edit</button>
+                <>
+                  {r.status !== "sent" && r.parts.some((p) => !p.sent_at && (r.type === "sequence" ? p.review_status : r.review_status) !== "ready") && <button onClick={() => void markReady(r)} className="px-2 py-1 rounded-md bg-green-500/10 hover:bg-green-500/20 border border-green-500/30 text-label text-green-300 font-semibold">Mark ready</button>}
+                  <button onClick={() => setEditing(channel)} className={btn}>Edit</button>
+                </>
               )}
             </div>
             {!url && linkField(channel)}

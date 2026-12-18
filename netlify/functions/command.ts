@@ -3146,6 +3146,11 @@ export const handler: Handler = async (event) => {
         if (sqlBackend()) return sqlSocialCase("outreach.social.create", params);
         return fail(400, `Unknown action: ${action}`);
 
+      case "outreach.social.mark_ready": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.mark_ready", params);
+        return fail(501, "Mark ready needs the database backend.");
+      }
+
       case "outreach.social.update": {
         if (sqlBackend()) return sqlSocialCase("outreach.social.update", params);
         // The user edited a message: saved as written, code-checked, never re-reviewed by the AI automatically.

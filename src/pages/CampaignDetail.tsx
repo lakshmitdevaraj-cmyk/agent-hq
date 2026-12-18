@@ -1,3 +1,4 @@
+import { EmailField } from "@/components/tracker/LeadPanel";
 import { SafeItem } from "@/components/ErrorBoundary";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -504,6 +505,18 @@ export default function CampaignDetail() {
     if (!confirm(`${verb}: ${picked.length} email${picked.length === 1 ? "" : "s"}${limited} via AgentMail. Leads who already replied are skipped automatically.\n\n${lines}${earlyText}${postalWarn}${await sendTodayText(picked.length)}`))
       return;
     await runSend({ email_ids: picked.map((e) => e.id) }, picked.length);
+  }
+
+  // One Ready draft on its own (item 11): the same send and the same confirm box as a step, with the not-due warning.
+  async function sendOne(e: EmailRow) {
+    if (!id) return;
+    const step = e.sequence_position ?? 1;
+    const verb = step === 1 ? "Send email 1" : `Send email ${step} of ${e.sequence_total ?? 4}`;
+    const due = dueTime(e.lead_id, step);
+    const earlyText = due !== null && due > new Date().setHours(0, 0, 0, 0) ? `\n\nEmail ${step} for ${bizName(e)} is not due until ${niceDate(due)}.\nYou can still send it now.` : "";
+    if (!confirm(`${verb}: 1 email via AgentMail. Leads who already replied are skipped automatically.\n\n${bizName(e)} · email ${step} to ${e.to_email}${earlyText}${postalWarn}${await sendTodayText(1)}`))
+      return;
+    await runSend({ email_ids: [e.id] }, 1);
   }
 
   async function removeLead(leadId: string) {
@@ -1606,6 +1619,16 @@ export default function CampaignDetail() {
                                 <Check size={11} /> Mark ready
                               </button>
                             )}
+                            {e.framework === "four-step" && (e.review_status ?? "check") === "ready" && !unsendable(e) && !replySkipped(e) && (
+                              <button
+                                onClick={() => void sendOne(e)}
+                                disabled={busyAction !== null}
+                                data-kind="send" className={`flex items-center gap-1 px-2 py-1 rounded-md border text-label font-semibold transition disabled:opacity-40 ${KIND_CLASS.send}`}
+                                title="Send only this email, after a confirm box"
+                              >
+                                <Send size={11} /> Send this one
+                              </button>
+                            )}
                             <button
                               onClick={() => void startReview([e.id])}
                               disabled={campaign.job?.status === "running"}
@@ -2277,8 +2300,7 @@ function LeadDetailModal({ lead, hasDrafts, emailedOn, socialBusy, socialJobSeq,
       <div className="space-y-4">
         {/* Contact block */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <DetailRow label="Email" value={lead.email} mono />
-          <DetailRow label="Phone" value={lead.phone} mono href={lead.phone ? `tel:${lead.phone}` : null} />
+          <div className="md:col-span-2 min-w-0"><EmailField lead={lead} onSaved={(email) => { onChanged({ email: email || null }); onWritten(); }} /></div>
           <DetailRow label="Website" value={lead.website} href={lead.website} external />
           <DetailRow label="Google Maps" value={lead.maps_url ? "View on Google Maps" : null} href={lead.maps_url} external />
         </div>

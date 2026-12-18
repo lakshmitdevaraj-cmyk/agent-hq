@@ -26,10 +26,10 @@ import { isTestReply, ownReplyEmailIds } from "../replies.ts";
 type Row = Record<string, unknown>;
 type Rec = Row & { id: string; campaign_id: string; lead_id: string; channel: SocialChannel; parts: SocialPart[]; type?: string; status?: string };
 
-export type SocialAction = "outreach.social.list" | "outreach.social.create" | "outreach.social.update" | "outreach.social.verify" | "outreach.social.mark_sent"
+export type SocialAction = "outreach.social.list" | "outreach.social.create" | "outreach.social.update" | "outreach.social.mark_ready" | "outreach.social.verify" | "outreach.social.mark_sent"
   | "outreach.social.record_hand" | "outreach.social.delete" | "outreach.touch.delete" | "outreach.lead.touches" | "outreach.social.plan"
   | "outreach.social.write" | "outreach.social.batch.start" | "outreach.social.batch.status" | "outreach.social.batch.resume";
-export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach.social.create", "outreach.social.update", "outreach.social.verify", "outreach.social.mark_sent",
+export const SOCIAL_ACTIONS: SocialAction[] = ["outreach.social.list", "outreach.social.create", "outreach.social.update", "outreach.social.mark_ready", "outreach.social.verify", "outreach.social.mark_sent",
   "outreach.social.record_hand", "outreach.social.delete", "outreach.touch.delete", "outreach.lead.touches", "outreach.social.plan",
   "outreach.social.write", "outreach.social.batch.start", "outreach.social.batch.status", "outreach.social.batch.resume"];
 /** The actions that start or follow the AI writer in ai-background (Blobs until P4). */
@@ -340,7 +340,7 @@ function need(p: Row, keys: string[], message: string): void {
 }
 
 /** Item 19: every save, edit, delete or send changes what Today counts. */
-const REFRESHES = new Set<SocialAction>(["outreach.social.create", "outreach.social.update", "outreach.social.delete", "outreach.social.mark_sent"]);
+const REFRESHES = new Set<SocialAction>(["outreach.social.create", "outreach.social.update", "outreach.social.delete", "outreach.social.mark_sent", "outreach.social.mark_ready"]);
 
 export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps): Promise<unknown> {
   const out = await socialAction(q, action, p, deps);
@@ -394,6 +394,34 @@ async function socialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps
         reviewed_by: deps.agent ? "code checks" : "you", written_by: deps.agent ? "claude" : "you", created_at: now, updated_at: now } as unknown as Rec;
       await saveRecord(q, saved);
       return socialRecord(await stepRows(q, cid, lid, channel));
+    }
+
+    // Item 17 (18 Dec): Lakshmi's "Mark ready". The same free checks as Copy and Send run first: anything they find refuses it
+    // (a Ready draft that fails them would be taken back to "Check this" anyway). Editing removes Ready.
+    case "outreach.social.mark_ready": {
+      need(p, ["campaign_id", "lead_id", "channel"], "campaign_id, lead_id and channel required");
+      const rec = await readRecord(q, p.campaign_id as string, p.lead_id as string, p.channel as string, true);
+      if (!rec) return fail(404, "message not found");
+      if (rec.status === "sent") fail(409, "This message was already sent.", "already_sent");
+      const inp = resolveInputs((await settings(q)) as Parameters<typeof resolveInputs>[0], "");
+      const refuse = (reasons: string[]) => { if (reasons.length) fail(400, `Not marked ready. Edit it first: ${reasons.join(" | ")}`.slice(0, 500), "blocked_by_checks"); };
+      let saved: Rec;
+      if (rec.type === "sequence") {
+        const open = rec.parts.filter((x) => !x.sent_at && !x.skipped && (!p.part || x.key === p.part));
+        if (!open.length) fail(409, "There is nothing unsent to mark ready.", "already_sent");
+        const checks = checkSocialSeq(rec.channel, partsMap(rec.parts), inp, { ratingElsewhere: await ratingElsewhere(q, rec.campaign_id, rec.lead_id, rec.channel) });
+        refuse(open.flatMap((x) => { const ck = checks.find((c) => c.key === x.key); return ck && ck.status !== "ready" ? ck.reasons : []; }));
+        const keys = new Set(open.map((x) => x.key));
+        const parts = rec.parts.map((x) => (keys.has(x.key) ? { ...x, review_status: "ready" as const, review_reasons: [] } : x));
+        saved = { ...rec, parts, review_status: worst(parts), reviewed_by: "you", updated_at: now } as Rec;
+      } else {
+        const type = (rec.type ?? "first") as SocialType;
+        refuse([...precheckSocial(rec.channel as SocialChannel, partsMap(rec.parts), { type, factCount: (rec.draft_facts as unknown[] | undefined)?.length ?? 0, factUsed: rec.fact_used as number | null | undefined } as Parameters<typeof precheckSocial>[2]),
+          ...bodyFindings(rec.channel, partsMap(rec.parts), type, inp).map((x) => x.replace(/^Code check: /, ""))]);
+        saved = { ...rec, review_status: "ready", review_reasons: [], reviewed_by: "you", updated_at: now } as Rec;
+      }
+      await saveRecord(q, saved);
+      return socialRecord(await stepRows(q, rec.campaign_id, rec.lead_id, rec.channel));
     }
 
     case "outreach.social.update": {
