@@ -101,7 +101,7 @@ describe("the writers use Settings", () => {
   });
   test("docs/writing-rules.md is v3 and carries the same texts", () => {
     const rules = readFileSync("docs/writing-rules.md", "utf8");
-    assert.match(rules, /v3\.4, 13 Dec/);
+    assert.match(rules, /v3\.5, 15 Dec/);
     assert.ok(rules.includes("Would you like a number you can call to hear an AI receptionist answer for yourself?"));
     assert.ok(rules.includes(PROOF));
     assert.ok(rules.includes("Want a short recording of it answering a call for [Business]?"));

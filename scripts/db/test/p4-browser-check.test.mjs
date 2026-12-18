@@ -200,6 +200,21 @@ describe("F42: the runner job browser_check", () => {
     });
   });
 
+  test("batch 18 Dec, item 13: an email on the rendered page is saved; a saved or hand-cleared one is left alone", async () => {
+    need();
+    await n.callWrite(async (tx) => {
+      await seed(tx, [{ id: "p4b-new", email: null }, { id: "p4b-has", email: "kept@madeup-test.com" }, { id: "p4b-cleared", email: null }]);
+      await tx`update leads set email_source = 'manual' where id in ('p4b-has', 'p4b-cleared')`;
+      const withMail = (who) => `<html><body><h1>Made-up Plumbing</h1><a href="mailto:${who}@madeup-found.com">Mail us</a></body></html>`;
+      await rj.enqueue(tx, { kind: "browser_check", payload: { campaign_id: CID } });
+      await runJob(tx, [], fakeApify([page("p4b-new", withMail("info"), jpeg(500)), page("p4b-has", withMail("other"), jpeg(500)), page("p4b-cleared", withMail("other"), jpeg(500))]));
+      const by = Object.fromEntries((await tx`select id, email, email_source from leads where campaign_id = ${CID}`).map((r) => [r.id, [r.email, r.email_source]]));
+      assert.deepEqual(by["p4b-new"], ["info@madeup-found.com", "site_check"]);
+      assert.deepEqual(by["p4b-has"], ["kept@madeup-test.com", "manual"]);
+      assert.deepEqual(by["p4b-cleared"], [null, "manual"]);
+    });
+  });
+
   test("resumable: a lead whose picture was saved since the job started is not sent again", async () => {
     need();
     await n.callWrite(async (tx) => {
