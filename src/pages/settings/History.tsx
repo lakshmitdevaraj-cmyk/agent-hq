@@ -88,6 +88,9 @@ export default function History() {
         <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-fg2">
           <input type="checkbox" className="accent-primary h-4 w-4" checked={filters.show_reads === true} onChange={(e) => set({ show_reads: e.target.checked })} />Show connector reads
         </label>
+        <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-fg2">
+          <input type="checkbox" className="accent-primary h-4 w-4" checked={filters.show_drafts === true} onChange={(e) => set({ show_drafts: e.target.checked })} />Show drafting
+        </label>
       </div>
 
       {err && <p role="alert" className="text-sm text-red-300 mb-3 break-words">{err}</p>}

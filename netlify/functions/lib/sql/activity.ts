@@ -65,6 +65,7 @@ export async function runActivityAction(q: Q, action: ActivityAction, p: Record<
       const rows = await q`select id, created_at, agent_id, category, summary, details from activity
         where (${category}::text is null or category = ${category}::text)
           and (${reads}::boolean or not (category = 'connector' and coalesce(details->>'tool', '') = any(${CONNECTOR_READS as string[]}::text[]) and coalesce(details->>'ok', 'true') = 'true'))
+          and (${p.show_drafts === true}::boolean or not (category = 'content' and (summary like 'Agent drafted an email %' or summary like 'Agent rewrote the draft %')))
           and (${campaignId}::text is null or details->>'campaign_id' = ${campaignId}::text)
           and (${search}::text is null or summary ilike ${search}::text)
           and (${from}::timestamptz is null or created_at >= ${from}::timestamptz)
