@@ -358,7 +358,7 @@ export function usStateOf(text: string | null | undefined): string | null {
 }
 
 export type SkipReason = {
-  code: "gov_edu_email" | "chain" | "out_of_state" | "placeholder_email" | "other_trade" | "excluded";
+  code: "dead_domain" | "gov_edu_email" | "chain" | "out_of_state" | "placeholder_email" | "other_trade" | "excluded";
   message: string;
 };
 
@@ -371,7 +371,7 @@ export type SkipReason = {
  * do not overlap.
  */
 export function leadSkipReason(
-  lead: { name?: string | null; email?: string | null; website?: string | null; address?: string | null; category?: string | null; excluded?: boolean; trade_override?: boolean; not_fit_kept?: boolean; is_test?: boolean; raw?: unknown },
+  lead: { name?: string | null; email?: string | null; website?: string | null; address?: string | null; category?: string | null; excluded?: boolean; trade_override?: boolean; not_fit_kept?: boolean; is_test?: boolean; raw?: unknown; site_check?: unknown },
   campaign: string | null | undefined | { location?: string | null; query?: string | null; anyTrade?: boolean },
 ): SkipReason | null {
   if (lead.excluded) return { code: "excluded", message: "Excluded by you" };
@@ -379,6 +379,9 @@ export function leadSkipReason(
   const campaignLocation = typeof campaign === "string" || !campaign ? campaign : campaign.location;
   const campaignQuery = campaign && typeof campaign === "object" ? campaign.query : null;
   if (isGovEduEmail(lead.email)) return { code: "gov_edu_email", message: "Skipped: .gov/.edu address" };
+  // Item 15: only while the address still has the domain that was checked.
+  const md = (lead.site_check as { mail_domain?: { domain?: string; result?: string } } | null | undefined)?.mail_domain;
+  if (md?.result === "dead" && lead.email?.trim().toLowerCase().split("@")[1] === md.domain) return { code: "dead_domain", message: "🔴 Domain doesn't receive email" };
   if (lead.email && isJunkEmail(lead.email)) return { code: "placeholder_email", message: "Skipped: placeholder email address" };
   // A chain the user chose to keep ("kept by me" on the Prospects page) is no longer skipped.
   if (!lead.not_fit_kept && isChainBusiness(lead.name, lead.website)) return { code: "chain", message: "Skipped: chain / franchise store" };

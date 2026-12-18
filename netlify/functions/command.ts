@@ -38,6 +38,7 @@ import { DRAFT_SYSTEM_PROMPT, OPENING_STYLE_HELP, REVIEW_SYSTEM_PROMPT, EXAMPLE_
 import { DEFAULT_OFFER, REVIEW_BATCH, VERDICTS, reviewMany, reviewFourStepLead, reviewFields, a3Context, type ReviewDeps, type ReviewOutcome, type ReviewableEmail, type ReviewContext, type ReviewItem } from "./lib/writer/review";
 import { nextPacificMidnight, resumeAtFor, fakeQuotaHit, istText, newStats, type CallStats } from "./lib/gemini-pause";
 import { evidenceFor, codeReview, unbackedFactClaims, factsForReviewer, parseVerdict, type ReviewLead, type ReviewStatus } from "./lib/review";
+import { mailDomain } from "./lib/maildomain";
 import { analyzeSite as runAnalyzeSite, checkLeadSite as runCheckLeadSite, noWebsiteFields, pickBestEmail, siteBase, type SiteCheckResult } from "./lib/sitecheckrun";
 import { BROWSER_ACTOR, BROWSER_DEFAULT_CAP, browserInput, estimateBrowserCost, pagesByLead, screenshotsByLead, screenshotErrorsByLead, logTail } from "./lib/browsercheck";
 import { loadContacts, contactBlock, noteSent, noteBounced, type Contacts } from "./lib/contacts";
@@ -1355,7 +1356,7 @@ async function sqlLeadCase(action: import("./lib/sql/leads.ts").LeadAction, para
 // (a failed run saved as failed, as today) keeps what was written before it; any other refusal rolls back.
 async function sqlLeadgenCase(action: import("./lib/sql/leadgen.ts").LeadgenAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
   const [{ withTx }, { CampaignError }, leadgen] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leadgen.ts")]);
-  const deps = { apifyKey: () => readServiceKey("apify"), startRun: startApifyGoogleMapsRun, runStatus: getApifyRunStatus, datasetItems: getApifyDatasetItems, extractLead: extractLeadFromApify, checkSite: checkLeadSite, noWebsiteFields, pickBestEmail, browserEligible } as unknown as import("./lib/sql/leadgen.ts").LeadgenDeps;
+  const deps = { apifyKey: () => readServiceKey("apify"), startRun: startApifyGoogleMapsRun, runStatus: getApifyRunStatus, datasetItems: getApifyDatasetItems, extractLead: extractLeadFromApify, checkSite: checkLeadSite, noWebsiteFields, pickBestEmail, browserEligible, mailDomain } as unknown as import("./lib/sql/leadgen.ts").LeadgenDeps;
   const ctx = { newId: () => nanoid(10), createdBy: identity?.kind === "agent" ? identity.agent_id : null };
   type Out = { data: unknown } | { error: InstanceType<typeof CampaignError> };
   let out: Out;

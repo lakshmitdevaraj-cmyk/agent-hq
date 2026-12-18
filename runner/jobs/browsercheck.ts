@@ -11,6 +11,7 @@ import { writeSiteFields } from "../../netlify/functions/lib/sql/leadgen.ts";
 import { campaignCtxRecord, leadRecord } from "../../netlify/functions/lib/sql/leads.ts";
 import { saveNoScreenshot, saveScreenshot, type WhyCode } from "../../netlify/functions/lib/sql/screenshots.ts";
 import type { Handler } from "../run.ts";
+import type { MailDomain } from "../../netlify/functions/lib/maildomain.ts";
 import { countUsage } from "../../netlify/functions/lib/usage.ts";
 import { realApify, type Apify, type Row } from "../apify.ts";
 import { inTx } from "../tx.ts";
@@ -22,7 +23,7 @@ const BLOCKED = /access denied|just a moment|captcha|cloudflare|forbidden|are yo
 const isBlocked = (html: string) => html.length < 8000 && BLOCKED.test(html);
 const unique = <T>(a: T[]) => [...new Set(a)];
 
-export type BrowserCheckOpts = { apify?: Apify; pollMs?: number };
+export type BrowserCheckOpts = { apify?: Apify; pollMs?: number; mailDomain?: (address: string) => Promise<MailDomain | null> };
 export function browserCheck(o: BrowserCheckOpts = {}): Handler {
   return async (ctx) => {
     const campaignId = ctx.payload.campaign_id;
@@ -92,7 +93,10 @@ export function browserCheck(o: BrowserCheckOpts = {}): Handler {
         const skip = leadSkipReason(leadRecord(r) as Parameters<typeof leadSkipReason>[0], skipCtx)?.code;
         const keep = (!!r.email && !junk) || r.email_source === "manual" || skip === "gov_edu_email" || skip === "chain" || skip === "out_of_state";
         const email = keep || blocked ? null : pickBestEmail(res.emails);
-        await writeSiteFields(tx, id, { ...res.fields, browser_checked_at: nowIso, ...(email ? { enriched_at: nowIso, enrichment_source: "website_scrape" } : {}) }, { junk: keep ? null : junk, email });
+        const address = email ?? (keep && !junk ? (r.email as string | null) : null);
+        const domain = address && o.mailDomain ? await o.mailDomain(address) : null;
+        const fields = domain ? { ...res.fields, site_check: { ...(res.fields.site_check as Row), mail_domain: domain } } : res.fields;
+        await writeSiteFields(tx, id, { ...fields, browser_checked_at: nowIso, ...(email ? { enriched_at: nowIso, enrichment_source: "website_scrape" } : {}) }, { junk: keep ? null : junk, email });
         newlyChecked.push(id);
         const shot = shots.get(id);
         if (shot && !blocked) await saveScreenshot(tx, campaignId, id, shot);

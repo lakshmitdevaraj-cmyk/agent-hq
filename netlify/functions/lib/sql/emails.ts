@@ -250,6 +250,8 @@ export async function create(sql: Q, params: Row, ctx: EmailCtx): Promise<Row> {
   const lead = leadRecord(leadRow);
   const verdict = draftAllowed(lead);
   if (ctx.isAgent && !verdict.ok) fail(400, verdict.reason as string, { code: "fit_flagged" });
+  const dead = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], null);
+  if (dead?.code === "dead_domain") fail(400, dead.message, { code: "dead_domain" });
 
   const stepNum = typeof sequence_position === "number" && sequence_position >= 1 ? Math.floor(sequence_position) : 1;
   const fwGiven = typeof framework === "string" && ["pas", "aida", "sdr", "four-step", "one-off"].includes(framework) ? (framework as string) : null;

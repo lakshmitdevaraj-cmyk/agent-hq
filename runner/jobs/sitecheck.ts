@@ -7,11 +7,12 @@ import { checkSite } from "../../netlify/functions/lib/sql/leadgen.ts";
 import { checkLeadSite, noWebsiteFields, pickBestEmail, type SiteCheckResult, type SiteDeps } from "../../netlify/functions/lib/sitecheckrun.ts";
 import type { Q } from "../../netlify/functions/lib/sql/leads.ts";
 import type { Handler } from "../run.ts";
+import type { MailDomain } from "../../netlify/functions/lib/maildomain.ts";
 import { inTx } from "../tx.ts";
 import { writeJob } from "../../netlify/functions/lib/sql/campaigns.ts";
 
 type Row = Record<string, unknown>;
-export type SiteCheckOpts = SiteDeps & { checkSite?: (lead: Row) => Promise<SiteCheckResult> };
+export type SiteCheckOpts = SiteDeps & { checkSite?: (lead: Row) => Promise<SiteCheckResult>; mailDomain?: (address: string) => Promise<MailDomain | null> };
 
 const code = (c: string) => Object.assign(new Error(c), { code: c });
 export function siteCheckCampaign(o: SiteCheckOpts = {}): Handler {
@@ -32,7 +33,7 @@ export function siteCheckCampaign(o: SiteCheckOpts = {}): Handler {
     };
     await ctx.progress({ done, total, note: "checking_sites" });
     await report();
-    const deps = { checkSite: o.checkSite ?? ((lead: Row) => checkLeadSite(lead, { ownerFallback: o.ownerFallback })), noWebsiteFields, pickBestEmail } as unknown as Parameters<typeof checkSite>[2];
+    const deps = { checkSite: o.checkSite ?? ((lead: Row) => checkLeadSite(lead, { ownerFallback: o.ownerFallback })), noWebsiteFields, pickBestEmail, mailDomain: o.mailDomain } as unknown as Parameters<typeof checkSite>[2];
     for (const r of rows.filter((x) => x.done !== true)) {
       try { await inTx(ctx.q, (tx) => checkSite(tx, { campaign_id: campaignId, lead_id: r.id as string }, deps, false)); } catch { failed++; }
       done++;

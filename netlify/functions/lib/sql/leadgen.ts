@@ -11,6 +11,7 @@ import { campaignSkipCtx, type SkipCtx } from "./leadrules.ts";
 import { normaliseSocialUrl } from "./addlead.ts";
 import { leadSkipReason, isJunkEmail, isGovEduEmail, emailKey, websiteKey, placeIdKey, emptyIndex, addToIndex, matchesIndex } from "../outreach.ts";
 import { STATE_TZ, stateFromAddress } from "../replydraft.ts";
+import type { MailDomain } from "../maildomain.ts";
 import { BROWSER_DEFAULT_CAP, estimateBrowserCost } from "../browsercheck.ts";
 
 type Row = Record<string, unknown>;
@@ -25,6 +26,8 @@ export type LeadgenDeps = {
   checkSite?: (lead: Row) => Promise<{ fields: Row; emails: string[]; fetched: number; tried: string[] }>;
   noWebsiteFields?: (lead: Row, checkedAt: string) => Row;
   pickBestEmail?: (emails: string[]) => string | null;
+  /** Item 15: the domain check (only the real app and runner pass it). */
+  mailDomain?: (address: string) => Promise<MailDomain | null>;
   browserEligible?: (lead: Row, ctx: SkipCtx, forced: boolean) => boolean;
 };
 export type LeadgenCtx = { newId: () => string; createdBy?: string | null };
@@ -268,7 +271,10 @@ export async function checkSite(sql: Q, params: Row, deps: LeadgenDeps, infoOnly
   let found: string | null = null;
   const at = new Date().toISOString();
   if (!hadEmail && !skipEmail) found = need(deps, "pickBestEmail")(res.emails);
-  await writeSiteFields(sql, lead_id, { ...res.fields, enrich_checked_at: checkedAt, ...(found ? { enriched_at: at, enrichment_source: "website_scrape" } : {}) }, { junk, email: found });
+  const address = found ?? (hadEmail ? (lead.email as string) : null);
+  const domain = address && deps.mailDomain ? await deps.mailDomain(address) : null;
+  const fields: Row = domain ? { ...res.fields, site_check: { ...(res.fields.site_check as Row), mail_domain: domain } } : res.fields;
+  await writeSiteFields(sql, lead_id, { ...fields, enrich_checked_at: checkedAt, ...(found ? { enriched_at: at, enrichment_source: "website_scrape" } : {}) }, { junk, email: found });
   const after = await reread();
   return { ...after, ...(junk && !found ? { email: null, junk_email: junk } : {}), enriched: !!found, tried: res.tried, reason: found || hadEmail ? undefined : res.fetched === 0 ? "website did not load" : "no email found on website" };
 }
