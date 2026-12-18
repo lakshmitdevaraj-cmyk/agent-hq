@@ -148,3 +148,4 @@
 - 13 Dec: a step 6 import broke 7 screen tests that no area run included. After any change under `src/`, run all of `scripts/ui/test/` (no database, safe on the Mac).
 - 14 Dec: InstaBox pauses a machine 30 idle minutes after the last API call even with a suite running: hold an activity lease for long runs (test:box now does), and check the machine's settings before blaming a slow test.
 - 18 Dec: a repo-wide text search would have read db/local/.env and Lakshmi refused it. Rule: search only the code folders (src, netlify, runner, scripts, db/migrations, docs, tasks), and exclude db/local and every .env* file.
+- 18 Dec: `npm run test:box -- --help` started a full run on the box (there is no help flag). Rule: read `scripts/db/box.mjs` for its flags; never pass one it does not list.
