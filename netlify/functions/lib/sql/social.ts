@@ -335,10 +335,13 @@ function need(p: Row, keys: string[], message: string): void {
   if (keys.some((k) => !p[k])) fail(400, message);
 }
 
+/** Item 19: every save, edit, delete or send changes what Today counts. */
+const REFRESHES = new Set<SocialAction>(["outreach.social.create", "outreach.social.update", "outreach.social.delete", "outreach.social.mark_sent"]);
+
 export async function runSocialAction(q: Q, action: SocialAction, p: Row, deps: SocialDeps): Promise<unknown> {
   const out = await socialAction(q, action, p, deps);
   // UAT 4: marking a message sent (or undoing it) changes which channel is under way, so the stored follow-ups are made current at once.
-  if (action === "outreach.social.mark_sent" && typeof p.lead_id === "string") await refreshForLeads(q, { leadIds: [p.lead_id] }, deps.now?.() ?? new Date());
+  if (REFRESHES.has(action) && typeof p.lead_id === "string") await refreshForLeads(q, { leadIds: [p.lead_id] }, deps.now?.() ?? new Date());
   return out;
 }
 
@@ -575,6 +578,7 @@ export async function saveWrittenSocial(q: Q, w: { campaign_id: string; lead_id:
     written_by: "gemini", written_model_name: w.model, gemini_calls: w.calls ?? null, created_at: now, updated_at: now,
   };
   await saveRecord(q, rec);
+  await refreshForLeads(q, { leadIds: [w.lead_id] });
 }
 
 /** Whether a record already exists for this lead and channel (the writer job does not write over it). */
