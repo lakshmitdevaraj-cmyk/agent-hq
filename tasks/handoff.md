@@ -626,3 +626,5 @@ Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"
 - D15: InstaBox refuses a lease over 3600 s, so item 28 uses 60 minutes, not 90.
 - Item 30 done: writing rules v3.5. No code blocks or warns on the gap between emails.
 - Items 27, 14, 13, 12, 28 built (one commit each). Group 1 failing run saved: `p4-reports/batch-18dec-failing-group1.txt`.
+- Group 1 passed on the box (125/126; the one failure was the intended item 12 difference, now declared).
+- Items 19, 31, 20 built. Migration 0034 applied to alcance-test only (alcance-live needs it at go-live).
