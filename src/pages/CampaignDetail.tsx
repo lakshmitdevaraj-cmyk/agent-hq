@@ -49,6 +49,7 @@ import { KIND_CLASS, type ButtonKind } from "@/lib/buttonKinds";
 import KindLegend from "@/components/ui/KindLegend";
 import JobStrip from "@/components/JobStrip";
 import { browserFailText, browserWaiting, draftChip } from "../lib/leadChips";
+import { gapLine, leadChip, townOf } from "../lib/leadCard";
 import { queueJob, startAiJob, type Job as RunnerJob } from "@/lib/runnerJobs";
 import { autoRecheck, type RecheckState } from "@/lib/autoRecheck";
 import { mergeRecent, noteCreated, noteDeleted, recentlyCreated, noteExcluded, applyExcluded } from "@/lib/recent";
@@ -1310,138 +1311,59 @@ export default function CampaignDetail() {
           </div>
         ) : (
           <>
-            <p className="text-label text-muted mb-2 font-mono">
-              {counters.leadsWithEmail} of {counters.leads} leads have email addresses.
-              {counters.leads - counters.leadsWithEmail > 0 && ` ${counters.leads - counters.leadsWithEmail} will be skipped at generate time.`}
-            </p>
-            {(campaign.total_leads_found ?? 0) > 0 && campaign.leads_skipped_duplicate !== undefined && (
-              <p className="text-label text-muted mb-2 font-mono" data-testid="dedupe-summary">
-                {campaign.total_leads_found} found, {campaign.leads_skipped_duplicate} skipped as already contacted
-              </p>
-            )}
-            <div className="mb-3">
+            <div data-testid="lead-search" className="sticky top-0 z-20 -mx-6 px-6 py-2 bg-card">
               <SearchBox value={leadQuery} onSearch={setLeadQuery} placeholder="Search name, owner, email, phone, city or website" aria-label="Search leads" />
+              <p className="mt-1 text-label text-muted" data-testid="dedupe-summary">
+                {shownLeads.length} of {leads.length} leads · {counters.leadsWithEmail} have email{counters.leads - counters.leadsWithEmail > 0 ? `, ${counters.leads - counters.leadsWithEmail} will be skipped` : ""}
+                {(campaign.total_leads_found ?? 0) > 0 && campaign.leads_skipped_duplicate !== undefined ? ` · ${campaign.total_leads_found} found, ${campaign.leads_skipped_duplicate} already contacted` : ""}
+              </p>
               <FilterNote shown={shownLeads.length} total={leads.length} active={!!leadQuery} noun="leads" onClear={() => setLeadQuery("")} />
+            </div>
+            <div className="mb-3">
               {notOpened > 0 && (
                 <label className="mt-1 flex cursor-pointer items-center gap-2 text-label text-fg2">
                   <input type="checkbox" className="accent-primary h-4 w-4" checked={onlyNotOpened} onChange={(e) => setOnlyNotOpened(e.target.checked)} />Couldn't open ({notOpened})
                 </label>
               )}
             </div>
-            <div className="space-y-1">
-              {shownLeads.map((l) => (
-                <div key={l.id} className="group flex items-center gap-3 rounded-lg bg-fg/[0.02] hover:bg-fg/[0.05] border border-line hover:border-line px-3 py-2 transition cursor-pointer"
+            <div className="space-y-2">
+              {shownLeads.map((l) => {
+                const mine = emails.filter((e) => e.lead_id === l.id);
+                const drafts = draftChip(mine);
+                const sentAt = emailedAt.get(l.id) ?? l.contacted_at;
+                const chip = leadChip({ dnc: !!l.do_not_contact, bounced: bouncedLeads.has(l.id), draft: drafts?.worst, noEmail: !l.email && !l.is_test, skip: l.skip_reason ?? (l.excluded ? "Excluded by you" : null), skipCode: l.skip_code, replied: repliedLeadIds.has(l.id), contacted: !!sentAt });
+                const why = writeEmailBlock(l);
+                const gap = gapLine(l.gap_score, l.gap_reasons);
+                const item = "w-full text-left px-3 py-2 hover:bg-fg/10";
+                return (
+                <div key={l.id} className="group flex items-start gap-3 rounded-xl bg-fg/[0.02] hover:bg-fg/[0.05] border border-line px-4 py-3 transition cursor-pointer"
                      onClick={() => setLeadDetail(l)}>
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium text-fg truncate">{l.name}</span>
+                      <span className="text-base font-bold text-fg break-words">{l.name}</span>
+                      {chip && <span title={chip.title} className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold ${chip.tone}`}>{chip.text}</span>}
                       {l.is_test && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent/20 border border-accent/40 text-accent text-label font-bold">
                           <Beaker size={9} /> Test
                         </span>
                       )}
-                      <span className="text-label font-mono px-1.5 py-0.5 rounded bg-fg/5 text-muted">
-                        {l.status}
-                      </span>
-                      {l.do_not_contact && (
-                        <span className="text-label font-mono font-bold px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-300">
-                          do not contact
-                        </span>
-                      )}
-                      {l.excluded && (
-                        <span className="text-label font-mono px-1.5 py-0.5 rounded bg-fg/10 border border-line text-fg2">
-                          excluded
-                        </span>
-                      )}
-                      {l.contacted_at && (
-                        <span className="text-label font-mono px-1.5 py-0.5 rounded bg-green-500/10 border border-green-500/30 text-green-300">
-                          {repliedLeadIds.has(l.id) ? "replied" : "contacted"}
-                        </span>
-                      )}
-                      {l.skip_reason && (
-                        <span className="text-label font-mono px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                          {l.skip_reason.replace(/^Skipped: /, "skip: ")}
-                        </span>
-                      )}
-                      {l.trade_override && (
-                        <span className="text-label font-mono px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30 text-primary">
-                          included anyway
-                        </span>
-                      )}
-                      {!l.email && !l.is_test && (reachAnotherWay(l).length > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-label font-mono px-1.5 py-0.5 rounded bg-primary/15 border border-primary/40 text-primary">
-                          Reach another way
-                          <span className="inline-flex gap-1" onClick={(ev) => ev.stopPropagation()}>
-                            <LinkIcons items={reachAnotherWay(l)} size={10} />
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="text-label font-mono px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                          no email
-                        </span>
-                      ))}
-                      <GapBadge score={l.gap_score} reasons={l.gap_reasons} />
-                      <FitLabels lead={l} />
-                      {(() => {
-                        const chip = draftChip(emails.filter((e) => e.lead_id === l.id));
-                        return chip && <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold ${chip.worst === "ready" ? "tag-neutral" : chip.worst === "check" ? "tag-warn" : "tag-bad"}`}>{chip.text}</span>;
-                      })()}
                     </div>
-                    <div className="flex items-center gap-3 text-label text-muted font-mono mt-0.5 flex-wrap">
-                      {l.email && <span className="text-fg2">{l.email}</span>}
-                      {l.category && <span>· {l.category}</span>}
-                      {l.rating !== null && <span>· <Star size={9} className="inline -mt-0.5" /> {l.rating}{l.reviews_count ? ` (${l.reviews_count})` : ""}</span>}
-                      {l.address && <span className="truncate max-w-[220px]">· {l.address}</span>}
-                      {l.owner_name && <span className="text-fg2">· Owner: {l.owner_name} {l.owner_confidence === "low" && <Unconfirmed />}</span>}
-                      {fitFlagView(l) && !l.not_fit_kept && <span className="tag-warn inline-flex items-center px-1.5 py-0.5 rounded-md border text-label font-bold" title={fitFlagView(l)!.lines.join(" · ")}>Check first</span>}
-                    </div>
-                    {browserFailText(l.site_check) && (
-                      <div className="text-label text-fg2 mt-0.5" onClick={(e) => e.stopPropagation()}>
-                        {browserFailText(l.site_check)}
-                        <button type="button" onClick={() => void startBrowserCheck(l.id)} data-kind="paid" className={`ml-2 hover:underline border ${KIND_CLASS.paid}`}>Try again</button>
-                      </div>
+                    <div className="text-sm text-fg2 break-words">{[l.email, l.phone, townOf(l.address)].filter(Boolean).join(" · ")}</div>
+                    {(l.category || l.owner_name) && (
+                      <div className="text-sm text-fg2">{l.category}{l.category && l.owner_name ? " · " : ""}{l.owner_name && <>Owner: {l.owner_name} {l.owner_confidence === "low" && <Unconfirmed />}</>}</div>
                     )}
-                    {(l.gap_reasons?.length ?? 0) > 0 && (
-                      <div className="text-label text-muted mt-0.5">{l.gap_reasons!.join(" · ")}</div>
-                    )}
-                    {(() => {
-                      const sentAt = emailedAt.get(l.id) ?? l.contacted_at;
-                      if (!sentAt) return null;
-                      const found = foundSocialText(l);
-                      return <div className="text-label text-green-300 mt-0.5">Emailed {shortDate(sentAt)}{found ? ` · ${found}` : ""}</div>;
-                    })()}
+                    {gap ? <div className="text-sm text-muted">{gap}</div> : <GapBadge score={l.gap_score} reasons={l.gap_reasons} />}
+                    {sentAt && <div className="text-label text-green-300">Emailed {shortDate(sentAt)}{foundSocialText(l) ? ` · ${foundSocialText(l)}` : ""}</div>}
                   </div>
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                     <EmailIcon email={l.email} bounced={bouncedLeads.has(l.id)} />
-                    <LinkIcons items={leadLinks(l)} />
-                    {l.phone && (
-                      <a
-                        href={`tel:${l.phone}`}
-                        className="w-8 h-8 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg flex items-center justify-center transition"
-                        title={l.phone}
-                      >
-                        <Phone size={12} />
-                      </a>
-                    )}
-                    {(() => {
-                      const why = writeEmailBlock(l);
-                      return (
-                        <button
-                          onClick={() => setWriteEmailFor(l)}
-                          disabled={!!why}
-                          title={why ?? "Write an email to this lead by hand. It is saved as a draft."}
-                          className="h-8 px-2 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-label font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Write email
-                        </button>
-                      );
-                    })()}
                     <button
-                      onClick={() => removeLead(l.id)}
-                      className="w-8 h-8 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 flex items-center justify-center transition"
-                      title="Remove"
+                      onClick={() => setWriteEmailFor(l)}
+                      disabled={!!why}
+                      title={why ?? "Write an email to this lead by hand. It is saved as a draft."}
+                      className="h-8 px-2 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 hover:text-fg text-label font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Trash2 size={12} />
+                      Write email
                     </button>
                     <div className="relative">
                       <button
@@ -1453,36 +1375,59 @@ export default function CampaignDetail() {
                         <MoreHorizontal size={14} />
                       </button>
                       {leadMenu === l.id && (
-                        <div className="absolute right-0 top-9 z-20 min-w-[210px] rounded-lg bg-card border border-line shadow-xl py-1 text-xs">
+                        <div className="absolute right-0 top-9 z-30 w-[260px] rounded-lg bg-card border border-line shadow-xl py-1 text-xs">
+                          <div className="px-3 py-2 border-b border-line space-y-1 text-muted">
+                            <div>{[l.status, l.rating !== null ? `★ ${l.rating}${l.reviews_count ? ` (${l.reviews_count})` : ""}` : ""].filter(Boolean).join(" · ")}</div>
+                            {l.address && <div>{l.address}</div>}
+                            {l.skip_reason && <div className="text-amber-300">{l.skip_reason.replace(/^Skipped: /, "skip: ")}</div>}
+                            {drafts && <div>{drafts.text}</div>}
+                            <div className="flex flex-wrap gap-1">
+                              {l.excluded && <span className="px-1.5 py-0.5 rounded bg-fg/10 border border-line text-fg2">excluded</span>}
+                              {l.trade_override && <span className="px-1.5 py-0.5 rounded bg-primary/10 border border-primary/30 text-primary">included anyway</span>}
+                              {!l.email && !l.is_test && reachAnotherWay(l).length > 0 && <span className="px-1.5 py-0.5 rounded bg-primary/15 border border-primary/40 text-primary">Reach another way</span>}
+                              <FitLabels lead={l} />
+                              {fitFlagView(l) && !l.not_fit_kept && <span className="tag-warn inline-flex items-center px-1.5 py-0.5 rounded-md border font-bold" title={fitFlagView(l)!.lines.join(" · ")}>Check first</span>}
+                            </div>
+                            {browserFailText(l.site_check) && <div>{browserFailText(l.site_check)}</div>}
+                          </div>
+                          <div className="px-3 py-2 flex flex-wrap items-center gap-1">
+                            {l.phone && (
+                              <a href={`tel:${l.phone}`} className="h-8 px-2 rounded-md bg-fg/5 hover:bg-fg/10 border border-line text-fg2 inline-flex items-center gap-1" title={l.phone}>
+                                <Phone size={12} /> Call
+                              </a>
+                            )}
+                            <LinkIcons items={leadLinks(l)} />
+                          </div>
                           {!l.do_not_contact && (
-                            <button
-                              className="w-full text-left px-3 py-2 hover:bg-fg/10"
-                              onClick={() => { setLeadMenu(null); void setLeadExcluded(l.id, !l.excluded); }}
-                            >
+                            <button className={item} onClick={() => { setLeadMenu(null); void setLeadExcluded(l.id, !l.excluded); }}>
                               {l.excluded ? "Include this lead" : "Skip this lead"}
                             </button>
                           )}
-                          {l.website && !l.is_test && (
-                            <button data-kind="paid" className={`w-full text-left px-3 py-2 border ${KIND_CLASS.paid}`} onClick={() => { setLeadMenu(null); void startBrowserCheck(l.id); }}>
+                          {browserFailText(l.site_check) ? (
+                            <button type="button" data-kind="paid" className={`${item} border ${KIND_CLASS.paid}`} onClick={() => { setLeadMenu(null); void startBrowserCheck(l.id); }}>Try again</button>
+                          ) : l.website && !l.is_test && (
+                            <button data-kind="paid" className={`${item} border ${KIND_CLASS.paid}`} onClick={() => { setLeadMenu(null); void startBrowserCheck(l.id); }}>
                               Re-check in browser
                             </button>
                           )}
                           {l.skip_code === "other_trade" && (
-                            <button className="w-full text-left px-3 py-2 hover:bg-fg/10" onClick={() => { setLeadMenu(null); void setTradeOverride(l.id, true); }}>
+                            <button className={item} onClick={() => { setLeadMenu(null); void setTradeOverride(l.id, true); }}>
                               Include anyway (different trade)
                             </button>
                           )}
                           {l.trade_override && (
-                            <button className="w-full text-left px-3 py-2 hover:bg-fg/10" onClick={() => { setLeadMenu(null); void setTradeOverride(l.id, false); }}>
+                            <button className={item} onClick={() => { setLeadMenu(null); void setTradeOverride(l.id, false); }}>
                               Go back to skipping other trades
                             </button>
                           )}
+                          <button className={`${item} text-red-300 inline-flex items-center gap-1.5`} onClick={() => { setLeadMenu(null); void removeLead(l.id); }}><Trash2 size={12} />Remove</button>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}
