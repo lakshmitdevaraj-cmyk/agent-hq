@@ -37,7 +37,7 @@ describe("item 19: saving, editing and deleting a draft updates the stored follo
   test("email: create adds the row, edit changes it, delete removes it", () => n.callWrite(async (tx) => {
     await seed(tx);
     assert.deepEqual(await stored(tx, "b18g2-a"), []);
-    const d = await em.create(tx, { campaign_id: CID, lead_id: "b18g2-a", subject: "Re: calls", body_text: "Made-up email 2 text.", framework: "four-step", step: 2, total_steps: 4 }, { newId, isAgent: false });
+    const d = await em.create(tx, { campaign_id: CID, lead_id: "b18g2-a", subject: "Re: calls", body_text: "Made-up email 2 text.", framework: "four-step", sequence_position: 2, sequence_total: 4 }, { newId, isAgent: false });
     assert.equal((await stored(tx, "b18g2-a"))[0]?.text, "Made-up email 2 text.");
     await em.update(tx, { campaign_id: CID, email_id: d.id, body_text: "Changed text." });
     assert.equal((await stored(tx, "b18g2-a"))[0]?.text, "Changed text.");
