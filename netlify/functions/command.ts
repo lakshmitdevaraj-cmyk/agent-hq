@@ -2045,7 +2045,8 @@ function browserEligible(lead: Record<string, unknown>, ctx: BrowserCtx, forced:
   if (lead.do_not_contact || lead.excluded || lead.is_test) return false;
   // Leads with an email come first (see planBrowserCheck); then leads we can only reach another way.
   if (!(email && !isJunkEmail(email)) && !hasOtherChannel(lead)) return false;
-  if (leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], ctx)) return false;
+  const skip = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], ctx);
+  if (skip && skip.code !== "dead_domain") return false;
   // A site the browser could not open is not paid for again (item 27): "Try again" forces that one lead.
   const sc = (lead.site_check ?? {}) as { needs_browser?: boolean; via?: string; browser_attempted_at?: string };
   return sc.needs_browser === true && sc.via !== "browser" && !sc.browser_attempted_at;
@@ -2085,7 +2086,8 @@ function autoNotFit(lead: Record<string, unknown>, ctx: ReturnType<typeof campai
   if (lead.not_fit_kept === true) return null;
   const other = (code: string, detail: string) => ({ code, detail, ...otherRuleDecision({ code, detail }, contacted) });
   const why = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], { ...ctx });
-  if (why && why.code !== "excluded") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
+  // A dead email domain (item 15) only stops email drafts: the lead stays on the list.
+  if (why && why.code !== "excluded" && why.code !== "dead_domain") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
   const sc = (lead.site_check ?? {}) as { not_home_service?: string | null; lead_gen_listing?: string | null };
   if (sc.not_home_service) return other(/wholesal|distribut|supplier/i.test(sc.not_home_service) ? "wholesaler" : "not_home_service", sc.not_home_service);
   const lg = leadGenDecision(lead as Parameters<typeof leadGenDecision>[0], contacted);

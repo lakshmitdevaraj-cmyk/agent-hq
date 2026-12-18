@@ -1251,7 +1251,7 @@ export default function CampaignDetail() {
             })()}
             {(() => {
               // Leads with an email, and leads we can only reach another way (the server applies the cap and the order).
-              const needing = leads.filter((l) => (l.email || reachAnotherWay(l).length > 0) && !l.excluded && !l.do_not_contact && !l.is_test && !l.skip_reason && browserWaiting(l.site_check)).length;
+              const needing = leads.filter((l) => (l.email || reachAnotherWay(l).length > 0) && !l.excluded && !l.do_not_contact && !l.is_test && (!l.skip_reason || l.skip_code === "dead_domain") && browserWaiting(l.site_check)).length;
               const running = campaign.job?.kind === "browsercheck" && campaign.job.status === "running";
               if (needing === 0 && !running) return null;
               return (
@@ -1267,7 +1267,7 @@ export default function CampaignDetail() {
               );
             })()}
             {(() => {
-              const reach = leads.filter((l) => !l.is_test && !l.excluded && !l.do_not_contact && !l.skip_reason && !(typeof l.gap_score === "number" && l.gap_score < 30) && (l.social?.facebook || l.social?.instagram || l.social?.linkedin_company || l.social?.linkedin_person)).length;
+              const reach = leads.filter((l) => !l.is_test && !l.excluded && !l.do_not_contact && (!l.skip_reason || l.skip_code === "dead_domain") && !(typeof l.gap_score === "number" && l.gap_score < 30) && (l.social?.facebook || l.social?.instagram || l.social?.linkedin_company || l.social?.linkedin_person)).length;
               const running = campaign.job?.kind === "social" && campaign.job.status === "running";
               if (reach === 0 && !running) return null;
               return (

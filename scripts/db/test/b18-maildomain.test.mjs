@@ -2,11 +2,12 @@
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-let md, outreach;
+let md, outreach, rules;
 before(async () => {
   await import("../equiv/ts-ext.mjs");
   md = await import("../../../netlify/functions/lib/maildomain.ts");
   outreach = await import("../../../netlify/functions/lib/outreach.ts");
+  rules = await import("../../../netlify/functions/lib/sql/leadrules.ts");
 });
 const err = (code) => Object.assign(new Error(code), { code });
 const dns = ({ mx, a, aaaa }) => ({
@@ -35,5 +36,8 @@ describe("item 15: the domain check", () => {
     assert.equal(outreach.leadSkipReason(lead("a@new-address.test"), null), null);
     assert.equal(outreach.leadSkipReason(lead("a@gone.test", "unknown"), null), null);
     assert.equal(outreach.leadSkipReason(lead("a@mail-domain.test", "ok", "mail-domain.test"), null), null);
+  });
+  test("it only stops email drafts: the lead is not hidden as Not a fit", () => {
+    assert.equal(rules.autoNotFit(lead("a@gone.test"), {}), null);
   });
 });
