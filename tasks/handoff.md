@@ -630,3 +630,7 @@ Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"
 - Items 19, 31, 20 built. Migration 0034 applied to alcance-test only (alcance-live needs it at go-live).
 
 Group 3 built: items 26, 25 (RULES_VERSION 16, two new Settings proof lines), 15 (lib/maildomain.ts), 16 (status "finished"; all_4_no_reply filter still lists everyone after email 4; runh-fixes tile test did not need to change). Box run for group 3 still to do. Next: group 4 (items 1, 2, 33).
+
+Group 2 box run (suite-20261218122333): 238 tests, 237 pass; the 1 failure was a test field name, fixed (ccae4ad) and re-run locally.
+Groups 4, 5, 6 built (items 1-11, 17, 22-24, 26, 33, 34). A full-suite run on commit 19653e6 is in ~/suite-20261218125636.log on the box (read with `npm run test:box -- --read suite-20261218125636.log`; `--help` is not a flag of test:box and starts a run).
+Next: item 21 (campaign lead list redesign), then full suite on the final commit, tsc, scan, D4 call counts (alcance-live, read-only), screenshots, report.
