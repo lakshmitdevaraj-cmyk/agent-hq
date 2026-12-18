@@ -24,6 +24,7 @@ export const BACKUP_AFTER_MINUTES = 2;
 export const NETLIFY_AFTER_MINUTES = 5;
 /** At most this many GitHub dispatches in any hour, whatever is queued: Actions minutes cannot be burnt by a loop. */
 export const MAX_DISPATCH_PER_HOUR = 10;
+const LEASE_SECONDS = 3600;
 const WORKFLOW = "runner.yml";
 const WORKFLOW_FILE = /^[A-Za-z0-9_.-]{1,60}\.ya?ml$/;
 const SAFE_DIR = /^[~/A-Za-z0-9._-]{1,80}$/;
@@ -60,7 +61,7 @@ async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | 
   const box = boxCommand(env);
   if ("why" in box) { await note(q, id, "instabox", { ok: false, at: new Date().toISOString(), why: box.why }); return "failed"; }
   const headers = { "X-API-Key": key, "Content-Type": "application/json" };
-  let status = 0, launched = true;
+  let status = 0, launched = true, lease = false;
   try {
     const list = await doFetch(d)(`${IBX_BASE}/v1/machines`, { method: "GET", headers, signal: AbortSignal.timeout(20_000) });
     status = list.status;
@@ -70,6 +71,9 @@ async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | 
       const name = env.INSTABOX_MACHINE || "shiftforge";
       const m = (arr as Row[]).find((x) => x.name === name);
       if (m?.id) {
+        // Item 28: InstaBox pauses 30 idle minutes after the last API call, even mid-job. An activity lease (at most an hour) stops that.
+        // A refused lease never stops the job: it is only recorded.
+        lease = await doFetch(d)(`${IBX_BASE}/v1/machines/${encodeURIComponent(String(m.id))}/activity-leases/alcance-job-${encodeURIComponent(id)}`, { method: "PUT", headers, body: JSON.stringify({ ttlSeconds: LEASE_SECONDS }), signal: AbortSignal.timeout(20_000) }).then((x) => x.ok, () => false);
         const r = await doFetch(d)(`${IBX_BASE}/v1/machines/${encodeURIComponent(String(m.id))}/exec`, { method: "POST", headers, body: JSON.stringify({ cmd: box.cmd }), signal: AbortSignal.timeout(55_000) });
         status = r.status;
         if (box.project && r.status === 200) {
@@ -81,7 +85,7 @@ async function wakeInstabox(q: Q, id: string, d: WakeDeps): Promise<"started" | 
     }
   } catch { status = 0; }
   const ok = status >= 200 && status < 300 && launched;
-  await note(q, id, "instabox", { ok, at: new Date().toISOString(), status });
+  await note(q, id, "instabox", { ok, at: new Date().toISOString(), status, lease });
   return ok ? "started" : "failed";
 }
 
