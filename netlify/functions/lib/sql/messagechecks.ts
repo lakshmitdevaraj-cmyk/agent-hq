@@ -35,9 +35,20 @@ export function addressFirstName(email: string | null | undefined, businessName?
   if (!/^[a-z]{2,12}$/.test(part) || ROLE.has(part) || ROLE.has(local)) return null;
   const bizWords = (businessName ?? "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3);
   if (bizWords.some((w) => part === w || part.startsWith(w) || w.startsWith(part))) return null; // "madeup@madeup-test.com", "lane@…" when the firm is Lane Plumbing
+  if (businessAddress(local, businessName)) return null;
   // Only a part made of the separator-split first piece is a name when the address has a separator, or a short one alone.
   if (!/[._-]/.test(local) && part.length > 9) return null;
   return part;
+}
+
+/** A shortened business address: the name's initials (3+) with a short tail, or a word of the name (4+) inside. Not for "first.last". */
+function businessAddress(local: string, businessName?: string | null): boolean {
+  if (/[._+-]/.test(local)) return false;
+  const flat = local.replace(/\d+/g, "");
+  const words = (businessName ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const initials = words.map((w) => w[0]).join("");
+  if (initials.length >= 3 && flat.startsWith(initials) && flat.length - initials.length <= 4) return true;
+  return words.some((w) => w.length >= 4 && flat.includes(w));
 }
 
 /** Does this address belong to the person greeted? First name, initial + surname, or first + surname, from the saved owner. */
