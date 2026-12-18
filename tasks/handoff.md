@@ -625,3 +625,4 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"). Order: group 1 (30, 27, 14, 13, 12, 28), then 19 31 20, 26 25 15 16, connector reads 1 2 33, connector changes 3-10, screens 11 34 17 22-24, redesign 21, full suite + report. Tests first; database tests on the box (`npm run test:box -- --area <files>`).
 - D15: InstaBox refuses a lease over 3600 s, so item 28 uses 60 minutes, not 90.
 - Item 30 done: writing rules v3.5. No code blocks or warns on the gap between emails.
+- Items 27, 14, 13, 12, 28 built (one commit each). Group 1 failing run saved: `p4-reports/batch-18dec-failing-group1.txt`.
