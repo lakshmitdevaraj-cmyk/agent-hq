@@ -8,6 +8,11 @@
 //
 // Say-so: send() and markReady() need an approval made by Lakshmi's master key (approval.create, kind send_plan or
 // mark_ready) that is unused, not expired and covers every email. See lib/alcance/approvals.ts.
+import { create as createCampaign } from "../sql/campaigns.ts";
+import { run as runLeadSearch } from "../sql/leadgen.ts";
+import { runRunnerAction } from "../sql/runneractions.ts";
+import { readServiceKey } from "../sql/settings.ts";
+import { startApifyGoogleMapsRun } from "../apifymaps.ts";
 import { addFact, setEmail, update as updateLead } from "../sql/leads.ts";
 import { leadFlags } from "../sql/fitflags.ts";
 import { draftRows, draftShape, readyPlan } from "../sql/today.ts";
@@ -34,6 +39,15 @@ const fail = (status: number, message: string, code?: string): never => { throw 
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
 
 const fit = (l: Row) => ({ fit_flags: leadFlags(l), not_a_fit: { yes: l.excluded === true, reason: (l.excluded_reason as string | null) ?? null, note: (l.excluded_note as string | null) ?? null, kept_by_me: l.not_fit_kept === true } });
+
+export type LeadSearch = { name: string; search_terms: string[]; location: string; max_results: number };
+/** Apify's published Maps scraper prices: about $0.007 a place plus $0.00005 to start (same place count as apifymaps.ts). */
+function estimateLeadSearch(p: LeadSearch) {
+  const name = p.name.trim(), location = p.location.trim(), search_terms = [...new Set(p.search_terms.map((t) => t.trim()).filter(Boolean))];
+  if (!name || !location || !search_terms.length || search_terms.length > 10) throw new CampaignError(400, "Give a name, a place and 1 to 10 search words.");
+  const places = Math.max(5, Math.min(200, Math.ceil(p.max_results / search_terms.length))) * search_terms.length;
+  return { name, location, search_terms, query: `${search_terms.join(", ")} in ${location}`, max_results: p.max_results, places, estimated_cost_usd: (places * 0.007 + 0.00005).toFixed(2) };
+}
 
 async function campaignIdOf(q: Q, leadId: string): Promise<string> {
   const [l] = await q`select campaign_id from leads where id = ${leadId} and merged_into is null`;
@@ -294,6 +308,24 @@ export function alcance(run: Runner, deps: ClientDeps) {
       const before = await count();
       await runSocialAction(q, "outreach.social.delete", { campaign_id: await campaignIdOf(q, leadId), lead_id: leadId, channel }, { newId: deps.newId, now: deps.now });
       return { removed: before - (await count()) };
+    }),
+
+    /** What a lead search would cost. Reads nothing and spends nothing. */
+    estimateLeadSearch,
+
+    /** The app's own three steps (create, start the Apify search, queue the import), only with the estimate that was shown. */
+    startCampaign: (p: LeadSearch & { estimated_cost_usd: string }) => tx(async (q) => {
+      const e = estimateLeadSearch(p);
+      if (p.estimated_cost_usd !== e.estimated_cost_usd) fail(400, `The estimate for this search is $${e.estimated_cost_usd}, not $${p.estimated_cost_usd}. Nothing was started.`, "wrong_estimate");
+      if (!(await readServiceKey(q, "apify"))) fail(400, "Apify is not set up (Settings). Nothing was started.", "apify_not_set_up");
+      const [same] = await q`select id from campaigns where lower(name) = lower(${e.name}) and niche = ${e.query} limit 1`;
+      if (same) fail(409, "A campaign with this name and search already exists. Nothing was started.", "duplicate_campaign");
+      const ctx = { newId: deps.newId, createdBy: deps.agentId ?? null };
+      const made = await createCampaign(q, { name: e.name, query: e.query, structured_query: { searchTerms: e.search_terms, location: e.location, maxResults: e.max_results } }, ctx);
+      // A search that cannot start throws, so the transaction is rolled back: no campaign is left behind.
+      await runLeadSearch(q, { id: made.id }, { apifyKey: () => readServiceKey(q, "apify"), startRun: startApifyGoogleMapsRun }, ctx);
+      await runRunnerAction(q, "outreach.runner.enqueue", { kind: "lead_import", payload: { campaign_id: String(made.id) } });
+      return { campaign_id: String(made.id), places: e.places, estimated_cost_usd: e.estimated_cost_usd };
     }),
 
     /** A campaign's leads, a page at a time, each with its stop state, fit flags and where each email step stands. */
