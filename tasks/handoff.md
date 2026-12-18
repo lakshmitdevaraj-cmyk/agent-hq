@@ -628,3 +628,5 @@ Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"
 - Items 27, 14, 13, 12, 28 built (one commit each). Group 1 failing run saved: `p4-reports/batch-18dec-failing-group1.txt`.
 - Group 1 passed on the box (125/126; the one failure was the intended item 12 difference, now declared).
 - Items 19, 31, 20 built. Migration 0034 applied to alcance-test only (alcance-live needs it at go-live).
+
+Group 3 built: items 26, 25 (RULES_VERSION 16, two new Settings proof lines), 15 (lib/maildomain.ts), 16 (status "finished"; all_4_no_reply filter still lists everyone after email 4; runh-fixes tile test did not need to change). Box run for group 3 still to do. Next: group 4 (items 1, 2, 33).
