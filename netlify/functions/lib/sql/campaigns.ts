@@ -231,10 +231,12 @@ export async function create(sql: Q, input: Row, ctx: WriteCtx): Promise<Row> {
   const area = locationOf(structured_query);
   const { country, time_zone } = areaCountry(area);
   const createdBy = ctx.createdBy ?? null;
+  // Item 12 (18 Dec): a new campaign takes the sender name saved in Settings; none saved, none set (as before).
+  const [settings] = await sql`select nullif(btrim(data->>'default_sender_name'), '') as sender from outreach_settings where key = 'settings'`;
   await sql`
-    insert into campaigns (id, blob_key, name, description, niche, area, country, time_zone, created_by, any_trade, created_at, updated_at, data)
+    insert into campaigns (id, blob_key, name, description, niche, area, country, time_zone, created_by, any_trade, default_sender_name, created_at, updated_at, data)
     values (${id}, ${id}, ${name.trim()}, ${typeof description === "string" ? description : ""}, ${query.trim()}, ${area}, ${country}, ${time_zone},
-            ${createdBy}, true, ${now}, ${now}, ${sql.json({ structured_query: (structured_query ?? null) as never, ...ZERO_COUNTERS })})`;
+            ${createdBy}, true, ${(settings?.sender as string | null) ?? null}, ${now}, ${now}, ${sql.json({ structured_query: (structured_query ?? null) as never, ...ZERO_COUNTERS })})`;
   await sql`
     insert into campaign_jobs (campaign_id, kind, status, total, done, data)
     values (${id}, 'leads', 'draft', 0, 0, ${sql.json({ total_leads_found: 0, leads_imported: 0 })})`;
