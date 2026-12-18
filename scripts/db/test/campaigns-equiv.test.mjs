@@ -91,6 +91,8 @@ describe("chunk 2 campaign actions: old vs new", { skip }, () => {
     const act = [...storeMap(old.blobs, "agent-hq-activity").values()].map((v) => JSON.parse(v)).find((a) => a.details?.campaign_id === oldId);
     const n = await fresh.callWrite(cs.sqlVersion, cs.input);
     const opts = { ignoreKeys: cs.ignoreKeys };
+    // Intended difference (18 Dec, item 12): a new campaign takes the sender name saved in Settings.
+    for (const r of [n.made.body.data, n.got.body.data, n.first]) delete r.default_sender_name;
     same("create", made, n.made, opts);
     same("create → get", got, n.got, opts);
     same("create → list[0]", first, n.first, opts);
