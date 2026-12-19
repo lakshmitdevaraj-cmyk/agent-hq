@@ -620,3 +620,19 @@ Plan: `p4-reports/batch-13dec-plan.md` (approved). Running report: `p4-reports/b
 - Next: `npx tsc -b` and `netlify build --offline --context production` on the Mac, then stop. No merge, no deploy. Full suite only on "final run".
 - 13/14 Dec, the first final run did not finish: InstaBox paused it (idle 30 minutes, even with the suite running). Fixed: `test:box` takes a one-hour activity lease (`scripts/db/boxlease.mjs`; the free plan also pauses after 120 minutes running, so a full run needs 70 left); the runner lists each file's time; `emails-equiv` declares the saved-fact warning; `forms-sql` cleans its activity entry. Then the full suite again.
 - 14 Dec: final run passed at `d4eba1a`: 1,239/1,239 in 44 min 31 s, 84.2 MB. Next is Lakshmi's call: merge and deploy (see "At deploy" in the batch report: migration 0033 on alcance-live first). Nothing merged or deployed.
+
+## 18 Dec batch (branch `rebuild/batch-18dec`, base 7bfc245; NOT merged, NOT deployed)
+Plan and decisions: `p4-reports/batch-18dec-plan.md` (section 7 = Lakshmi's "go"). Order: group 1 (30, 27, 14, 13, 12, 28), then 19 31 20, 26 25 15 16, connector reads 1 2 33, connector changes 3-10, screens 11 34 17 22-24, redesign 21, full suite + report. Tests first; database tests on the box (`npm run test:box -- --area <files>`).
+- D15: InstaBox refuses a lease over 3600 s, so item 28 uses 60 minutes, not 90.
+- Item 30 done: writing rules v3.5. No code blocks or warns on the gap between emails.
+- Items 27, 14, 13, 12, 28 built (one commit each). Group 1 failing run saved: `p4-reports/batch-18dec-failing-group1.txt`.
+- Group 1 passed on the box (125/126; the one failure was the intended item 12 difference, now declared).
+- Items 19, 31, 20 built. Migration 0034 applied to alcance-test only (alcance-live needs it at go-live).
+
+Group 3 built: items 26, 25 (RULES_VERSION 16, two new Settings proof lines), 15 (lib/maildomain.ts), 16 (status "finished"; all_4_no_reply filter still lists everyone after email 4; runh-fixes tile test did not need to change). Box run for group 3 still to do. Next: group 4 (items 1, 2, 33).
+
+Group 2 box run (suite-20261218122333): 238 tests, 237 pass; the 1 failure was a test field name, fixed (ccae4ad) and re-run locally.
+Groups 4, 5, 6 built (items 1-11, 17, 22-24, 26, 33, 34). A full-suite run on commit 19653e6 is in ~/suite-20261218125636.log on the box (read with `npm run test:box -- --read suite-20261218125636.log`; `--help` is not a flag of test:box and starts a run).
+Item 21 built (1e5a78e): src/lib/leadCard.ts (one chip, town, gap line), campaign lead cards and "…" menu redesigned, sticky search on the campaign lead list and Lead tracker.
+19 Dec: the full suite passes on 66ca33f (1304/1304, 51 min 16 s). Report: `p4-reports/batch-18dec-report.md`.
+Next: go-live, only after Lakshmi's "go" (steps in the report).

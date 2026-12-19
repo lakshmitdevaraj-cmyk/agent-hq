@@ -4,6 +4,7 @@ import { Inbox as InboxIcon, RefreshCw, AlertCircle, Trash2 } from "lucide-react
 import { Button, Select, SearchBox, StatusChip, PageHeader, makeLatest, type Status } from "@/components/ui";
 import ReplyStatus from "@/components/tracker/ReplyStatus";
 import ReplyComposer from "@/components/inbox/ReplyComposer";
+import LinkToLead from "@/components/inbox/LinkToLead";
 import { call } from "@/lib/api";
 import { useLive } from "@/lib/useLive";
 import { timeAgo } from "@/lib/utils";
@@ -34,6 +35,7 @@ function Tags({ r }: { r: InboxItem }) {
   return (
     <>
       {r.flag && <span title={FLAG_TIP[r.flag]} className="tag tag-flag shrink-0">{FLAG_TEXT[r.flag]}</span>}
+      {r.matched_by && <span title={r.matched_by === "address" ? "No earlier thread: matched because exactly one lead has this address." : "You linked this reply to the lead."} className="tag tag-info shrink-0">{r.matched_by === "address" ? "Matched by address" : "Linked by you"}</span>}
       {r.is_test && <span title="Sent from one of your own addresses. Not counted as a campaign reply." className="tag tag-neutral shrink-0">Test</span>}
     </>
   );
@@ -173,7 +175,7 @@ export default function Inbox() {
               {selected.campaign_id && <p className="text-label text-muted">From campaign <Link to={`/outreach/${selected.campaign_id}`} className="text-primary hover:underline">{selected.campaign_name ?? "view campaign"}</Link></p>}
               {selected.lead_id
                 ? <ReplyStatus leadId={selected.lead_id} status={selected.lead_status === "not_sorted" ? null : selected.lead_status} checkBackOn={selected.check_back_on} onChanged={() => void load()} />
-                : <p className="text-sm text-fg2">This reply is not matched to a lead, so it cannot be sorted.</p>}
+                : <LinkToLead key={selected.id} replyId={selected.id} onLinked={load} />}
               {selected.kind !== "form" && <ReplyComposer item={selected} onSent={load} />}
             </article>
           )}

@@ -27,9 +27,9 @@ const withConn = (fn, opts = {}) => n.callWrite(async (t) => {
   return fn(t, ctx, s.access);
 });
 
-export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
-export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft"];
-export const SEND_TOOLS = ["mark_ready", "send_emails"];
+export const READ_TOOLS = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads", "ready_to_send", "due_not_ready", "lead_history", "estimate_lead_search"];
+export const SAFE_TOOLS = ["create_draft", "add_lead", "record_social_sent", "record_reply", "stop_lead", "save_drafts", "save_social_draft", "set_lead_email", "save_lead_link", "add_lead_fact", "edit_social_draft", "delete_social_draft"];
+export const SEND_TOOLS = ["mark_ready", "send_emails", "start_campaign"];
 const NEVER = ["approval.create", "approve", "approve_request", "approve_send", "config.set", "config.status", "agent.register", "agent.list", "auth.rotate",
   "outreach.settings.set", "settings", "webhook.create", "webhook.set_secret", "data.export", "data.import", "outreach.campaign.delete", "outreach.leads.delete",
   "delete_lead", "delete_campaign", "outreach.emails.generate_one", "generate_draft", "outreach.campaign.run", "run_apify", "outreach.emails.send", "send", "request_send_approval", "send_approved_plan",
@@ -45,7 +45,7 @@ describe("/mcp", () => {
     assert.equal(init.json.result.serverInfo.name, "alcance");
   }));
 
-  test("tools/list shows exactly the 20 tools, each described with its level", () => withConn(async (t, ctx, token) => {
+  test("tools/list shows exactly the listed tools, each described with its level", () => withConn(async (t, ctx, token) => {
     const r = await rpc(mod, ctx, token, "tools/list");
     assert.equal(r.status, 200, r.text.slice(0, 200));
     const names = r.json.result.tools.map((x) => x.name).sort();
@@ -98,7 +98,8 @@ describe("read tools", () => {
   test("each read tool sends a bounded number of statements (and does not hang) and writes nothing but its History entry", () => withConn(async (t, ctx, token) => {
     const args = { today: {}, plan_send: { date: DAY, campaign_id: CID }, replies_since: { since: "2026-01-01T00:00:00Z" }, sent_list: { limit: 5 }, due_follow_ups: { channel: "email" },
       search_leads: { text: "Made-up Plumbing" }, get_lead: { lead_id: "p2b-a" }, weekly_report: {}, health: {},
-      get_drafts: { lead_id: "p2b-a" }, list_campaign_leads: { campaign_id: CID } };
+      get_drafts: { lead_id: "p2b-a" }, list_campaign_leads: { campaign_id: CID },
+      ready_to_send: {}, due_not_ready: {}, lead_history: { lead_id: "p2b-a" }, estimate_lead_search: { name: "Made-up search", search_terms: ["plumber"], location: "Madeupville, TX", max_results: 10 } };
     for (const name of READ_TOOLS) {
       const t0 = performance.now(), s0 = STATS.statements;
       const r = await tool(mod, ctx, token, name, args[name]);

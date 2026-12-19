@@ -11,6 +11,8 @@ export type ReplyStatus = (typeof REPLY_STATUSES)[number];
 
 /** "we're all set" and friends. Only counted in a short reply with nothing positive in it. */
 const SOFT_NO = [
+  // 18 Dec (item 31): "don't need the service". Not "not until May", and only counted in a short reply with nothing positive.
+  /\b(?:don(?:'|’)?t|do not) need (?:the|your|this) services?\b(?!\s+(?:until|till|before|right now|yet)\b)/i,
   /\bwe(?:'|’)?re (?:all set|covered|(?:good|fine)(?!\s+(?:to|with|for|on|at|if|by|after|before)\b))/i,
   /\bwe are (?:all set|covered|(?:good|fine)(?!\s+(?:to|with|for|on|at|if|by|after|before)\b))/i,
   /\bi(?:'|’)?m (?:all set|good(?!\s+(?:to|with|for|on|at|if|by|after|before)\b))/i,

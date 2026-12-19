@@ -14,7 +14,7 @@ export const TYPE_OPTIONS = [
   { value: "system", label: "System" },
 ];
 
-export type Filters = { category: string; campaign_id: string; search: string; from: string; to: string; /** The connector's read calls too (off by default). */ show_reads?: boolean };
+export type Filters = { category: string; campaign_id: string; search: string; from: string; to: string; /** The connector's read calls too (off by default). */ show_drafts?: boolean; show_reads?: boolean };
 export const EMPTY_FILTERS: Filters = { category: "", campaign_id: "", search: "", from: "", to: "" };
 
 /** What activity.list is asked: only what is set. `before` is the oldest time already shown. */
@@ -26,6 +26,7 @@ export function historyRequest(f: Filters, before: string | null, limit: number)
   if (f.from) out.from = f.from;
   if (f.to) out.to = f.to;
   if (f.show_reads) out.show_reads = true;
+  if (f.show_drafts) out.show_drafts = true;
   if (before) out.before = before;
   return out;
 }

@@ -31,7 +31,8 @@ export function autoNotFit(lead: Record<string, unknown>, ctx: SkipCtx, contacte
   if (lead.not_fit_kept === true) return null;
   const other = (code: string, detail: string) => ({ code, detail, ...otherRuleDecision({ code, detail }, contacted) });
   const why = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], { ...ctx });
-  if (why && why.code !== "excluded") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
+  // A dead email domain (item 15) only stops email drafts: the lead stays on the list.
+  if (why && why.code !== "excluded" && why.code !== "dead_domain") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
   const sc = (lead.site_check ?? {}) as { not_home_service?: string | null; lead_gen_listing?: string | null };
   if (sc.not_home_service) return other(/wholesal|distribut|supplier/i.test(sc.not_home_service) ? "wholesaler" : "not_home_service", sc.not_home_service);
   const lg = leadGenDecision(lead as Parameters<typeof leadGenDecision>[0], contacted);

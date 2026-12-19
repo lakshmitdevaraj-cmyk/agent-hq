@@ -12,6 +12,7 @@
 //   - R9: footer.preview adds postal_address_missing and a warning when the country needs a postal address and none is saved.
 //   - F17: emails of merged leads and the duplicate rows the P1 import kept as history are left out of the list.
 //   - emails_generated is counted from the emails (campaigns.ts), so create and delete need no counter.
+import { refreshForLeads } from "./followups.ts";
 import { CampaignError, writeJob } from "./campaigns.ts";
 import { leadRecord, contactsFor, type Q } from "./leads.ts";
 import { campaignSkipCtx } from "./leadrules.ts";
@@ -116,7 +117,9 @@ async function insertEmail(sql: Q, e: NewEmail): Promise<string | null> {
   };
   try {
     const rows = await sql`insert into emails ${sql(cols)} on conflict (lead_id, step) where status <> 'failed' and not is_duplicate do nothing returning id`;
-    return rows.length ? (rows[0].id as string) : null;
+    if (!rows.length) return null;
+    await refreshForLeads(sql, { leadIds: [e.lead_id] }); // item 19: the stored follow-ups Today counts stay current
+    return rows[0].id as string;
   } catch (err) {
     // Another unique key (the id) is the only other way in; answer it as a clash rather than a 500.
     if ((err as { code?: string })?.code === "23505") return null;
@@ -143,7 +146,8 @@ export async function savePatch(sql: Q, id: string, patch: Row): Promise<void> {
     else data[k] = v;
   }
   if (!Object.keys(cols).length && !Object.keys(data).length) return;
-  await sql`update emails set ${sql(cols)}${Object.keys(data).length ? sql`${Object.keys(cols).length ? sql`, ` : sql``}data = data || ${sql.json(data as never)}` : sql``} where id = ${id}`;
+  const [saved] = await sql`update emails set ${sql(cols)}${Object.keys(data).length ? sql`${Object.keys(cols).length ? sql`, ` : sql``}data = data || ${sql.json(data as never)}` : sql``} where id = ${id} returning lead_id`;
+  await refreshForLeads(sql, { leadIds: [saved?.lead_id as string | null] });
 }
 
 const emailById = async (sql: Q, id: string): Promise<Row> => {
@@ -246,6 +250,8 @@ export async function create(sql: Q, params: Row, ctx: EmailCtx): Promise<Row> {
   const lead = leadRecord(leadRow);
   const verdict = draftAllowed(lead);
   if (ctx.isAgent && !verdict.ok) fail(400, verdict.reason as string, { code: "fit_flagged" });
+  const dead = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], null);
+  if (dead?.code === "dead_domain") fail(400, dead.message, { code: "dead_domain" });
 
   const stepNum = typeof sequence_position === "number" && sequence_position >= 1 ? Math.floor(sequence_position) : 1;
   const fwGiven = typeof framework === "string" && ["pas", "aida", "sdr", "four-step", "one-off"].includes(framework) ? (framework as string) : null;
@@ -356,10 +362,11 @@ export async function update(sql: Q, params: Row): Promise<Row> {
 export async function remove(sql: Q, params: Row): Promise<Row> {
   const { campaign_id, email_id } = params;
   if (!campaign_id || !email_id || typeof campaign_id !== "string" || typeof email_id !== "string") fail(400, "campaign_id and email_id required");
-  const [row] = await sql`select id, status from emails where id = ${email_id as string} and campaign_id = ${campaign_id as string} for update`;
+  const [row] = await sql`select id, lead_id, status from emails where id = ${email_id as string} and campaign_id = ${campaign_id as string} for update`;
   if (!row) fail(404, "email not found");
   if (row.status !== "drafted") fail(400, `only drafted emails can be deleted (this one is ${String(row.status)})`);
   await sql`delete from emails where id = ${email_id as string} and status = 'drafted'`;
+  await refreshForLeads(sql, { leadIds: [row.lead_id as string | null] });
   return { deleted: true };
 }
 

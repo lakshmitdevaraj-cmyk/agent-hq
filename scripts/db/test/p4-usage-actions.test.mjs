@@ -35,7 +35,7 @@ describe("F4 usage actions", () => {
       assert.deepEqual([row("gemini").used, row("gemini").limit, row("gemini").level], [15, 12, "red"], "Gemini's 8 Dec (Pacific) day only");
       assert.equal(row("apify").used, 5, "billing month 15 Nov to 14 Dec: 3 + 2, not the 50 of 31 Oct");
       assert.equal(row("apify").resets_on, "2026-12-15");
-      assert.equal(row("neon").link_text, "check on the site");
+      assert.equal(row("neon").link_text, "Check on the site");
       assert.equal(fetched.length, 0, "reading usage calls no outside service");
     });
   });

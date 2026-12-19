@@ -38,6 +38,7 @@ import { DRAFT_SYSTEM_PROMPT, OPENING_STYLE_HELP, REVIEW_SYSTEM_PROMPT, EXAMPLE_
 import { DEFAULT_OFFER, REVIEW_BATCH, VERDICTS, reviewMany, reviewFourStepLead, reviewFields, a3Context, type ReviewDeps, type ReviewOutcome, type ReviewableEmail, type ReviewContext, type ReviewItem } from "./lib/writer/review";
 import { nextPacificMidnight, resumeAtFor, fakeQuotaHit, istText, newStats, type CallStats } from "./lib/gemini-pause";
 import { evidenceFor, codeReview, unbackedFactClaims, factsForReviewer, parseVerdict, type ReviewLead, type ReviewStatus } from "./lib/review";
+import { mailDomain } from "./lib/maildomain";
 import { analyzeSite as runAnalyzeSite, checkLeadSite as runCheckLeadSite, noWebsiteFields, pickBestEmail, siteBase, type SiteCheckResult } from "./lib/sitecheckrun";
 import { BROWSER_ACTOR, BROWSER_DEFAULT_CAP, browserInput, estimateBrowserCost, pagesByLead, screenshotsByLead, screenshotErrorsByLead, logTail } from "./lib/browsercheck";
 import { loadContacts, contactBlock, noteSent, noteBounced, type Contacts } from "./lib/contacts";
@@ -173,6 +174,8 @@ type OutreachSettings = {
   offer_email3?: string;
   offer_social?: string;
   proof_line?: string;
+  proof_line_clinic?: string;
+  proof_line_remodeler?: string;
   named_sources?: string; // a named source for the demo / statistic figures, if any
   booking_link?: string;
   daily_send_limit?: number; // a warning in the send confirm boxes, never a block
@@ -470,6 +473,9 @@ async function settingsView(rec: OutreachSettings): Promise<Record<string, unkno
     free_asset_1: rec.free_asset_1 ?? DEFAULT_ASSET_1,
     free_asset_2: rec.free_asset_2 ?? DEFAULT_ASSET_2,
     proof_line: currentProof(rec.proof_line),
+    // Only once saved (item 25): an install that has not set them gets the same answer as before. The screen shows the built-in ones.
+    ...(rec.proof_line_clinic === undefined ? {} : { proof_line_clinic: rec.proof_line_clinic }),
+    ...(rec.proof_line_remodeler === undefined ? {} : { proof_line_remodeler: rec.proof_line_remodeler }),
     offer_email1: resolveOffers(rec).email1,
     offer_email2: rec.offer_email2 ?? DEFAULT_OFFERS.email2,
     offer_email3: rec.offer_email3 ?? DEFAULT_OFFERS.email3,
@@ -1351,7 +1357,7 @@ async function sqlLeadCase(action: import("./lib/sql/leads.ts").LeadAction, para
 // (a failed run saved as failed, as today) keeps what was written before it; any other refusal rolls back.
 async function sqlLeadgenCase(action: import("./lib/sql/leadgen.ts").LeadgenAction, params: unknown, identity: Awaited<ReturnType<typeof identifyApiKey>>) {
   const [{ withTx }, { CampaignError }, leadgen] = await Promise.all([import("./lib/db/client.ts"), import("./lib/sql/campaigns.ts"), import("./lib/sql/leadgen.ts")]);
-  const deps = { apifyKey: () => readServiceKey("apify"), startRun: startApifyGoogleMapsRun, runStatus: getApifyRunStatus, datasetItems: getApifyDatasetItems, extractLead: extractLeadFromApify, checkSite: checkLeadSite, noWebsiteFields, pickBestEmail, browserEligible } as unknown as import("./lib/sql/leadgen.ts").LeadgenDeps;
+  const deps = { apifyKey: () => readServiceKey("apify"), startRun: startApifyGoogleMapsRun, runStatus: getApifyRunStatus, datasetItems: getApifyDatasetItems, extractLead: extractLeadFromApify, checkSite: checkLeadSite, noWebsiteFields, pickBestEmail, browserEligible, mailDomain } as unknown as import("./lib/sql/leadgen.ts").LeadgenDeps;
   const ctx = { newId: () => nanoid(10), createdBy: identity?.kind === "agent" ? identity.agent_id : null };
   type Out = { data: unknown } | { error: InstanceType<typeof CampaignError> };
   let out: Out;
@@ -2040,7 +2046,8 @@ function browserEligible(lead: Record<string, unknown>, ctx: BrowserCtx, forced:
   if (lead.do_not_contact || lead.excluded || lead.is_test) return false;
   // Leads with an email come first (see planBrowserCheck); then leads we can only reach another way.
   if (!(email && !isJunkEmail(email)) && !hasOtherChannel(lead)) return false;
-  if (leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], ctx)) return false;
+  const skip = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], ctx);
+  if (skip && skip.code !== "dead_domain") return false;
   // A site the browser could not open is not paid for again (item 27): "Try again" forces that one lead.
   const sc = (lead.site_check ?? {}) as { needs_browser?: boolean; via?: string; browser_attempted_at?: string };
   return sc.needs_browser === true && sc.via !== "browser" && !sc.browser_attempted_at;
@@ -2080,7 +2087,8 @@ function autoNotFit(lead: Record<string, unknown>, ctx: ReturnType<typeof campai
   if (lead.not_fit_kept === true) return null;
   const other = (code: string, detail: string) => ({ code, detail, ...otherRuleDecision({ code, detail }, contacted) });
   const why = leadSkipReason(lead as Parameters<typeof leadSkipReason>[0], { ...ctx });
-  if (why && why.code !== "excluded") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
+  // A dead email domain (item 15) only stops email drafts: the lead stays on the list.
+  if (why && why.code !== "excluded" && why.code !== "dead_domain") return other(why.code === "chain" ? "chain" : "other", why.message.replace(/^Skipped: /, ""));
   const sc = (lead.site_check ?? {}) as { not_home_service?: string | null; lead_gen_listing?: string | null };
   if (sc.not_home_service) return other(/wholesal|distribut|supplier/i.test(sc.not_home_service) ? "wholesaler" : "not_home_service", sc.not_home_service);
   const lg = leadGenDecision(lead as Parameters<typeof leadGenDecision>[0], contacted);
@@ -3138,6 +3146,11 @@ export const handler: Handler = async (event) => {
       case "outreach.social.create":
         if (sqlBackend()) return sqlSocialCase("outreach.social.create", params);
         return fail(400, `Unknown action: ${action}`);
+
+      case "outreach.social.mark_ready": {
+        if (sqlBackend()) return sqlSocialCase("outreach.social.mark_ready", params);
+        return fail(501, "Mark ready needs the database backend.");
+      }
 
       case "outreach.social.update": {
         if (sqlBackend()) return sqlSocialCase("outreach.social.update", params);
@@ -4556,7 +4569,7 @@ export const handler: Handler = async (event) => {
           if (typeof p[k] !== "string") return null;
           return (p[k] as string).trim().slice(0, max);
         };
-        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["named_sources", 400], ["offer_email1", 300], ["offer_email2", 300], ["offer_email3", 300], ["offer_social", 300]] as const) {
+        for (const [k, max] of [["postal_address", 300], ["default_sender_name", 120], ["default_sender_company", 120], ["default_sender_offer", 600], ["free_asset_1", 400], ["free_asset_2", 400], ["proof_line", 500], ["proof_line_clinic", 500], ["proof_line_remodeler", 500], ["named_sources", 400], ["offer_email1", 300], ["offer_email2", 300], ["offer_email3", 300], ["offer_social", 300]] as const) {
           const v = text(k, max);
           if (v === null) return fail(400, `${k} must be a string`);
           if (v !== undefined) next[k] = v;
@@ -4905,6 +4918,11 @@ export const handler: Handler = async (event) => {
         rows.sort((a, b) => ((a.received_at ?? "") < (b.received_at ?? "") ? 1 : -1));
         // Replies stored before the HTML fallback have an empty text: fill it from the html when read (no data rewrite).
         return ok(rows.slice(0, typeof limit === "number" ? limit : 200).map((r0) => { const r = { ...r0, is_test: isTestReply(r0), system: isSystemReply(r0 as { from?: string | null; subject?: string | null; to?: string[] | null }) }; return r.text && r.text.trim() ? r : { ...r, text: replyBodyText(r) || r.text || null }; }));
+      }
+
+      case "outreach.replies.link": {
+        if (sqlBackend()) return sqlReplyCase("outreach.replies.link", params, identity, "");
+        return fail(501, "Linking a reply needs the database.");
       }
 
       case "outreach.replies.delete": {

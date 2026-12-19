@@ -123,11 +123,12 @@ export default function Prospects() {
     <div>
       <PageHeader title="Lead tracker" subtitle="Every lead from every campaign, and where each one stands." />
 
-      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_1fr_1fr_1fr_auto]">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-label font-medium text-fg2">Search</span>
-          <SearchBox value={filters.q} onSearch={(q) => change({ q })} placeholder="Business, owner, email, phone" aria-label="Search leads" />
-        </div>
+      <div className="sticky top-0 z-20 mb-3 flex min-w-0 flex-col gap-1.5 bg-bg py-2">
+        <span className="text-label font-medium text-fg2">Search</span>
+        <SearchBox value={filters.q} onSearch={(q) => change({ q })} placeholder="Business, owner, email, phone" aria-label="Search leads" />
+      </div>
+
+      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
         <Select label="Status" value={filters.status} onChange={(e) => change({ status: e.target.value as TrackerFilters["status"] })} options={STATUS_OPTIONS} />
         <Select label="Social" value={filters.social} onChange={(e) => change({ social: e.target.value as TrackerFilters["social"] })} options={SOCIAL_OPTIONS} />
         <Select label="Campaign" value={filters.campaign_id} onChange={(e) => change({ campaign_id: e.target.value })} options={[{ value: "", label: "All campaigns" }, ...campaigns.map((c) => ({ value: c.id, label: c.name }))]} />

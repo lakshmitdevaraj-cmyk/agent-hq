@@ -28,8 +28,8 @@ type Q = Sql | Tx;
 type Row = Record<string, unknown>;
 export type Runner = <T>(fn: (q: Q) => Promise<T>) => Promise<T>;
 
-export type ReplyAction = "outreach.inbox.list" | "outreach.replies.list" | "outreach.replies.get" | "outreach.replies.delete" | "outreach.reply.send" | "outreach.reply.draft" | "outreach.replies.sync";
-export const REPLY_ACTIONS: ReplyAction[] = ["outreach.inbox.list", "outreach.replies.list", "outreach.replies.get", "outreach.replies.delete", "outreach.reply.send", "outreach.reply.draft", "outreach.replies.sync"];
+export type ReplyAction = "outreach.inbox.list" | "outreach.replies.list" | "outreach.replies.get" | "outreach.replies.delete" | "outreach.replies.link" | "outreach.reply.send" | "outreach.reply.draft" | "outreach.replies.sync";
+export const REPLY_ACTIONS: ReplyAction[] = ["outreach.inbox.list", "outreach.replies.list", "outreach.replies.get", "outreach.replies.delete", "outreach.replies.link", "outreach.reply.send", "outreach.reply.draft", "outreach.replies.sync"];
 
 export type AgentMailGet = { ok: true; body: Row } | { ok: false; status: number; text: string };
 export type AgentMailApi = {
@@ -110,30 +110,36 @@ export async function ingest(q: Q, o: { eventType: string; message: InboundMessa
     const [dup] = await q`select 1 as x from replies where agentmail_message_id = ${message.message_id} limit 1`;
     if (dup) return { stored: false, duplicate: true };
   }
-  const [match] = message.thread_id
+  const [threadMatch] = message.thread_id
     ? await q`select e.id, e.campaign_id, e.lead_id, e.to_name, e.to_key, e.agentmail_inbox_id, c.name as campaign_name from emails e left join campaigns c on c.id = e.campaign_id
               where e.agentmail_thread_id = ${message.thread_id} order by (e.sent_at is null), e.sent_at desc, e.step desc limit 1`
     : [];
   const settings = await settingsOf(q);
+  const text = message.text ?? "";
+  const fromAddr = extractEmailAddress(message.from);
+  const fromKey = emailKey(fromAddr);
+  // Item 31: no thread match, but exactly one lead (not merged, not a test) has this address: it is that lead's reply.
+  const mine = [...deps.ownAddresses, settings.reply_alert_email, settings.sending_inbox_id].map((x) => String(x ?? "").trim().toLowerCase());
+  const byAddress = !threadMatch && fromKey && !mine.includes(fromKey) && !isAutoReply(message.subject, text) && !isBounceReport(message.from ?? "", message.subject ?? "")
+    ? await addressMatch(q, fromKey) : null;
+  const match = threadMatch ?? byAddress;
   const own = [...deps.ownAddresses, settings.reply_alert_email, settings.sending_inbox_id, match?.agentmail_inbox_id]
     .filter((x): x is string => typeof x === "string" && x.includes("@")).map((x) => x.trim().toLowerCase());
-  const text = message.text ?? "";
   // P3 run I: a polite no ("no thank you", "we're all set", "please remove us") counts like an opt-out. Plain word rules, no AI.
   const optOut = isDeclineReply(message.subject, text);
   const replyId = deps.newId();
   const reply = buildReplyRecord({
     id: replyId, eventType: o.eventType, message, own, optOut, source: o.source ?? "webhook",
-    match: match ? { campaign_id: (match.campaign_id as string) ?? null, lead_id: (match.lead_id as string) ?? null, email_id: String(match.id) } : null,
+    match: match ? { campaign_id: (match.campaign_id as string) ?? null, lead_id: (match.lead_id as string) ?? null, email_id: (match.id as string | null) ?? "" } : null,
   });
   const kind = isBounceReport(reply.from, reply.subject) ? "bounce_report" : isSystemReply(reply) ? "system" : reply.is_test ? "test" : "person";
-  const fromAddr = extractEmailAddress(message.from);
-  const fromKey = emailKey(fromAddr);
+  if (!reply.original_email_id) reply.original_email_id = null;
   await q`insert into replies ${q({
     id: replyId, blob_key: `${reply.campaign_id ?? "unassigned"}/${reply.received_at}-${replyId}`, campaign_id: reply.campaign_id, lead_id: reply.lead_id,
     original_email_id: reply.original_email_id, agentmail_message_id: reply.agentmail_message_id, agentmail_thread_id: reply.agentmail_thread_id,
     from_address: reply.from, from_key: fromKey, subject: reply.subject, body_text: reply.text, body_html: reply.html, received_at: reply.received_at,
     handled: false, opt_out: optOut, flag: reply.flag, is_test: kind === "test", kind, source: reply.source,
-    data: q.json({ to: reply.to, labels: reply.labels, authentication_results: reply.authentication_results, is_test: reply.is_test } as never),
+    data: q.json({ to: reply.to, labels: reply.labels, authentication_results: reply.authentication_results, is_test: reply.is_test, ...(byAddress ? { matched_by: "address" } : {}) } as never),
   } as never)}`;
 
   const business = String(match?.to_name || fromAddr || "A lead");
@@ -179,6 +185,39 @@ export async function ingest(q: Q, o: { eventType: string; message: InboundMessa
   return { stored: true, duplicate: false, reply, opt_out: optOut, dnc_marked: dnc };
 }
 
+/** The one lead with this address, shaped like a thread match (its latest sent email, if any); null when none or several. */
+async function addressMatch(q: Q, fromKey: string): Promise<Row | null> {
+  const leads = await q`select id, campaign_id from leads where email_key = ${fromKey} and merged_into is null and not is_test limit 2`;
+  if (leads.length !== 1) return null;
+  const [e] = await latestSent(q, String(leads[0].id));
+  return (e as Row | undefined) ?? { id: null, lead_id: leads[0].id, campaign_id: leads[0].campaign_id, to_name: null, to_key: null, agentmail_inbox_id: null, campaign_name: null };
+}
+const latestSent = (q: Q, leadId: string) => q`select e.id, e.campaign_id, e.lead_id, e.to_name, e.to_key, e.agentmail_inbox_id, c.name as campaign_name from emails e left join campaigns c on c.id = e.campaign_id
+  where e.lead_id = ${leadId} and e.sent_at is not null order by e.sent_at desc, e.step desc limit 1`;
+
+/** Item 31: "Link to a lead" on an unmatched reply. The same rules then run as for a matched one. */
+async function link(q: Q, params: Row): Promise<Row> {
+  const { id, lead_id } = params as Record<string, string>;
+  if (!id || !lead_id) fail(400, "id and lead_id required");
+  const [r] = await q`select id, lead_id, from_key, subject, body_text, received_at, kind from replies where id = ${id} for update`;
+  if (!r) fail(404, "reply not found");
+  if (r.lead_id) fail(409, "This reply is already linked to a lead.");
+  const [lead] = await q`select id, campaign_id from leads where id = ${lead_id} and merged_into is null`;
+  if (!lead) fail(404, "lead not found");
+  const optOut = isDeclineReply(r.subject as string | null, r.body_text as string | null);
+  await q`update replies set lead_id = ${lead_id}, campaign_id = ${lead.campaign_id as string}, opt_out = opt_out or ${optOut}, data = data || ${q.json({ matched_by: "hand" } as never)} where id = ${id}`;
+  const at = new Date(r.received_at as string | Date).toISOString();
+  if (r.kind === "person") {
+    const [e] = await latestSent(q, lead_id);
+    if (e) await q`update emails set status = 'replied', replied_at = ${at}::timestamptz, updated_at = now() where id = ${e.id as string}`;
+    await q`update leads set stop_state = 'replied', stop_reason = 'reply', stopped_at = coalesce(stopped_at, ${at}::timestamptz), updated_at = now()
+            where id = ${lead_id} and stop_state in ('none', 'bounced')`;
+  }
+  if (optOut) await markDoNotContact(q, lead_id, (r.from_key as string | null) ?? null, at, id);
+  await refreshForLeads(q, { leadIds: [lead_id], emailKeys: [optOut ? (r.from_key as string | null) : null] });
+  return { linked: true, lead_id, opt_out: optOut };
+}
+
 /** A real bounce of `address`: a bounced contact entry, and stop state "bounced" for every lead whose current address it is (F7: email only). */
 export async function noteBounce(q: Q, address: string, at: string, why: string, reason?: ReturnType<typeof bounceFromCarrier>) {
   const key = address.trim().toLowerCase();
@@ -200,6 +239,7 @@ export async function runReplyAction(run: Runner, action: ReplyAction, params: R
     case "outreach.replies.list": return run((q) => list(q, params));
     case "outreach.replies.get": return run((q) => get(q, params));
     case "outreach.replies.delete": return run((q) => remove(q, params));
+    case "outreach.replies.link": return run((q) => link(q, params));
     case "outreach.reply.send": return replySend(run, params, deps);
     case "outreach.reply.draft": return fail(501, "Reply drafts are a runner job now: call outreach.runner.enqueue with kind write_reply and {reply_id}.");
     case "outreach.replies.sync": return sync(run, params, deps);
@@ -249,6 +289,7 @@ async function inboxList(q: Q, params: Row) {
     return {
       id: row.id, lead_id: row.lead_id ?? null, campaign_id: row.campaign_id ?? null, campaign_name: row.campaign_name ?? null, business: row.business ?? null,
       from: row.from_address ?? null, subject: row.subject ?? null, text: text.slice(0, 20_000), received_at: iso(row.received_at),
+      matched_by: ((row.data as Row | null)?.matched_by as string | undefined) ?? null,
       lead_status: row.lead_status, check_back_on: row.lead_status === "not_now" ? (row.check_back_on as string | null) ?? null : null, waiting,
       flag: (row.flag as string | null) ?? null, is_test: row.is_test === true, opt_out: row.opt_out === true, kind: row.kind ?? null, our_reply: rec.our_reply ?? null,
     };

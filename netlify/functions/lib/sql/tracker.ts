@@ -31,7 +31,7 @@ const fail = (status: number, message: string): never => { throw new CampaignErr
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : typeof v === "string" ? new Date(v).toISOString() : null);
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
+export const STATUSES = ["all_good", "not_emailed", "emailed_no_reply", "all_4_no_reply", "finished", "interested", "not_now", "replied", "bounced", "do_not_contact", "no_email", "not_a_fit"] as const;
 export const SOCIAL = ["all", "sent", "page_not_messaged", "none"] as const;
 /** A website with no saved website check, or one whose last check failed (item 39). */
 const SITE_UNCHECKED = "nullif(btrim(l.website), '') is not null and (l.site_check->>'checked_at' is null or l.site_check->>'error' is not null)";
@@ -157,6 +157,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
     emailed_no_reply: `s.status_key like 'emailed\\_%'`,
     // Email 4 went out and nothing stopped them: a reply, a bounce, Do not contact and Not a fit each have their own status.
     all_4_no_reply: `s.status_key = 'emailed_4'`,
+    finished: `s.status_key = 'emailed_4' and s.social_done`,
   };
   outer.push(byStatus[f.status] ?? `s.status_key = ${p(f.status)}`);
   if (f.status !== "all_good" && f.status !== "not_a_fit") outer.push(`not ${notFit}`);
@@ -180,6 +181,9 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
           when b.email_step is not null then 'emailed_' || b.email_step
           when not (${nonblank("b.email")}) then 'no_email'
           else 'not_emailed' end as status_key,
+        -- Item 16: after email 4, finished once no social message is unsent and no social follow-up is open.
+        (not exists (select 1 from social_messages m where m.lead_id = b.id and not m.is_duplicate and m.status not in ('sent', 'skipped'))
+         and not exists (select 1 from follow_ups u where u.lead_id = b.id and u.channel <> 'email' and u.due_date is not null and u.stopped_reason is null)) as social_done,
         case
           when cardinality(b.sent_channels) > 0 then 'sent'
           when b.kinds && array['facebook', 'instagram', 'linkedin_company', 'linkedin_person'] then 'page_not_messaged'
@@ -212,7 +216,7 @@ export function listSql(f: Filters, auto: AutoSets): { text: string; values: unk
         ? `(select coalesce(json_agg(x.id), '[]') from (select s.id from f s order by ${order} ${page}) x) as ids, '[]'::json as rows`
         : `'[]'::json as ids, (select coalesce(json_agg(x), '[]') from (
              select s.id, s.campaign_id, s.campaign_name, s.name, s.owner_name, s.email, s.phone, s.website, s.gap_score, s.created_at, s.is_test, s.site_unchecked,
-                    s.status_key, s.email_step, s.social_state, s.sent_channels, s.rs, s.check_back_on, s.stop_state, s.stopped_at, s.do_not_contact_at, s.stop_channel, s.stop_note, s.sent_dated, s.email_last_at, s.whatsapp_url, s.contact_form_url,
+                    s.status_key, s.social_done, s.email_step, s.social_state, s.sent_channels, s.rs, s.check_back_on, s.stop_state, s.stopped_at, s.do_not_contact_at, s.stop_channel, s.stop_note, s.sent_dated, s.email_last_at, s.whatsapp_url, s.contact_form_url,
                     greatest(s.email_last_at, s.social_last_at) as last_contact_at,
                     (select coalesce(json_object_agg(k.kind, k.url), '{}'::json) from lead_social_links k where k.lead_id = s.id) as social_links
              from f s order by ${order} ${page}) x) as rows`}`;
@@ -224,7 +228,8 @@ const STATUS_LABEL: Record<string, string> = {
   not_emailed: "Not emailed yet", interested: "Interested", not_now: "Not now", replied: "Replied", bounced: "Bounced",
   do_not_contact: "Do not contact", no_email: "No email address", not_a_fit: "Not a fit",
 };
-export const statusLabel = (key: string): string => (key.startsWith("emailed_") ? `Email ${key.slice(8)} sent` : STATUS_LABEL[key] ?? key);
+const AFTER_4 = (done: boolean) => (done ? "Finished: no reply" : "All 4 emails sent, no reply");
+export const statusLabel = (key: string, socialDone?: boolean): string => (key === "emailed_4" && socialDone !== undefined ? AFTER_4(socialDone) : key.startsWith("emailed_") ? `Email ${key.slice(8)} sent` : STATUS_LABEL[key] ?? key);
 const socialLabel = (state: string, channels: string[]): string =>
   state === "sent" ? `${channels.map((c) => CHANNEL_NAME[c] ?? c).sort().join(" + ")} sent` : state === "page_not_messaged" ? "Has page, not messaged" : "No social page";
 
@@ -254,7 +259,7 @@ function trackerRow(r: Row): Row {
     id: r.id, campaign_id: r.campaign_id ?? null, campaign_name: r.campaign_name ?? null, name: r.name ?? null, owner_name: r.owner_name ?? null,
     email, phone: (r.phone as string | null) || null, website: all.website, gap_score: r.gap_score === null || r.gap_score === undefined ? null : Number(r.gap_score),
     site_unchecked: r.site_unchecked === true, is_test: r.is_test === true, created_at: iso(r.created_at),
-    status, status_label: statusLabel(status), email_step: (r.email_step as number | null) ?? null,
+    status, status_label: statusLabel(status, r.social_done === true), email_step: (r.email_step as number | null) ?? null,
     social_state: r.social_state, social_label: socialLabel(String(r.social_state), channels), social_channels: channels,
     links: Object.fromEntries(Object.entries(all).filter(([, v]) => v)),
     reply_status: status === "interested" || status === "not_now" ? status : status === "replied" ? "replied" : status === "do_not_contact" ? "do_not_contact" : null,

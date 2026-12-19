@@ -25,7 +25,7 @@ const small = "!h-8 !px-3 !text-label";
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Could not save");
 
 /** Edit the email on the lead. A different address also clears a Bounced status on the server, so the caller re-reads the lead. */
-function EmailField({ lead, onSaved }: { lead: TrackerLead; onSaved: () => void }) {
+export function EmailField({ lead, onSaved }: { lead: Pick<TrackerLead, "id" | "email" | "email_source" | "email_manual_at" | "email_typo" | "phone"> & { campaign_id?: string | null }; onSaved: (email: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ function EmailField({ lead, onSaved }: { lead: TrackerLead; onSaved: () => void 
       const r = await call<{ drafts_updated: number; warning: string | null }>("outreach.lead.set_email", { campaign_id: lead.campaign_id, lead_id: lead.id, email: v });
       setNote([r.drafts_updated > 0 ? `${r.drafts_updated} unsent draft${r.drafts_updated === 1 ? "" : "s"} now go to this address.` : null, r.warning].filter(Boolean).join(" "));
       setEditing(false);
-      onSaved();
+      onSaved(v);
     } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   }
   return (

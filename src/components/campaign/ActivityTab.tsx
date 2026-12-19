@@ -15,6 +15,7 @@ export default function ActivityTab({ campaignId }: { campaignId: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
+  const [drafts, setDrafts] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -22,7 +23,7 @@ export default function ActivityTab({ campaignId }: { campaignId: string }) {
     setBusy(true);
     setErr(null);
     try {
-      const r = await call<ActivityRow[]>("activity.list", { campaign_id: campaignId, limit: PAGE, ...(before ? { before } : {}) });
+      const r = await call<ActivityRow[]>("activity.list", { campaign_id: campaignId, limit: PAGE, ...(drafts ? { show_drafts: true } : {}), ...(before ? { before } : {}) });
       if (!alive.current) return;
       setRows((cur) => (before ? [...(cur ?? []), ...r] : r));
       setMore(r.length >= PAGE);
@@ -32,7 +33,7 @@ export default function ActivityTab({ campaignId }: { campaignId: string }) {
       if (alive.current) setBusy(false);
     }
   }
-  useEffect(() => { setRows(null); void load(); }, [campaignId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows(null); void load(); }, [campaignId, drafts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (rows === null) return <p className="py-6 text-sm text-muted">{err ?? "Loading…"}</p>;
   const shown = filterActivity(rows, { q, type });
@@ -50,6 +51,9 @@ export default function ActivityTab({ campaignId }: { campaignId: string }) {
           </select>
         </div>
       )}
+      <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-fg2">
+        <input type="checkbox" className="accent-primary h-4 w-4" checked={drafts} onChange={(e) => setDrafts(e.target.checked)} />Show drafting
+      </label>
       {rows.length > 0 && shown.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted">Nothing matches. {more ? "Older activity is not loaded yet: use Load older." : ""}</p>
       ) : rows.length === 0 ? (

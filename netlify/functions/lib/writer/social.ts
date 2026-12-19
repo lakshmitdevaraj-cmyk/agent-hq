@@ -7,6 +7,7 @@ import { cityOf } from "../angle";
 import { leadEvidence, factHits, openingLines } from "./evidence";
 import type { GeminiCall } from "./gemini";
 import { proofLine, socialRow, systemPrompt } from "./rules";
+import { forLead } from "../fourstep";
 import type { StepInputs } from "../fourstep";
 import { DEFAULT_OFFERS, fillOffer, socialOfferHits } from "../offers";
 export { socialOfferHits };
@@ -46,7 +47,7 @@ export async function writeSocialPart(i: SocialPartInput, deps: { gemini: Gemini
   const specs = i.type === "sequence" ? SEQUENCE_SPECS[i.channel] : SOCIAL_SPECS[i.channel].parts;
   const spec = specs.find((s) => s.key === i.key);
   const limits = kind === "note" ? "at most 200 characters" : i.channel === "instagram" ? "25 to 50 words (the first line is the observation)" : i.channel === "facebook" && kind === "first" ? "40 to 80 words" : kind === "first" ? "40 to 70 words" : "shorter than the first message";
-  const proof = deps.inputs?.proofLine ?? proofLine(deps.rules);
+  const proof = (deps.inputs && forLead(deps.inputs, i.lead).proofLine) ?? proofLine(deps.rules);
   const offers = deps.inputs?.offers ?? DEFAULT_OFFERS;
   const lead = i.lead, town = cityOf(str(lead.address));
   const first = str((lead.contact_name ?? "") as string).split(/\s+/)[0];

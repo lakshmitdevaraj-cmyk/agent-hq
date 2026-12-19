@@ -119,20 +119,24 @@ describe("the daily cleanup", () => {
   test("on fixture dates it deletes exactly the old rows, keeps the rest, and records the result", async () => {
     await n.callWrite(async (tx) => {
       await seed(tx);
+      // Item 20 (18 Dec): agent drafting lines go after 90 days too.
+      for (const [id, days] of [["rkc-draft-old", 91], ["rkc-draft-new", 89]]) await tx`insert into activity (id, blob_key, category, summary, details, created_at) values (${id}, ${id}, 'content', 'Agent drafted an email for Made-up', null, ${ago(days)}::timestamptz)`;
       const old = async (sql) => Number((await tx.unsafe(sql, [AS_OF.toISOString()]))[0].n);
       const expect = {
         webhook_events: await old("select count(*) n from webhook_events where received_at < $1::timestamptz - interval '30 days'"),
         activity_webhook_received: await old("select count(*) n from activity where category = 'system' and summary like 'Webhook \"%\" received an event' and details ? 'event_id' and created_at < $1::timestamptz - interval '30 days'"),
         activity_system: await old("select count(*) n from activity where category = 'system' and not (summary like 'Webhook \"%\" received an event' and details ? 'event_id') and created_at < $1::timestamptz - interval '90 days'"),
+        activity_drafting: await old("select count(*) n from activity where category = 'content' and (summary like 'Agent drafted an email %' or summary like 'Agent rewrote the draft %') and created_at < $1::timestamptz - interval '90 days'"),
       };
-      assert.ok(expect.webhook_events >= 1 && expect.activity_webhook_received >= 1 && expect.activity_system >= 1, "the fixture has old rows of each kind");
+      assert.ok(expect.webhook_events >= 1 && expect.activity_webhook_received >= 1 && expect.activity_system >= 1 && expect.activity_drafting >= 1, "the fixture has old rows of each kind");
       const r = await cl.runCleanup(tx, AS_OF);
       assert.deepEqual(r.removed, expect, "exactly the old rows of each kind");
-      assert.equal(r.total, expect.webhook_events + expect.activity_webhook_received + expect.activity_system);
+      assert.equal(r.total, expect.webhook_events + expect.activity_webhook_received + expect.activity_system + expect.activity_drafting);
       assert.equal(r.at, AS_OF.toISOString());
       assert.deepEqual(await have(tx, "webhook_events", ["wh-rkc-old", "wh-rkc-new"]), ["wh-rkc-new"]);
       assert.deepEqual(await have(tx, "activity", ["wr-rkc-old", "wr-rkc-new", "rkc-sys-old", "rkc-sys-new", "rkc-mail", "rkc-outreach"]), ["rkc-mail", "rkc-outreach", "rkc-sys-new", "wr-rkc-new"],
         "history of outreach and email is kept forever; a system entry 89 days old and a webhook entry 29 days old stay");
+      assert.deepEqual(await have(tx, "activity", ["rkc-draft-old", "rkc-draft-new"]), ["rkc-draft-new"]);
       assert.deepEqual(await cl.lastCleanup(tx), r, "recorded");
       assert.deepEqual((await cl.runCleanupAction(tx, "outreach.cleanup.last")).last, r);
     });
@@ -144,7 +148,7 @@ describe("the daily cleanup", () => {
       await cl.runCleanup(tx, AS_OF);
       const again = await cl.runCleanup(tx, AS_OF);
       assert.equal(again.total, 0);
-      assert.deepEqual((await cl.lastCleanup(tx)).removed, { webhook_events: 0, activity_webhook_received: 0, activity_system: 0 });
+      assert.deepEqual((await cl.lastCleanup(tx)).removed, { webhook_events: 0, activity_webhook_received: 0, activity_system: 0, activity_drafting: 0 });
     });
   });
 

@@ -37,6 +37,8 @@ export type UsageRow = {
   key: string; label: string; unit: string; period: Period; source: ServiceDef["source"];
   used: number | null; limit: number | null; limit_is_default: boolean; percent: number | null; level: Level;
   resets_on: string; resets_note: string; url: string; link_text: string | null; note: string;
+  /** The billing day in use for a monthly service (saved, else the service's default), for the Set limit form. */
+  billing_day: number | null;
 };
 
 /** Amber from 80 %, red from 95 %. No limit or no number: unknown (never a colour). */
@@ -90,7 +92,8 @@ export function usageRows(counts: Counts, limits: Limits, now: Date = new Date()
     return {
       key: def.key, label: def.label, unit: read ? read.unit : planDefault ? def.noRead!.unit : def.unit, period: def.period, source: def.source,
       used, limit: lim, limit_is_default: !read && own == null && (def.defaultLimit != null || planDefault), percent: used != null && lim ? Math.min(100, (used / lim) * 100) : null,
-      level: levelOf(used, lim), resets_on: read?.ends_on ?? reset.on, resets_note: read ? "Read from the service" : reset.note, url: def.url, link_text: def.source === "site" || planDefault ? "check on the site" : null,
+      level: levelOf(used, lim), resets_on: read?.ends_on ?? reset.on, resets_note: read ? "Read from the service" : reset.note, url: def.url, link_text: def.source === "site" ? "Check on the site" : planDefault ? "check on the site" : null,
+      billing_day: def.period === "month" ? Number(l.billing_day) || def.defaultBillingDay || null : null,
       note: read ? "Read free from the service itself." : def.note ?? "",
     };
   });

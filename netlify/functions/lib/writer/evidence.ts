@@ -59,7 +59,9 @@ export function factHits(text: string, lead: Row): Hit[] {
   const body = text.toLowerCase();
   const used = new Set(words(body));
   const own = new Set(words(String(lead.name ?? "")));
-  const uses = detailTexts(sc).some((d) => words(d).some((w) => !own.has(w) && used.has(w)))
+  // Item 26 (18 Dec): the site check's own facts and the facts saved on the lead count too. Words must still match one of them.
+  const saved = [...(Array.isArray(sc.facts) ? (sc.facts as Array<{ evidence?: { text?: unknown } }>).map((f) => String(f.evidence?.text ?? "")) : []), ...(Array.isArray(lead.saved_facts) ? (lead.saved_facts as unknown[]).map((f) => String(f).replace(/https?:\/\/\S+/g, "")) : [])];
+  const uses = [...detailTexts(sc), ...saved].some((d) => words(d).some((w) => !own.has(w) && used.has(w)))
     || (sc.mentions_24_7 === true && /24\s*\/\s*7|24[- ]hours?|around the clock|day or night|after[- ]hours|any time|at night|weekend/.test(body))
     || (sc.advertises_emergency === true && /emergenc|urgent|burst/.test(body))
     || (sc.has_contact_form === true && /\b(?:form|booking|book online)\b/.test(body));

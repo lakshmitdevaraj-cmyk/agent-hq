@@ -11,7 +11,7 @@ import type { Q } from "./leads.ts";
 
 type Row = Record<string, unknown>;
 /** The connector's read-only tools (a test checks they match lib/connector/tools.ts). */
-export const CONNECTOR_READS: readonly string[] = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads"];
+export const CONNECTOR_READS: readonly string[] = ["today", "plan_send", "replies_since", "sent_list", "due_follow_ups", "search_leads", "get_lead", "weekly_report", "health", "get_drafts", "list_campaign_leads", "ready_to_send", "due_not_ready", "lead_history", "estimate_lead_search"];
 
 export type ActivityAction = "activity.log" | "activity.list";
 export const ACTIVITY_ACTIONS: ActivityAction[] = ["activity.log", "activity.list"];
@@ -65,6 +65,7 @@ export async function runActivityAction(q: Q, action: ActivityAction, p: Record<
       const rows = await q`select id, created_at, agent_id, category, summary, details from activity
         where (${category}::text is null or category = ${category}::text)
           and (${reads}::boolean or not (category = 'connector' and coalesce(details->>'tool', '') = any(${CONNECTOR_READS as string[]}::text[]) and coalesce(details->>'ok', 'true') = 'true'))
+          and (${p.show_drafts === true}::boolean or not (category = 'content' and (summary like 'Agent drafted an email %' or summary like 'Agent rewrote the draft %')))
           and (${campaignId}::text is null or details->>'campaign_id' = ${campaignId}::text)
           and (${search}::text is null or summary ilike ${search}::text)
           and (${from}::timestamptz is null or created_at >= ${from}::timestamptz)

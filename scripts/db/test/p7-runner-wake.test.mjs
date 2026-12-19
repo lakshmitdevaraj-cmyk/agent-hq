@@ -42,6 +42,26 @@ async function wake(extra, f = net()) {
 }
 const TODAY = "cd ~/agent-hq && (git pull -q --ff-only >/dev/null 2>&1 || true); nohup setsid node runner/local.mjs --by instabox >> ~/runner.log 2>&1 & echo launched";
 
+describe("batch 18 Dec, item 28: a live job holds an InstaBox activity lease", () => {
+  test("the lease is taken before the runner is started", async () => {
+    const f = net(), o = await wake({}, f);
+    assert.equal(o.r.instabox, "started");
+    const lease = f.calls.findIndex((c) => c.url.includes("/v1/machines/m-1/activity-leases/"));
+    assert.ok(lease >= 0 && lease < f.calls.findIndex((c) => c.url.endsWith("/exec")), "lease first");
+    assert.deepEqual(f.calls[lease].body, { ttlSeconds: 3600 });
+    assert.equal(o.ws.instabox.lease, true);
+  });
+
+  test("a refused lease does not stop the job: the runner still starts and the record says so", async () => {
+    const f = net(), plain = f.fetch;
+    f.fetch = async (url, init) => (String(url).includes("/activity-leases/") ? res(403) : plain(url, init));
+    const o = await wake({}, f);
+    assert.equal(o.r.instabox, "started");
+    assert.equal(o.ws.instabox.lease, false);
+    assert.equal(JSON.stringify(o.ws).includes(ENV.INSTABOX_API_KEY), false);
+  });
+});
+
 describe("the wake command per project setting", () => {
   test("unset or empty: exactly today's command", async () => {
     for (const extra of [{}, { INSTABOX_RUNNER_PROJECT: "" }]) {

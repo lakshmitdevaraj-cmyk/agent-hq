@@ -111,14 +111,10 @@ const STOP_TEXT: Record<string, string> = {
 };
 const reasonText = (reasons: unknown): string => (Array.isArray(reasons) ? reasons.map(String).filter(Boolean).join("; ") : "");
 
-async function today(q: Q, p: Row, deps: TodayDeps) {
-  const day = p.day;
-  if (day !== undefined && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T12:00:00Z`)))) throw new CampaignError(400, "day must be a date like 2026-12-01");
-  const [zone] = await q`select settings_time_zone() as tz, (now() at time zone settings_time_zone())::date::text as d`;
-  const forDay = (day as string | undefined) ?? (zone.d as string);
-
+/** Today's "Ready to send": the plan (by the same function planSend uses) without test leads. Shared with the connector. */
+export async function readyPlan(q: Q, forDay: string, ownAddresses: string[]) {
   // The plan, by the same function planSend uses.
-  const [{ pl }] = await q`select plan_send(${forDay}::date, ${deps.ownAddresses}::text[], null) as pl`;
+  const [{ pl }] = await q`select plan_send(${forDay}::date, ${ownAddresses}::text[], null) as pl`;
   const plan = pl as Row & { items: Array<Row>; eligible?: number };
   const planned = plan.items ?? [];
   const names = planned.length
@@ -128,9 +124,12 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
   // Test leads are never part of Today's plan (plan_send itself leaves them out since migration 0025; this is a second guard).
   const ready = planned.filter((i) => nameOf.get(String(i.email_id))?.is_test !== true).map((i) => ({ email_id: i.email_id, campaign_id: i.campaign_id, lead_id: i.lead_id, step: i.step, kind: i.kind,
     business: nameOf.get(String(i.email_id))?.business ?? null, campaign_name: nameOf.get(String(i.email_id))?.campaign_name ?? null }));
+  return { plan, ready };
+}
 
-  // Drafts that are not in the plan: not marked ready (with the reason) or blocked (with the reason).
-  const drafts = (await q`
+/** Unsent drafts that are not in the plan (grp 'not_ready' or 'blocked'), numbered per group, a page at a time. Shared with the connector. */
+export async function draftRows(q: Q, forDay: string, limit: number, offset: number): Promise<Row[]> {
+  return (await q`
     with d as (
       select e.id as email_id, e.campaign_id, c.name as campaign_name, e.lead_id, l.name as business, e.step, e.review_status, e.review_reasons,
              l.stop_state, l.do_not_contact, e.created_at,
@@ -145,13 +144,25 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
       select d.*, row_number() over (partition by grp order by created_at, email_id) as rn, count(*) over (partition by grp) as total
       from d where grp is not null
     )
-    select * from g where rn <= ${LIST_CAP} order by grp, rn`) as unknown as Row[];
-  const shape = (r: Row) => {
-    const stop = String(r.stop_state) !== "none" ? STOP_TEXT[String(r.stop_state)] : r.do_not_contact ? STOP_TEXT.do_not_contact : null;
-    const why = reasonText(r.review_reasons);
-    const reason = stop ?? (r.review_status === "blocked" ? `Blocked${why ? `: ${why}` : ""}` : r.review_status === "check" ? `Check this${why ? `: ${why}` : ""}` : "Not checked yet");
-    return { email_id: r.email_id, campaign_id: r.campaign_id, campaign_name: r.campaign_name, lead_id: r.lead_id, business: r.business, step: r.step, reason };
-  };
+    select * from g where rn > ${offset} and rn <= ${offset + limit} order by grp, rn`) as unknown as Row[];
+}
+
+/** Why a draft is not going: the Today page's words. */
+export const draftShape = (r: Row) => {
+  const stop = String(r.stop_state) !== "none" ? STOP_TEXT[String(r.stop_state)] : r.do_not_contact ? STOP_TEXT.do_not_contact : null;
+  const why = reasonText(r.review_reasons);
+  const reason = stop ?? (r.review_status === "blocked" ? `Blocked${why ? `: ${why}` : ""}` : r.review_status === "check" ? `Check this${why ? `: ${why}` : ""}` : "Not checked yet");
+  return { email_id: r.email_id, campaign_id: r.campaign_id, campaign_name: r.campaign_name, lead_id: r.lead_id, business: r.business, step: r.step, reason };
+};
+
+async function today(q: Q, p: Row, deps: TodayDeps) {
+  const day = p.day;
+  if (day !== undefined && (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T12:00:00Z`)))) throw new CampaignError(400, "day must be a date like 2026-12-01");
+  const [zone] = await q`select settings_time_zone() as tz, (now() at time zone settings_time_zone())::date::text as d`;
+  const forDay = (day as string | undefined) ?? (zone.d as string);
+
+  const { plan, ready } = await readyPlan(q, forDay, deps.ownAddresses);
+  const drafts = await draftRows(q, forDay, LIST_CAP, 0);
   const group = (g: string) => drafts.filter((r) => r.grp === g);
   const total = (g: string) => Number(group(g)[0]?.total ?? 0);
 
@@ -222,8 +233,8 @@ async function today(q: Q, p: Row, deps: TodayDeps) {
     plan: {
       day: plan.day, working_day: plan.working_day, reason: plan.reason ?? null, limit: plan.limit, sent_today: plan.sent_today, room: plan.room, postal_address_missing: !!plan.postal_address_missing,
       ready, ready_count: ready.length,
-      not_ready: group("not_ready").map(shape), not_ready_count: total("not_ready"),
-      blocked: group("blocked").map(shape), blocked_count: total("blocked"),
+      not_ready: group("not_ready").map(draftShape), not_ready_count: total("not_ready"),
+      blocked: group("blocked").map(draftShape), blocked_count: total("blocked"),
     },
     social: { by_channel, ready: socialReady.map((r) => ({ record_id: r.record_id, campaign_id: r.campaign_id, lead_id: r.lead_id, channel: r.channel, step_key: r.step_key, label: r.label, body: r.body, url: r.url, business: r.business, campaign_name: r.campaign_name })) },
     approvals, alerts,

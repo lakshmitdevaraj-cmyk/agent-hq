@@ -93,3 +93,20 @@ describe("F2 bad case: the old whole-record write (command.ts campaign.sync) und
     assert.notEqual(after.any_trade, false, "the old pattern undid the change: this is the F2 bug");
   });
 });
+
+describe("batch 18 Dec, item 12: a new campaign takes the sender name from Settings", () => {
+  const make = async (tx, sender) => {
+    await tx`insert into outreach_settings (key, data) values ('settings', ${tx.json(sender === null ? {} : { default_sender_name: sender })})
+             on conflict (key) do update set data = excluded.data`;
+    let k = 0;
+    return m.create(tx, { name: "Made-up b18 campaign", query: "plumbers in Katy, TX" }, { newId: () => `b18-c-${++k}`, createdBy: null });
+  };
+  test("saved name is used; no saved name leaves it empty; existing campaigns are not touched", () => inTx(sql, async (tx) => {
+    const [old] = await tx`select default_sender_name, updated_at from campaigns where id = ${id}`;
+    assert.equal((await make(tx, "  Made-up Sender ")).default_sender_name, "Made-up Sender");
+    assert.deepEqual((await tx`select default_sender_name, updated_at from campaigns where id = ${id}`)[0], old);
+  }));
+  test("no name in Settings: as before", () => inTx(sql, async (tx) => {
+    assert.equal((await make(tx, null)).default_sender_name ?? null, null);
+  }));
+});

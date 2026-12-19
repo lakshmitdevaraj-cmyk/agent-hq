@@ -25,6 +25,7 @@ export type InboxItem = {
   flag: "unauthenticated" | "spam" | "blocked" | null; is_test: boolean; opt_out: boolean; our_reply: { sent_at: string; to: string; subject: string } | null;
   /** "form" for a submission through the lead's personal form link: nothing to delete or answer here. */
   kind?: string | null;
+  matched_by?: "address" | "hand" | null;
 };
 export type InboxCounts = { waiting: number; not_sorted: number; interested: number; not_now: number; do_not_contact: number; all: number };
 export type InboxAnswer = { items: InboxItem[]; counts: InboxCounts };
