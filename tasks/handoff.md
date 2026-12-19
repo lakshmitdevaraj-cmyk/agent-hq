@@ -635,4 +635,5 @@ Group 2 box run (suite-20261218122333): 238 tests, 237 pass; the 1 failure was a
 Groups 4, 5, 6 built (items 1-11, 17, 22-24, 26, 33, 34). A full-suite run on commit 19653e6 is in ~/suite-20261218125636.log on the box (read with `npm run test:box -- --read suite-20261218125636.log`; `--help` is not a flag of test:box and starts a run).
 Item 21 built (1e5a78e): src/lib/leadCard.ts (one chip, town, gap line), campaign lead cards and "…" menu redesigned, sticky search on the campaign lead list and Lead tracker.
 19 Dec: the full suite passes on 66ca33f (1304/1304, 51 min 16 s). Report: `p4-reports/batch-18dec-report.md`.
-Next: go-live, only after Lakshmi's "go" (steps in the report).
+19 Dec go-live: 0034 applied to alcance-live, merged to main (aed5e60), published. Health ok, counts unchanged.
+Still open: InstaBox `~/alcance-live` at 7bfc245 until a job wakes it (or pull); one live call of each new read tool.
