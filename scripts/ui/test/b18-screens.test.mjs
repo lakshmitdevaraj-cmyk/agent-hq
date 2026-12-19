@@ -39,3 +39,9 @@ test("22-24: a site row is just the name and 'Check on the site'; Set limit asks
   assert.match(card, /label="Billing day \(1-28\)"/);
   assert.match(card, /billing_day/);
 });
+
+test("item 25: the screen's built-in trade proof lines are the server's", async () => {
+  const F = await import("../../../netlify/functions/lib/fourstep.ts");
+  const page = readFileSync(new URL("../../../src/pages/Settings.tsx", import.meta.url), "utf8");
+  for (const line of [F.DEFAULT_PROOF_CLINIC, F.DEFAULT_PROOF_REMODELER]) assert.ok(page.includes(line), line);
+});

@@ -70,7 +70,11 @@ describe("items 5, 6 and 7: social drafts", () => {
     assert.equal(ok.isError, false, JSON.stringify(ok.data));
     let [row] = await social(t, "p2b-a");
     assert.equal(row.review_status, "check");
-    assert.equal((await call("edit_social_draft", { lead_id: "p2b-a", channel: "facebook", parts: { message: "x".repeat(1999) } })).isError, true);
+    // A real hard failure (an offer in a first message): refused with the reason, and the saved text stays.
+    const bad = await call("edit_social_draft", { lead_id: "p2b-a", channel: "facebook", parts: { message: `${GOOD} Would a short recording of it answering help?` } });
+    assert.equal(bad.isError, true);
+    assert.equal(bad.data.code, "blocked_by_checks");
+    assert.match((await social(t, "p2b-a"))[0].body, /Just wondering/);
     await t`update social_messages set status = 'sent', sent_at = now() where lead_id = 'p2b-a'`;
     const no = await call("edit_social_draft", { lead_id: "p2b-a", channel: "facebook", parts: { message: GOOD } });
     assert.equal(no.isError, true);

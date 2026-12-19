@@ -55,9 +55,9 @@ export const TOOLS: ToolDef[] = [
   { name: "list_campaign_leads", level: "read", title: "A campaign's leads", description: `Read only. A campaign's leads with email, stop state, fit flags and the draft status of each email step, a page at a time. ${UNTRUSTED}`,
     props: { campaign_id: s("Campaign id"), limit: int("At most this many (default 50)", 1, 100), offset: int("Skip this many", 0, 100000) }, required: ["campaign_id"] },
   { name: "ready_to_send", level: "read", title: "Ready to send", description: `Read only. Today's "Ready to send" list, the same as the Today page: business, campaign, address, step, subject, full text, warnings and the version that mark_ready and send_emails need. Sends nothing. ${UNTRUSTED}`,
-    props: { limit: int("At most this many (default 20)", 1, 50), offset: int("Skip this many", 0, 100000) } },
+    props: { limit: int("At most this many (default 50, as the Today page)", 1, 50), offset: int("Skip this many", 0, 100000) } },
   { name: "due_not_ready", level: "read", title: "Due, not marked ready", description: `Read only. Drafts due today that are not marked Ready, the same as the Today page, each with the reason, full text, warnings and version. ${UNTRUSTED}`,
-    props: { limit: int("At most this many (default 20)", 1, 50), offset: int("Skip this many", 0, 100000) } },
+    props: { limit: int("At most this many (default 50, as the Today page)", 1, 50), offset: int("Skip this many", 0, 100000) } },
   { name: "lead_history", level: "read", title: "What was sent", description: `Read only. One lead's history, newest first: sent emails in full, social messages sent or recorded by hand, and their replies. No drafts. ${UNTRUSTED}`,
     props: { lead_id: s("The lead's id") }, required: ["lead_id"] },
   { name: "estimate_lead_search", level: "read", title: "Estimate a lead search", description: "Read only. About what a new Google Maps lead search would cost. Starts and spends nothing.",
@@ -204,7 +204,7 @@ async function runTool(ctx: ToolCtx, base: string, session: Session, name: strin
       return { result: shield({ ...r, leads: leads.map((l) => ({ ...l, ...fit[String(l.id)] })) }), counts: { leads: leads.length } };
     }
     case "ready_to_send": case "due_not_ready": {
-      const r = await c.duePage(name === "ready_to_send" ? "ready" : "not_ready", (a.limit as number) ?? 20, (a.offset as number) ?? 0);
+      const r = await c.duePage(name === "ready_to_send" ? "ready" : "not_ready", (a.limit as number) ?? 50, (a.offset as number) ?? 0);
       return { result: r, counts: { emails: r.emails.length } };
     }
     case "lead_history": { const r = await c.leadHistory(String(a.lead_id)); return { result: r, counts: { entries: r.history.length } }; }

@@ -98,7 +98,8 @@ describe("read tools", () => {
   test("each read tool sends a bounded number of statements (and does not hang) and writes nothing but its History entry", () => withConn(async (t, ctx, token) => {
     const args = { today: {}, plan_send: { date: DAY, campaign_id: CID }, replies_since: { since: "2026-01-01T00:00:00Z" }, sent_list: { limit: 5 }, due_follow_ups: { channel: "email" },
       search_leads: { text: "Made-up Plumbing" }, get_lead: { lead_id: "p2b-a" }, weekly_report: {}, health: {},
-      get_drafts: { lead_id: "p2b-a" }, list_campaign_leads: { campaign_id: CID } };
+      get_drafts: { lead_id: "p2b-a" }, list_campaign_leads: { campaign_id: CID },
+      ready_to_send: {}, due_not_ready: {}, lead_history: { lead_id: "p2b-a" }, estimate_lead_search: { name: "Made-up search", search_terms: ["plumber"], location: "Madeupville, TX", max_results: 10 } };
     for (const name of READ_TOOLS) {
       const t0 = performance.now(), s0 = STATS.statements;
       const r = await tool(mod, ctx, token, name, args[name]);

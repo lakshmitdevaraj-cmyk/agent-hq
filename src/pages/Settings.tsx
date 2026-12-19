@@ -112,7 +112,12 @@ export function FooterSettings() {
 
 
 // What the message writers use (batch 8c): the free things offered, the one honest proof line, a booking link and time zone for the reply helper, and the follow-up gaps.
-type InputsView = { offer_email1: string; offer_email2: string; offer_email3: string; offer_social: string; default_offers: { email1: string; email2: string; email3: string; social: string }; proof_line: string; proof_line_clinic: string; proof_line_remodeler: string; named_sources: string; booking_link: string; time_zone: string; daily_send_limit: number; follow_up_gaps_email: number[]; follow_up_gaps_social: number[]; postal_address: string; default_proof_line: string };
+// The built-in trade proof lines (lib/fourstep.ts; a screen test keeps the two equal). The server sends these fields only once saved.
+export const TRADE_PROOF = {
+  proof_line_clinic: "I've built a demo AI receptionist for a local business. It answers the call, takes the caller's details and books the appointment.",
+  proof_line_remodeler: "I've built a demo AI receptionist for a home-service business. It answers the call, takes the caller's details and books the estimate visit.",
+};
+type InputsView = { offer_email1: string; offer_email2: string; offer_email3: string; offer_social: string; default_offers: { email1: string; email2: string; email3: string; social: string }; proof_line: string; proof_line_clinic?: string; proof_line_remodeler?: string; named_sources: string; booking_link: string; time_zone: string; daily_send_limit: number; follow_up_gaps_email: number[]; follow_up_gaps_social: number[]; postal_address: string; default_proof_line: string };
 
 /** `part`: "sending" = daily limit and follow-up days (Sending); "writing" = the offer of each step, proof line, booking link, time zone (Writing). */
 export function MessageInputs({ part }: { part: "sending" | "writing" }) {
@@ -161,7 +166,7 @@ export function MessageInputs({ part }: { part: "sending" | "writing" }) {
         ))}
         {part === "writing" && <div><label htmlFor="proof" className={lab}>Proof line (honest, never an invented client; no web address)</label><textarea id="proof" rows={2} value={v.proof_line} onChange={(e) => set("proof_line", e.target.value)} className={box} /><button type="button" className="text-label text-muted underline" onClick={() => set("proof_line", v.default_proof_line)}>Use the default</button></div>}
         {part === "writing" && ([["proof_line_clinic", "Proof line for clinics and med spas"], ["proof_line_remodeler", "Proof line for remodelers"]] as const).map(([k, label]) => (
-          <div key={k}><label htmlFor={k} className={lab}>{label}</label><textarea id={k} rows={2} value={v[k]} onChange={(e) => set(k, e.target.value)} className={box} /></div>
+          <div key={k}><label htmlFor={k} className={lab}>{label}</label><textarea id={k} rows={2} value={v[k] ?? TRADE_PROOF[k]} onChange={(e) => set(k, e.target.value)} className={box} /></div>
         ))}
         {part === "writing" && <div><label htmlFor="sources" className={lab}>Named source for any demo or statistic figure (leave empty: those figures are never quoted)</label><input id="sources" value={v.named_sources} onChange={(e) => set("named_sources", e.target.value)} className={box} /></div>}
         <div className="grid sm:grid-cols-2 gap-3">

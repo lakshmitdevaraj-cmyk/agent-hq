@@ -50,14 +50,16 @@ test("V9: purge keeps and deletes exactly by age and kind", () => rolledBack(asy
   await act("t-email-400", "email", "Reply from someone: webhook health check", { reply_id: "r1" }, 400);
   await act("t-content-400", "content", 'Webhook "x" received an event', { event_id: "e3" }, 400); // right words, wrong category
 
+  await act("t-draft-91", "content", "Agent drafted an email for Made-up", {}, 91);      // item 20 (18 Dec)
+  await act("t-draft-89", "content", "Agent rewrote the draft for Made-up", {}, 89);
   const result = Object.fromEntries((await tx`select * from purge_old_records(${asOf})`).map((r) => [r.kind, Number(r.deleted)]));
-  assert.deepEqual(Object.keys(result).sort(), ["activity_system", "activity_webhook_received", "webhook_events"]);
+  assert.deepEqual(Object.keys(result).sort(), ["activity_drafting", "activity_system", "activity_webhook_received", "webhook_events"]);
 
   const left = new Set([
     ...(await tx`select id from webhook_events where id like 't-%'`).map((r) => r.id),
     ...(await tx`select id from activity where id like 't-%'`).map((r) => r.id),
   ]);
-  for (const gone of ["t-wh-31", "t-rcv-31", "t-sys-91", "t-sys-blank-91"]) assert.ok(!left.has(gone), `${gone} should be deleted`);
+  for (const gone of ["t-wh-31", "t-rcv-31", "t-sys-91", "t-sys-blank-91", "t-draft-91"]) assert.ok(!left.has(gone), `${gone} should be deleted`);
   for (const kept of ["t-wh-29", "t-rcv-29", "t-rcv-no-event-id-60", "t-sys-89", "t-sys-60", "t-out-400", "t-email-400", "t-content-400"]) assert.ok(left.has(kept), `${kept} should be kept`);
 }));
 
