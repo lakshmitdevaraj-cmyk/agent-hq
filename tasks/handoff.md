@@ -634,4 +634,5 @@ Group 3 built: items 26, 25 (RULES_VERSION 16, two new Settings proof lines), 15
 Group 2 box run (suite-20261218122333): 238 tests, 237 pass; the 1 failure was a test field name, fixed (ccae4ad) and re-run locally.
 Groups 4, 5, 6 built (items 1-11, 17, 22-24, 26, 33, 34). A full-suite run on commit 19653e6 is in ~/suite-20261218125636.log on the box (read with `npm run test:box -- --read suite-20261218125636.log`; `--help` is not a flag of test:box and starts a run).
 Item 21 built (1e5a78e): src/lib/leadCard.ts (one chip, town, gap line), campaign lead cards and "…" menu redesigned, sticky search on the campaign lead list and Lead tracker.
-Next: full suite on the final commit, tsc, scan, D4 call counts (alcance-live, read-only), screenshots, report.
+19 Dec: the full suite passes on 66ca33f (1304/1304, 51 min 16 s). Report: `p4-reports/batch-18dec-report.md`.
+Next: go-live, only after Lakshmi's "go" (steps in the report).
