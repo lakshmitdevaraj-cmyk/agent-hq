@@ -636,4 +636,4 @@ Groups 4, 5, 6 built (items 1-11, 17, 22-24, 26, 33, 34). A full-suite run on co
 Item 21 built (1e5a78e): src/lib/leadCard.ts (one chip, town, gap line), campaign lead cards and "…" menu redesigned, sticky search on the campaign lead list and Lead tracker.
 19 Dec: the full suite passes on 66ca33f (1304/1304, 51 min 16 s). Report: `p4-reports/batch-18dec-report.md`.
 19 Dec go-live: 0034 applied to alcance-live, merged to main (aed5e60), published. Health ok, counts unchanged.
-InstaBox `~/alcance-live` pulled to aed5e60. Still open: one live call of each new read tool.
+InstaBox `~/alcance-live` pulled to aed5e60. All four new read tools answered live. Go-live complete.
